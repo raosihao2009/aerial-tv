@@ -977,12 +977,20 @@ private fun WallpaperRows(takeFocus: Boolean, category: String) {
         }.filter { catOf(it.kind) == category }
     }
 
-    // 预落: 不主动抢占焦点, 只把目标项滚动到可视位置; 焦点等用户按方向键再落。
+    // 预落: 打开时不主动抢占焦点, 只把目标项滚动到可视位置; 等用户第一次按方向键,
+    // 焦点才落到已选壁纸(无已选则第二张)上, 而不是默认落在第一张。
     val targetIndex = remember(list, selected) {
         val i = list.indexOfFirst { it.id == selected }
         if (i >= 0) i else if (list.size > 1) 1 else 0
     }
+    val reqs = remember(list.size) { List(list.size) { FocusRequester() } }
+    // 还没接过第一次方向键: 一旦按下方向键, 就把焦点落到目标项。
+    var primed by remember { mutableStateOf(true) }
     val scroll = rememberLazyListState()
+    LaunchedEffect(category) {
+        // 切到新分类后重新进入预落状态: 否则上一轮已接过方向键, 新分类首次按键又会默认落第一张。
+        primed = true
+    }
     LaunchedEffect(category, takeFocus) {
         if (!takeFocus) return@LaunchedEffect
         withFrameNanos { }
@@ -997,6 +1005,21 @@ private fun WallpaperRows(takeFocus: Boolean, category: String) {
         state = scroll,
         modifier = Modifier
             .offset(x = (-10).dp)
+            // 首次方向键: 把焦点预落到目标项(已选/第二张), 本次按键不再走默认导航, 避免焦点又被挪走。
+            .onPreviewKeyEvent { e ->
+                if (!primed || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (e.nativeKeyEvent.keyCode) {
+                    NativeKeyEvent.KEYCODE_DPAD_UP,
+                    NativeKeyEvent.KEYCODE_DPAD_DOWN,
+                    NativeKeyEvent.KEYCODE_DPAD_LEFT,
+                    NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        primed = false
+                        runCatching { reqs[targetIndex].requestFocus() }
+                        true
+                    }
+                    else -> false
+                }
+            }
             // 画到自己的离屏层里, 才能用 DstIn 做左右两端的淡入淡出(不做层的话会连外面的壁纸一起擦掉)。
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
@@ -1034,9 +1057,9 @@ private fun WallpaperRows(takeFocus: Boolean, category: String) {
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         contentPadding = PaddingValues(start = 14.dp, end = 24.dp, top = 6.dp, bottom = 4.dp),
     ) {
-        itemsIndexed(list, key = { _, wp -> wp.id }) { _, wp ->
+        itemsIndexed(list, key = { _, wp -> wp.id }) { index, wp ->
             val hint = wallpaperNote(wp)
-            WallpaperCard(wp, null, onFocused = { focusedId = wp.id; note = hint })
+            WallpaperCard(wp, reqs.getOrNull(index), onFocused = { focusedId = wp.id; note = hint })
         }
     }
     Box(Modifier.height(42.dp).padding(start = 4.dp, top = 8.dp)) {

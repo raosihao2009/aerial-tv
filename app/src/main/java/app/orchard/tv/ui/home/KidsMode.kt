@@ -15,10 +15,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -141,10 +141,10 @@ fun KidsSetupSheet(visible: Boolean, candidates: List<AppEntry>, onStart: () -> 
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
             // 迷你窗口和面板里那颗是同一块玻璃, 位置对准入口按钮。
             androidx.compose.runtime.CompositionLocalProvider(LocalMenuWindow provides menuWindow) {
-                Column(
+                    Column(
                     Modifier
                         .width(912.dp)
-                        .height(500.dp)
+                        .heightIn(max = 500.dp)
                         .consumeTaps()
                         .liquidGlass(28.dp)
                         .padding(start = 28.dp, end = 20.dp, top = 24.dp, bottom = 16.dp),
@@ -154,7 +154,7 @@ fun KidsSetupSheet(visible: Boolean, candidates: List<AppEntry>, onStart: () -> 
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     ) {
                         GlyphIcon(Glyph.Kids, Palette.Label, 18.dp)
                         BasicText(stringResource(R.string.kids_title), style = Type.LargeTitle)
@@ -164,10 +164,10 @@ fun KidsSetupSheet(visible: Boolean, candidates: List<AppEntry>, onStart: () -> 
                         style = Type.Callout.copy(textAlign = TextAlign.Center),
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp),
                     )
-                    Row(Modifier.weight(1f).fillMaxWidth()) {
-                        SetupSettings(candidates.isNotEmpty(), onStart, leftFirst, Modifier.width(480.dp).fillMaxHeight())
+                    Row(Modifier.fillMaxWidth()) {
+                        SetupSettings(candidates.isNotEmpty(), onStart, leftFirst, Modifier.width(480.dp))
                         Spacer(Modifier.width(24.dp))
-                        AllowedApps(candidates, Modifier.weight(1f).fillMaxHeight(), leftFirst)
+                        AllowedApps(candidates, Modifier.weight(1f), leftFirst)
                     }
                 }
             }
@@ -190,7 +190,7 @@ private fun SetupSettings(hasApps: Boolean, onStart: () -> Unit, first: FocusReq
     val rules = Restricted.rules
     val guard = HomeGuardService.isRunning
     Column(modifier) {
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Column(Modifier.heightIn(max = 400.dp).fillMaxWidth().verticalScroll(rememberScrollState())) {
         Group {
             Box(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Cell(
@@ -322,74 +322,6 @@ private fun AllowedApps(candidates: List<AppEntry>, modifier: Modifier, leftTarg
     // 一个"切换式"分段键: 左右键切页, 高亮始终绑在当前页, 不是两颗各自独立的按钮。
     var tab by remember { mutableStateOf(0) }
     Column(modifier) {
-        // 页签整体下移到面板顶部大圆角弧结束的直边处, 不压在圆角弧面上。
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Pressable(
-                onClick = { tab = 1 - tab },
-                focusedScale = 1.03f,
-                onKey = { e ->
-                    if (e.type != KeyEventType.KeyDown) false else when (e.nativeKeyEvent.keyCode) {
-                        NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
-                            if (tab > 0) { tab = 0; Sounds.focusMoved() }
-                            true
-                        }
-                        NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            if (tab < 1) { tab = 1; Sounds.focusMoved() }
-                            true
-                        }
-                        else -> false
-                    }
-                },
-            ) { st ->
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        // 聚焦只让"当前这一页"那颗变成白底, 不再整条胶囊一起变白
-                        .background(Palette.Fill)
-                        .height(32.dp)
-                        .padding(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    listOf(R.string.kw_tab_apps, R.string.kw_tab_live).forEachIndexed { index, label ->
-                        val active = tab == index
-                        Row(
-                            Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    when {
-                                        active && st.focused -> Palette.Focus
-                                        active -> Palette.FillStrong
-                                        else -> Color.Transparent
-                                    },
-                                )
-                                .height(24.dp)
-                                .padding(horizontal = 13.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            BasicText(
-                                stringResource(label),
-                                style = Type.Callout.copy(
-                                    color = when {
-                                        active && st.focused -> Palette.OnFocus
-                                        active -> Palette.Label
-                                        st.focused -> Palette.Label
-                                        else -> Palette.SecondaryLabel
-                                    },
-                                ),
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.width(10.dp))
-            BasicText(
-                if (tab == 0) stringResource(R.string.kids_apps, appsOnly.count { it.key in allowed })
-                else stringResource(R.string.kids_live, live.count { it.key in allowed }),
-                style = Type.Caption.copy(color = Palette.SecondaryLabel),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-        }
         val items = if (tab == 0) appsOnly else live
         // 编号只看本组里的勾选顺序: 直播卡片和应用卡片各自从 1 开始, 不串号。
         val allowedInGroup = allowed.filter { k -> items.any { it.key == k } }
@@ -397,11 +329,81 @@ private fun AllowedApps(candidates: List<AppEntry>, modifier: Modifier, leftTarg
         // 卡片多了就往下排、整块自己滚。
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.heightIn(max = 400.dp).fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // 页签并入网格首项随内容一起滚动, 不再固定置顶。
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Pressable(
+                        onClick = { tab = 1 - tab },
+                        focusedScale = 1.03f,
+                        onKey = { e ->
+                            if (e.type != KeyEventType.KeyDown) false else when (e.nativeKeyEvent.keyCode) {
+                                NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
+                                    if (tab > 0) { tab = 0; Sounds.focusMoved() }
+                                    true
+                                }
+                                NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                    if (tab < 1) { tab = 1; Sounds.focusMoved() }
+                                    true
+                                }
+                                else -> false
+                            }
+                        },
+                    ) { st ->
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                // 聚焦只让"当前这一页"那颗变成白底, 不再整条胶囊一起变白
+                                .background(Palette.Fill)
+                                .height(32.dp)
+                                .padding(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            listOf(R.string.kw_tab_apps, R.string.kw_tab_live).forEachIndexed { index, label ->
+                                val active = tab == index
+                                Row(
+                                    Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(
+                                            when {
+                                                active && st.focused -> Palette.Focus
+                                                active -> Palette.FillStrong
+                                                else -> Color.Transparent
+                                            },
+                                        )
+                                        .height(24.dp)
+                                        .padding(horizontal = 13.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    BasicText(
+                                        stringResource(label),
+                                        style = Type.Callout.copy(
+                                            color = when {
+                                                active && st.focused -> Palette.OnFocus
+                                                active -> Palette.Label
+                                                st.focused -> Palette.Label
+                                                else -> Palette.SecondaryLabel
+                                            },
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    BasicText(
+                        if (tab == 0) stringResource(R.string.kids_apps, appsOnly.count { it.key in allowed })
+                        else stringResource(R.string.kids_live, live.count { it.key in allowed }),
+                        style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
             // 说明句跟在网格内容里一起滚, 不再钉在页签下方固定置顶。
             item(span = { GridItemSpan(maxLineSpan) }) {
                 BasicText(

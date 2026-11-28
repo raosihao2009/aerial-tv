@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
@@ -95,8 +96,11 @@ private fun PinPanel(mode: PinMode, onDone: () -> Unit, onCancel: () -> Unit) {
     val one = remember { FocusRequester() }
     val choice = remember { FocusRequester() }
     val pad = remember { FocusRequester() }
+    val rootFocus = remember { FocusRequester() }
     LaunchedEffect(arrows) {
-        withFrameNanos { }
+        // 先等进场动画稳定: 一帧都不等时浮层节点还没就绪, 请求会被焦点系统吞掉。
+        repeat(3) { withFrameNanos { } }
+        runCatching { rootFocus.requestFocus() }
         runCatching {
             when (arrows) {
                 null -> choice.requestFocus()
@@ -155,6 +159,16 @@ private fun PinPanel(mode: PinMode, onDone: () -> Unit, onCancel: () -> Unit) {
             .fillMaxSize()
             .dismissOnTap(onCancel)
             .background(Color.Black.copy(alpha = 0.45f))
+            // 根节点先占住焦点: 否则背景层卡片/胶囊还持着焦点, 直接请求内部数字键会被吞,
+            // 方向键就跑到背景卡片上导航, 数字盘看着"失焦"。四向截断, 按键不漏到背景。
+            .focusRequester(rootFocus)
+            .focusable()
+            .focusProperties {
+                up = FocusRequester.Cancel
+                down = FocusRequester.Cancel
+                left = FocusRequester.Cancel
+                right = FocusRequester.Cancel
+            }
             .onPreviewKeyEvent { e ->
                 val code = e.nativeKeyEvent.keyCode
                 if (arrows == true) {
