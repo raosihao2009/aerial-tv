@@ -984,23 +984,24 @@ private fun WallpaperRows(takeFocus: Boolean, category: String) {
         }.filter { catOf(it.kind) == category }
     }
 
-    // 落点规则: 有已选优先落已选, 无已选落第二张; 先把位置滚动到位, 再落焦, 不打开瞬间就近抢首卡。
+    // 预落: 打开时不主动抢占焦点, 只把目标项滚动到可视位置; 等用户第一次按方向键,
+    // 焦点才落到已选壁纸(无已选则第二张)上, 而不是默认落在第一张。
     val targetIndex = remember(list, selected) {
         val i = list.indexOfFirst { it.id == selected }
         if (i >= 0) i else if (list.size > 1) 1 else 0
     }
     val reqs = remember(list.size) { List(list.size) { FocusRequester() } }
+    // 还没接过第一次方向键: 一旦按下方向键, 就把焦点落到目标项。
+    var primed by remember { mutableStateOf(true) }
     val scroll = rememberLazyListState()
+    LaunchedEffect(category) {
+        // 切到新分类后重新进入预落状态: 否则上一轮已接过方向键, 新分类首次按键又会默认落第一张。
+        primed = true
+    }
     LaunchedEffect(category, takeFocus) {
         if (!takeFocus) return@LaunchedEffect
         repeat(2) { withFrameNanos { } }
         runCatching { scroll.scrollToItem(targetIndex) }
-        // 位置就位后逐帧把焦点预置到目标项: 首帧默认焦点搜索可能先就近落到首卡,
-        // 后续帧再纠正到已选(无已选则第二张); 目标卡刚组合时首帧请求会被吞, 故多帧重试。
-        repeat(8) {
-            withFrameNanos { }
-            runCatching { reqs.getOrNull(targetIndex)?.requestFocus() }
-        }
     }
 
     var note by remember { mutableStateOf<String?>(null) }
@@ -1011,6 +1012,21 @@ private fun WallpaperRows(takeFocus: Boolean, category: String) {
         state = scroll,
         modifier = Modifier
             .offset(x = (-10).dp)
+            // 首次方向键: 把焦点预落到目标项(已选/第二张), 本次按键不再走默认导航, 避免焦点又被挪走。
+            .onPreviewKeyEvent { e ->
+                if (!primed || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (e.nativeKeyEvent.keyCode) {
+                    NativeKeyEvent.KEYCODE_DPAD_UP,
+                    NativeKeyEvent.KEYCODE_DPAD_DOWN,
+                    NativeKeyEvent.KEYCODE_DPAD_LEFT,
+                    NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        primed = false
+                        runCatching { reqs.getOrNull(targetIndex)?.requestFocus() }
+                        true
+                    }
+                    else -> false
+                }
+            }
             // 画到自己的离屏层里, 才能用 DstIn 做左右两端的淡入淡出(不做层的话会连外面的壁纸一起擦掉)。
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
