@@ -213,12 +213,12 @@ fun WallpaperSheet(
             return@LaunchedEffect
         }
         if (released) {
-            // 密码盘退出动画走远、面板焦点树重新就绪后再还: 早一帧请求会被残留节点吞掉;
+            // 密码盘退出动画(约 150ms)走远、面板焦点树重新就绪后再还: 早一帧请求会被残留节点吞掉;
             // 就位后逐帧重试几次确认焦点真的回到被记的那颗按钮。
-            delay(120)
+            delay(200)
             val mem = focusMemory.last
             DiagLog.i("壁纸面板: 临时层关闭归还焦点 last=${mem != null}")
-            repeat(5) {
+            repeat(8) {
                 withFrameNanos { }
                 mem?.let { runCatching { it.requestFocus() } }
             }
@@ -1317,6 +1317,7 @@ internal fun ChipButton(
         onClick = onClick, focusRequester = focusRequester ?: ownRequester, focusedScale = 1f, onKey = onKey,
         // 同步回调: 气泡描边和按钮自己的白底必须同一帧开始变, 走 LaunchedEffect 会晚一帧
         onFocusState = { got ->
+            DiagLog.i("壁纸面板: chip焦点 ${if (got) "获得" else "失去"} [$label]")
             onFocus(owner, got)
             if (got) memory?.last = focusRequester ?: ownRequester
         },

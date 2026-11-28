@@ -1414,6 +1414,7 @@ fun HomeScreen(
                             bootStable = vm.bootStable,
                             opacity = { 1f - saverFade() },
                             onFocused = {
+                                DiagLog.i("控制中心调试: 背景卡片获焦 key=${app.key} overlay=$overlay")
                                 focusedKey = app.key
                                 lastFocusedIndex = index
                                 pillFocused = false
