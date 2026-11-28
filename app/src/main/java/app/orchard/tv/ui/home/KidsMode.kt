@@ -200,6 +200,7 @@ private fun SetupSettings(hasApps: Boolean, onStart: () -> Unit, first: FocusReq
                         ChipButton(
                             stringResource(if (kids) R.string.kids_start_kids else R.string.kids_start_elders),
                             false,
+                            focusRequester = first,
                             onClick = { if (Restricted.allowed.isNotEmpty()) onStart() },
                             onFocus = onFocus, blockLeft = true, autoEdges = false,
                         )
@@ -219,7 +220,7 @@ private fun SetupSettings(hasApps: Boolean, onStart: () -> Unit, first: FocusReq
                     // Each starts from what suits it: children have other apps kept away, older people
                     // are let through (a firmware app opened by its own key is not a mistake there).
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ChipButton(stringResource(R.string.kids_kind_kids), kids, focusRequester = first, onClick = {
+                        ChipButton(stringResource(R.string.kids_kind_kids), kids, onClick = {
                             if (!kids) { Restricted.chooseKind(RestrictedKind.Kids); Restricted.chooseBlockOthers(true) }
                         }, onFocus = onFocus, blockLeft = true, autoEdges = false)
                         ChipButton(stringResource(R.string.kids_kind_elders), !kids, onClick = {

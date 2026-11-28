@@ -212,8 +212,10 @@ fun WallpaperSheet(
             return@LaunchedEffect
         }
         if (released) {
-            // 密码框撤掉之后再还焦点: 早一帧还, 密码框的节点还在, 请求会被吞。
-            repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+            // 密码框退出动画走远后再还焦点: 早一帧请求会被残留节点吞掉; 还完隔帧再补一次确认。
+            repeat(3) { withFrameNanos { } }
+            focusMemory.last?.let { runCatching { it.requestFocus() } }
+            repeat(2) { withFrameNanos { } }
             focusMemory.last?.let { runCatching { it.requestFocus() } }
         }
     }
@@ -977,16 +979,20 @@ private fun WallpaperRows(takeFocus: Boolean, category: String) {
         }.filter { catOf(it.kind) == category }
     }
 
-    // 打开时只把目标项滚动到可视位置, 不主动抢占壁纸卡片焦点。
+    // 落点规则: 有已选优先落已选, 无已选落第二张; 先把位置滚动到位, 再落焦, 不打开瞬间就近抢首卡。
     val targetIndex = remember(list, selected) {
         val i = list.indexOfFirst { it.id == selected }
         if (i >= 0) i else if (list.size > 1) 1 else 0
     }
+    val reqs = remember(list.size) { List(list.size) { FocusRequester() } }
     val scroll = rememberLazyListState()
     LaunchedEffect(category, takeFocus) {
         if (!takeFocus) return@LaunchedEffect
         repeat(2) { withFrameNanos { } }
         runCatching { scroll.scrollToItem(targetIndex) }
+        // 位置就位后再请求焦点: 早一帧请求会被尚未滚好的节点吞掉, 也容易被就近搜索抢走。
+        repeat(2) { withFrameNanos { } }
+        runCatching { reqs.getOrNull(targetIndex)?.requestFocus() }
     }
 
     var note by remember { mutableStateOf<String?>(null) }
@@ -1036,7 +1042,7 @@ private fun WallpaperRows(takeFocus: Boolean, category: String) {
     ) {
         itemsIndexed(list, key = { _, wp -> wp.id }) { index, wp ->
             val hint = wallpaperNote(wp)
-            WallpaperCard(wp, onFocused = { focusedId = wp.id; note = hint })
+            WallpaperCard(wp, reqs.getOrNull(index), onFocused = { focusedId = wp.id; note = hint })
         }
     }
     Box(Modifier.height(42.dp).padding(start = 4.dp, top = 8.dp)) {
@@ -1062,7 +1068,7 @@ private fun wallpaperNote(wp: Wallpaper): String? = when {
 private val CardCorner = 12.dp
 
 @Composable
-private fun WallpaperCard(wp: Wallpaper, onFocused: () -> Unit) {
+private fun WallpaperCard(wp: Wallpaper, focusRequester: FocusRequester?, onFocused: () -> Unit) {
     val selected = Wallpapers.selectedId == wp.id
     // A moving wallpaper's card is made again when the frame it stopped on changes, also while the
     // sheet is open: the film stopped as the sheet opened is decoded seconds later (Xiaomi MiTV-MFTR0).
@@ -1078,7 +1084,7 @@ private fun WallpaperCard(wp: Wallpaper, onFocused: () -> Unit) {
             Wallpapers.thumbnail(wp.id)?.let { smoothCut(it, cardW, cardH, corner).asImageBitmap() }
         }
     }
-    Pressable(onClick = { Wallpapers.select(wp.id) }, focusedScale = 1.08f) { state ->
+    Pressable(onClick = { Wallpapers.select(wp.id) }, focusRequester = focusRequester, focusedScale = 1.08f) { state ->
         LaunchedEffect(state.focused) { if (state.focused) onFocused() }
         Column(Modifier.width(168.dp)) {
             Box(
