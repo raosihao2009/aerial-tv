@@ -117,6 +117,7 @@ import app.orchard.tv.settings.UiSounds
 import app.orchard.tv.settings.Effects
 import app.orchard.tv.settings.ClockHours
 import app.orchard.tv.system.Sounds
+import app.orchard.tv.system.DiagLog
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.dismissOnTap
@@ -212,11 +213,15 @@ fun WallpaperSheet(
             return@LaunchedEffect
         }
         if (released) {
-            // 密码框退出动画走远后再还焦点: 早一帧请求会被残留节点吞掉; 还完隔帧再补一次确认。
-            repeat(3) { withFrameNanos { } }
-            focusMemory.last?.let { runCatching { it.requestFocus() } }
-            repeat(2) { withFrameNanos { } }
-            focusMemory.last?.let { runCatching { it.requestFocus() } }
+            // 密码盘退出动画走远、面板焦点树重新就绪后再还: 早一帧请求会被残留节点吞掉;
+            // 就位后逐帧重试几次确认焦点真的回到被记的那颗按钮。
+            delay(120)
+            val mem = focusMemory.last
+            DiagLog.i("壁纸面板: 临时层关闭归还焦点 last=${mem != null}")
+            repeat(5) {
+                withFrameNanos { }
+                mem?.let { runCatching { it.requestFocus() } }
+            }
         }
     }
     var phoneUrl by remember { mutableStateOf<String?>(null) }
@@ -990,9 +995,12 @@ private fun WallpaperRows(takeFocus: Boolean, category: String) {
         if (!takeFocus) return@LaunchedEffect
         repeat(2) { withFrameNanos { } }
         runCatching { scroll.scrollToItem(targetIndex) }
-        // 位置就位后再请求焦点: 早一帧请求会被尚未滚好的节点吞掉, 也容易被就近搜索抢走。
-        repeat(2) { withFrameNanos { } }
-        runCatching { reqs.getOrNull(targetIndex)?.requestFocus() }
+        // 位置就位后逐帧把焦点预置到目标项: 首帧默认焦点搜索可能先就近落到首卡,
+        // 后续帧再纠正到已选(无已选则第二张); 目标卡刚组合时首帧请求会被吞, 故多帧重试。
+        repeat(8) {
+            withFrameNanos { }
+            runCatching { reqs.getOrNull(targetIndex)?.requestFocus() }
+        }
     }
 
     var note by remember { mutableStateOf<String?>(null) }
