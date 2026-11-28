@@ -984,17 +984,15 @@ private fun WallpaperRows(takeFocus: Boolean, category: String) {
         if (i >= 0) i else if (list.size > 1) 1 else 0
     }
     val reqs = remember(list.size) { List(list.size) { FocusRequester() } }
-    // 还没接过第一次方向键: 一旦按下方向键, 就把焦点落到目标项。
-    var primed by remember { mutableStateOf(true) }
     val scroll = rememberLazyListState()
-    LaunchedEffect(category) {
-        // 切到新分类后重新进入预落状态: 否则上一轮已接过方向键, 新分类首次按键又会默认落第一张。
-        primed = true
-    }
     LaunchedEffect(category, takeFocus) {
         if (!takeFocus) return@LaunchedEffect
-        withFrameNanos { }
+        repeat(2) { withFrameNanos { } }
         runCatching { scroll.scrollToItem(targetIndex) }
+        repeat(2) { withFrameNanos { } }
+        // 目标项随滚动组合完成后, 直接把焦点落到已选壁纸(无已选则第二张),
+        // 而不是让默认焦点搜索落到最靠近 tab 的第一张。
+        runCatching { reqs[targetIndex].requestFocus() }
     }
 
     var note by remember { mutableStateOf<String?>(null) }
@@ -1005,21 +1003,6 @@ private fun WallpaperRows(takeFocus: Boolean, category: String) {
         state = scroll,
         modifier = Modifier
             .offset(x = (-10).dp)
-            // 首次方向键: 把焦点预落到目标项(已选/第二张), 本次按键不再走默认导航, 避免焦点又被挪走。
-            .onPreviewKeyEvent { e ->
-                if (!primed || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (e.nativeKeyEvent.keyCode) {
-                    NativeKeyEvent.KEYCODE_DPAD_UP,
-                    NativeKeyEvent.KEYCODE_DPAD_DOWN,
-                    NativeKeyEvent.KEYCODE_DPAD_LEFT,
-                    NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        primed = false
-                        runCatching { reqs[targetIndex].requestFocus() }
-                        true
-                    }
-                    else -> false
-                }
-            }
             // 画到自己的离屏层里, 才能用 DstIn 做左右两端的淡入淡出(不做层的话会连外面的壁纸一起擦掉)。
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
