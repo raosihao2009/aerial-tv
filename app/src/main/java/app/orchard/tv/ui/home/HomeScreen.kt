@@ -364,6 +364,9 @@ fun HomeScreen(
     // 个性化面板是不是还"垫在"当前浮层下面。密码框这一层会把 lastOverlay 写成 Pin,
     // 所以单独记一份: 只有面板真的被换成别的浮层时才算关掉。
     var sheetBehind by remember { mutableStateOf(false) }
+    // 本次浮层(密码框/儿童模式)是不是垫在个性化面板下面: 关闭后焦点由面板自己还给里面那颗
+    // 按钮, 主界面既不回背景卡片, 也不回右上角胶囊。
+    var backingSheet by remember { mutableStateOf(false) }
     // 浮层打开到"焦点确认落回某处"为止: 这段时间里原卡片继续按选中画、缩放跳变不演过渡,
     // 网格里也只让它可聚焦(见 restoreHold) —— 面板节点撤掉的那一帧, Compose 重新搜焦点时
     // 唯一的目标就是它, 不会先点亮首卡。
@@ -663,11 +666,15 @@ fun HomeScreen(
             // 关面板焦点也回它而不是回按钮 —— 正是这次报的现象。
             savedOverlayKey = focusedKey
             savedOverlayIndex = lastFocusedIndex
+            backingSheet = sheetBehind && (overlay is Overlay.Pin || overlay is Overlay.Kids)
             // 从直播菜单那颗胶囊进来的不算"从卡片": 焦点明明在按钮上(focusedKey 只是旧值)。
             // 注意: 这里只决定关闭浮层后的落点(回卡片还是回胶囊), 盖住期间卡片是否点亮
             // 由预选判定单独控制; 不能把"经控制中心退回菜单"也排除掉, 否则关菜单会误回胶囊。
             overlayFromCard = focusedKey != null && !pillFocused &&
-                !(overlay is Overlay.ControlCenter && ccFromMenu)
+                !(overlay is Overlay.ControlCenter && ccFromMenu) &&
+                // 密码框/儿童模式盖在个性化面板上时, 关闭后由面板自己把焦点还给里面那颗按钮,
+                // 不按背景卡片快照回主界面卡片(实测会落到天气这类背景卡上)。
+                !sheetBehind
             DiagLog.i(
                 "控制中心调试: 浮层打开 $overlay 快照 key=$savedOverlayKey pill=$pillFocused " +
                     "从卡片=$overlayFromCard 菜单胶囊=$ccFromMenu",
@@ -693,6 +700,7 @@ fun HomeScreen(
             savedOverlayKey = null
             savedOverlayIndex = 0
             overlayFromCard = false
+            backingSheet = false
             return@LaunchedEffect
         }
         val wanted = focusAfterOverlay
@@ -726,9 +734,10 @@ fun HomeScreen(
                 withFrameNanos { }
                 tries++
             }
-        } else {
+        } else if (!backingSheet) {
             // 没有卡片可回: 回右上角按钮, 绝不落到首卡。胶囊请求也补两帧, 避开节点还没使能
             // 那一帧请求被吞、随后首卡 autoFocus/焦点重搜把焦点抢走。
+            // 例外: 浮层垫在个性化面板下, 焦点由面板自己还回去, 这里不碰胶囊。
             var tries = 0
             while (tries < 3) {
                 runCatching { pillRequester.requestFocus() }
@@ -745,6 +754,7 @@ fun HomeScreen(
         savedOverlayKey = null
         savedOverlayIndex = 0
         overlayFromCard = false
+        backingSheet = false
     }
 
     // A folder whose last app left closes.

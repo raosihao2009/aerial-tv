@@ -96,13 +96,15 @@ private fun PinPanel(mode: PinMode, onDone: () -> Unit, onCancel: () -> Unit) {
     val choice = remember { FocusRequester() }
     val pad = remember { FocusRequester() }
     LaunchedEffect(arrows) {
-        withFrameNanos { }
-        runCatching {
-            when (arrows) {
-                null -> choice.requestFocus()
-                true -> pad.requestFocus()
-                false -> one.requestFocus()
-            }
+        val target = when (arrows) {
+            null -> choice
+            true -> pad
+            false -> one
+        }
+        // 锁屏场景背景按钮会在同帧参与焦点竞争, 首帧请求可能被抢走; 隔一帧再补一次兜底。
+        repeat(2) {
+            withFrameNanos { }
+            runCatching { target.requestFocus() }
         }
     }
 

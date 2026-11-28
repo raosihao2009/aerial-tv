@@ -41,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
@@ -167,7 +166,7 @@ fun KidsSetupSheet(visible: Boolean, candidates: List<AppEntry>, onStart: () -> 
                     Row(Modifier.fillMaxWidth()) {
                         SetupSettings(candidates.isNotEmpty(), onStart, leftFirst, Modifier.width(480.dp))
                         Spacer(Modifier.width(24.dp))
-                        AllowedApps(candidates, Modifier.weight(1f), leftFirst)
+                        AllowedApps(candidates, Modifier.weight(1f))
                     }
                 }
             }
@@ -295,8 +294,8 @@ private fun SetupSettings(hasApps: Boolean, onStart: () -> Unit, first: FocusReq
 }
 
 @Composable
-private fun WideButton(label: String, glyph: Glyph?, focusRequester: FocusRequester? = null, onClick: () -> Unit) {
-    Pressable(onClick = onClick, focusRequester = focusRequester, focusedScale = 1.05f) { state ->
+private fun WideButton(label: String, glyph: Glyph?, focusRequester: FocusRequester? = null, enabled: Boolean = true, onClick: () -> Unit) {
+    Pressable(onClick = onClick, focusRequester = focusRequester, enabled = enabled, focusedScale = 1.05f) { state ->
         val bg by animateColorAsState(if (state.focused) Palette.Focus else Palette.FillStrong, tween(140, easing = Motion.EaseOut), label = "kids-button")
         val fg = if (state.focused) Palette.OnFocus else Palette.Label
         Row(
@@ -312,7 +311,7 @@ private fun WideButton(label: String, glyph: Glyph?, focusRequester: FocusReques
 
 /** Every tile the mode can show; picking one puts it at the end of the mode's Home. */
 @Composable
-private fun AllowedApps(candidates: List<AppEntry>, modifier: Modifier, leftTarget: FocusRequester? = null) {
+private fun AllowedApps(candidates: List<AppEntry>, modifier: Modifier) {
     // 两张必选卡片每次进来先校准一遍(央视网快看; 选了别的直播卡片时那张直播预览应用)。
     LaunchedEffect(candidates, Restricted.allowed) { enforceModeRules(candidates) }
     val allowed = Restricted.allowed
@@ -434,7 +433,6 @@ private fun AllowedApps(candidates: List<AppEntry>, modifier: Modifier, leftTarg
                             enforceModeRules(candidates)
                         }
                     },
-                    modifier = if (idx % 3 == 0) Modifier.focusProperties { leftTarget?.let { left = it } } else Modifier,
                     focusedScale = 1.08f,
                 ) { state ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
@@ -523,24 +521,24 @@ fun KidsLockScreen(lock: KidsLock?, pinOpen: Boolean, onParent: (onRight: () -> 
                 Spacer(Modifier.height(30.dp))
                 if (!granting && !AerialSettings.pinSet) {
                     // 没设家长密码: 别先把人关在"验证密码"里, 直接给一条退出的路。
-                    WideButton(stringResource(if (Restricted.kind == RestrictedKind.Kids) R.string.cc_kids_leave else R.string.cc_elders_leave), null, focusRequester = first) {
+                    WideButton(stringResource(if (Restricted.kind == RestrictedKind.Kids) R.string.cc_kids_leave else R.string.cc_elders_leave), null, focusRequester = first, enabled = !pinOpen) {
                         onLeave()
                     }
                 } else if (!granting) {
-                    WideButton(stringResource(R.string.kids_parent), Glyph.Shield, focusRequester = first) {
+                    WideButton(stringResource(R.string.kids_parent), Glyph.Shield, focusRequester = first, enabled = !pinOpen) {
                         onParent { granting = true }
                     }
                 } else {
                     BasicText(stringResource(R.string.kids_grant_title), style = Type.Headline)
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        WideButton(stringResource(R.string.kids_grant, 15), null, focusRequester = first) { Restricted.allow(15); KidsWatch.poke() }
-                        WideButton(stringResource(R.string.kids_grant, 30), null) { Restricted.allow(30); KidsWatch.poke() }
-                        WideButton(stringResource(R.string.kids_grant, 60), null) { Restricted.allow(60); KidsWatch.poke() }
-                        WideButton(stringResource(R.string.kids_grant_day), null) { Restricted.allow(null); KidsWatch.poke() }
+                        WideButton(stringResource(R.string.kids_grant, 15), null, focusRequester = first, enabled = !pinOpen) { Restricted.allow(15); KidsWatch.poke() }
+                        WideButton(stringResource(R.string.kids_grant, 30), null, enabled = !pinOpen) { Restricted.allow(30); KidsWatch.poke() }
+                        WideButton(stringResource(R.string.kids_grant, 60), null, enabled = !pinOpen) { Restricted.allow(60); KidsWatch.poke() }
+                        WideButton(stringResource(R.string.kids_grant_day), null, enabled = !pinOpen) { Restricted.allow(null); KidsWatch.poke() }
                     }
                     Spacer(Modifier.height(10.dp))
-                    WideButton(stringResource(if (Restricted.kind == RestrictedKind.Kids) R.string.cc_kids_leave else R.string.cc_elders_leave), null) { onLeave() }
+                    WideButton(stringResource(if (Restricted.kind == RestrictedKind.Kids) R.string.cc_kids_leave else R.string.cc_elders_leave), null, enabled = !pinOpen) { onLeave() }
                 }
             }
         }

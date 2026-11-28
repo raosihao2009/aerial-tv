@@ -977,22 +977,16 @@ private fun WallpaperRows(takeFocus: Boolean, category: String) {
         }.filter { catOf(it.kind) == category }
     }
 
-    // 预落: 打开时不主动抢占焦点, 只把目标项滚动到可视位置; 等用户第一次按方向键,
-    // 焦点才落到已选壁纸(无已选则第二张)上, 而不是默认落在第一张。
+    // 打开时只把目标项滚动到可视位置, 不主动抢占壁纸卡片焦点。
     val targetIndex = remember(list, selected) {
         val i = list.indexOfFirst { it.id == selected }
         if (i >= 0) i else if (list.size > 1) 1 else 0
     }
-    val reqs = remember(list.size) { List(list.size) { FocusRequester() } }
     val scroll = rememberLazyListState()
     LaunchedEffect(category, takeFocus) {
         if (!takeFocus) return@LaunchedEffect
         repeat(2) { withFrameNanos { } }
         runCatching { scroll.scrollToItem(targetIndex) }
-        repeat(2) { withFrameNanos { } }
-        // 目标项随滚动组合完成后, 直接把焦点落到已选壁纸(无已选则第二张),
-        // 而不是让默认焦点搜索落到最靠近 tab 的第一张。
-        runCatching { reqs[targetIndex].requestFocus() }
     }
 
     var note by remember { mutableStateOf<String?>(null) }
@@ -1042,7 +1036,7 @@ private fun WallpaperRows(takeFocus: Boolean, category: String) {
     ) {
         itemsIndexed(list, key = { _, wp -> wp.id }) { index, wp ->
             val hint = wallpaperNote(wp)
-            WallpaperCard(wp, reqs.getOrNull(index), onFocused = { focusedId = wp.id; note = hint })
+            WallpaperCard(wp, onFocused = { focusedId = wp.id; note = hint })
         }
     }
     Box(Modifier.height(42.dp).padding(start = 4.dp, top = 8.dp)) {
@@ -1068,7 +1062,7 @@ private fun wallpaperNote(wp: Wallpaper): String? = when {
 private val CardCorner = 12.dp
 
 @Composable
-private fun WallpaperCard(wp: Wallpaper, focusRequester: FocusRequester?, onFocused: () -> Unit) {
+private fun WallpaperCard(wp: Wallpaper, onFocused: () -> Unit) {
     val selected = Wallpapers.selectedId == wp.id
     // A moving wallpaper's card is made again when the frame it stopped on changes, also while the
     // sheet is open: the film stopped as the sheet opened is decoded seconds later (Xiaomi MiTV-MFTR0).
@@ -1084,7 +1078,7 @@ private fun WallpaperCard(wp: Wallpaper, focusRequester: FocusRequester?, onFocu
             Wallpapers.thumbnail(wp.id)?.let { smoothCut(it, cardW, cardH, corner).asImageBitmap() }
         }
     }
-    Pressable(onClick = { Wallpapers.select(wp.id) }, focusRequester = focusRequester, focusedScale = 1.08f) { state ->
+    Pressable(onClick = { Wallpapers.select(wp.id) }, focusedScale = 1.08f) { state ->
         LaunchedEffect(state.focused) { if (state.focused) onFocused() }
         Column(Modifier.width(168.dp)) {
             Box(
