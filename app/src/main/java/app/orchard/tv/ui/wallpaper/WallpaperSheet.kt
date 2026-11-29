@@ -440,19 +440,37 @@ private fun WallpaperSection(takeFocus: Boolean) {
     var category by remember {
         mutableStateOf(catOf(items.firstOrNull { it.id == selected }?.kind ?: WallpaperKind.Photo))
     }
-    // 预落目标卡片的 requester 由 WallpaperRows 回填; 首次从分类栏按"下"进入行时, 由本层祖先
-    // 预览拦截按键并请求到目标项 —— 焦点在分类栏时壁纸横排行不在焦点链上, 挂在 Row 上的预览收不到键。
+    // 预落目标卡片的 requester 与目标序号由 WallpaperRows 回填; 首次从分类栏按"下"进入行时,
+    // 直接请求到目标项(已选/第二张), 不再交给默认几何导航落到可视区中间卡片。
     val targetReq = remember { mutableStateOf<FocusRequester?>(null) }
+    val targetIndexState = remember { mutableStateOf(-1) }
     val primedState = remember { mutableStateOf(true) }
-    var primed by primedState
-    Box(
+    val barReq = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+
+    // 分类栏按"下"进入卡片行: requester 就绪后隔两帧再请求, 避开首帧布局/回填竞态。
+    fun enterRow() {
+        val req = targetReq.value
+        DiagLog.i("壁纸面板: 分类栏下键 目标req=${req != null} 预落idx=${targetIndexState.value}")
+        if (req == null) return
+        primedState.value = false
+        scope.launch {
+            repeat(2) { withFrameNanos { } }
+            runCatching { req.requestFocus() }
+        }
+    }
+
+    Column(
         Modifier.onPreviewKeyEvent { e ->
-            if (!primed || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            if (!primedState.value || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_DOWN) {
                 val req = targetReq.value
                 if (req == null) return@onPreviewKeyEvent false
-                primed = false
-                runCatching { req.requestFocus() }
+                primedState.value = false
+                scope.launch {
+                    repeat(2) { withFrameNanos { } }
+                    runCatching { req.requestFocus() }
+                }
                 true
             } else false
         },
@@ -465,9 +483,13 @@ private fun WallpaperSection(takeFocus: Boolean) {
         ) {
             CategoryTitle(Glyph.Photo, R.string.wp_wallpaper_saver)
             Spacer(Modifier.weight(1f))
-            WallpaperCategoryBar(category) { category = it; primedState.value = true }
+            WallpaperCategoryBar(
+                category, barReq,
+                onChange = { category = it; primedState.value = true },
+                onEnterRow = { enterRow() },
+            )
         }
-        WallpaperRows(takeFocus, category, targetReq, primedState)
+        WallpaperRows(takeFocus, category, targetReq, targetIndexState, primedState, barReq)
     }
     // Only for the owner's videos: whether keys stop them. The aerial films always move.
     if (Wallpapers.isVideo()) {
@@ -910,9 +932,15 @@ private val wallpaperCategories = listOf(
 
 /** 壁纸分类分签: 仿守护弹窗的应用/直播分段条——外层灰底圆角胶囊, 选中段白底染字, 左右键在段内切换。 */
 @Composable
-private fun WallpaperCategoryBar(category: String, onChange: (String) -> Unit) {
+private fun WallpaperCategoryBar(
+    category: String,
+    barReq: FocusRequester,
+    onChange: (String) -> Unit,
+    onEnterRow: () -> Unit,
+) {
     Pressable(
         onClick = {},
+        focusRequester = barReq,
         focusedScale = 1.03f,
         onKey = { e ->
             if (e.type != KeyEventType.KeyDown) return@Pressable false
@@ -927,8 +955,13 @@ private fun WallpaperCategoryBar(category: String, onChange: (String) -> Unit) {
                     if (i < wallpaperCategories.lastIndex) { onChange(wallpaperCategories[i + 1].first); Sounds.focusMoved() }
                     true
                 }
-                NativeKeyEvent.KEYCODE_DPAD_UP, NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
-                    DiagLog.i("壁纸面板: 分类栏放行${if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_UP) "上" else "下"}键 当前=$category")
+                NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
+                    DiagLog.i("壁纸面板: 分类栏下键进卡片行 当前=$category")
+                    onEnterRow()
+                    true
+                }
+                NativeKeyEvent.KEYCODE_DPAD_UP -> {
+                    DiagLog.i("壁纸面板: 分类栏放行上键 当前=$category")
                     false
                 }
                 else -> false
@@ -981,7 +1014,9 @@ private fun WallpaperRows(
     takeFocus: Boolean,
     category: String,
     targetReq: MutableState<FocusRequester?>,
+    targetIndexState: MutableState<Int>,
     primedState: MutableState<Boolean>,
+    barReq: FocusRequester,
 ) {
     val items = Wallpapers.items
     val selected = Wallpapers.selectedId
@@ -1024,9 +1059,12 @@ private fun WallpaperRows(
         if (i >= 0) i else if (list.size > 1) 1 else 0
     }
     val reqs = remember(list.size) { List(list.size) { FocusRequester() } }
-    // 预落状态与目标 requester 由 Section 持有: 分类栏上的首次"下"键由祖先预览拦截, 行内首键由本行预览兜底。
+    // 预落状态与目标 requester 由 Section 持有: 分类栏上的首次"下"键由分类栏回调/祖先预览拦截, 行内首键由本行预览兜底。
     val primed by primedState
-    LaunchedEffect(targetIndex) { targetReq.value = reqs.getOrNull(targetIndex) }
+    LaunchedEffect(targetIndex) {
+        targetReq.value = reqs.getOrNull(targetIndex)
+        targetIndexState.value = targetIndex
+    }
     val scroll = rememberLazyListState()
     LaunchedEffect(category) {
         // 切到新分类后重新进入预落状态: 否则上一轮已接过方向键, 新分类首次按键又会默认落第一张。
@@ -1100,7 +1138,7 @@ private fun WallpaperRows(
     ) {
         itemsIndexed(list, key = { _, wp -> wp.id }) { index, wp ->
             val hint = wallpaperNote(wp)
-            WallpaperCard(wp, reqs.getOrNull(index), onFocused = {
+            WallpaperCard(wp, reqs.getOrNull(index), upTarget = barReq, blockDown = true, onFocused = {
                 focusedId = wp.id; note = hint
                 DiagLog.i("壁纸面板: 卡片落焦 分类=$category idx=$index 预落目标=$targetIndex id=${wp.id} 标题=${wp.title}")
             })
@@ -1129,7 +1167,13 @@ private fun wallpaperNote(wp: Wallpaper): String? = when {
 private val CardCorner = 12.dp
 
 @Composable
-private fun WallpaperCard(wp: Wallpaper, focusRequester: FocusRequester?, onFocused: () -> Unit) {
+private fun WallpaperCard(
+    wp: Wallpaper,
+    focusRequester: FocusRequester?,
+    upTarget: FocusRequester? = null,
+    blockDown: Boolean = false,
+    onFocused: () -> Unit,
+) {
     val selected = Wallpapers.selectedId == wp.id
     // A moving wallpaper's card is made again when the frame it stopped on changes, also while the
     // sheet is open: the film stopped as the sheet opened is decoded seconds later (Xiaomi MiTV-MFTR0).
@@ -1145,7 +1189,13 @@ private fun WallpaperCard(wp: Wallpaper, focusRequester: FocusRequester?, onFocu
             Wallpapers.thumbnail(wp.id)?.let { smoothCut(it, cardW, cardH, corner).asImageBitmap() }
         }
     }
-    Pressable(onClick = { Wallpapers.select(wp.id) }, focusRequester = focusRequester, focusedScale = 1.08f) { state ->
+    Pressable(
+        modifier = Modifier.focusProperties {
+            up = upTarget ?: FocusRequester.Cancel
+            if (blockDown) down = FocusRequester.Cancel
+        },
+        onClick = { Wallpapers.select(wp.id) }, focusRequester = focusRequester, focusedScale = 1.08f,
+    ) { state ->
         LaunchedEffect(state.focused) { if (state.focused) onFocused() }
         Column(Modifier.width(168.dp)) {
             Box(
