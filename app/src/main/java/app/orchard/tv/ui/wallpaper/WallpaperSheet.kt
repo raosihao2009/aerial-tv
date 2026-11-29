@@ -440,6 +440,10 @@ private fun WallpaperSection(takeFocus: Boolean) {
     var category by remember {
         mutableStateOf(catOf(items.firstOrNull { it.id == selected }?.kind ?: WallpaperKind.Photo))
     }
+    // 分类栏与目标壁纸卡片互相持有 requester: 用显式方向映射接通「分类栏↓→卡片」「卡片↑→分类栏」,
+    // 不再靠按键回调里协程请求焦点(那条链路在分类栏场景会静默失败)。
+    val barReq = remember { FocusRequester() }
+    var targetCardReq by remember { mutableStateOf<FocusRequester?>(null) }
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -447,9 +451,9 @@ private fun WallpaperSection(takeFocus: Boolean) {
     ) {
         CategoryTitle(Glyph.Photo, R.string.wp_wallpaper_saver)
         Spacer(Modifier.weight(1f))
-        WallpaperCategoryBar(category) { category = it }
+        WallpaperCategoryBar(category, barReq, targetCardReq) { category = it }
     }
-    WallpaperRows(takeFocus, category)
+    WallpaperRows(takeFocus, category, barReq) { targetCardReq = it }
     // Only for the owner's videos: whether keys stop them. The aerial films always move.
     if (Wallpapers.isVideo()) {
         Row2({
@@ -891,9 +895,20 @@ private val wallpaperCategories = listOf(
 
 /** 壁纸分类分签: 仿守护弹窗的应用/直播分段条——外层灰底圆角胶囊, 选中段白底染字, 左右键在段内切换。 */
 @Composable
-private fun WallpaperCategoryBar(category: String, onChange: (String) -> Unit) {
+private fun WallpaperCategoryBar(
+    category: String,
+    barRequester: FocusRequester?,
+    downTarget: FocusRequester?,
+    onChange: (String) -> Unit,
+) {
     Pressable(
         onClick = {},
+        modifier = Modifier.focusProperties {
+            // 下键显式落到目标壁纸卡片; 上方是标题文字(不可聚焦), 上键封死避免默认搜索飘走。
+            if (downTarget != null) down = downTarget
+            up = FocusRequester.Cancel
+        },
+        focusRequester = barRequester,
         focusedScale = 1.03f,
         onKey = { e ->
             if (e.type != KeyEventType.KeyDown) return@Pressable false
@@ -961,6 +976,8 @@ private fun WallpaperCategoryBar(category: String, onChange: (String) -> Unit) {
 private fun WallpaperRows(
     takeFocus: Boolean,
     category: String,
+    barRequester: FocusRequester?,
+    onTargetRequester: (FocusRequester?) -> Unit,
 ) {
     val items = Wallpapers.items
     val selected = Wallpapers.selectedId
@@ -996,18 +1013,25 @@ private fun WallpaperRows(
         }.filter { catOf(it.kind) == category }
     }
 
-    // 预落: 打开时不主动抢占焦点, 只把目标项滚动到可视位置; 等用户第一次按方向键,
-    // 焦点才落到已选壁纸(无已选则第二张)上, 而不是默认落在第一张。
+    // 落点: 有已选壁纸落已选那张, 无已选落第二张。
     val targetIndex = remember(list, selected) {
         val i = list.indexOfFirst { it.id == selected }
         if (i >= 0) i else if (list.size > 1) 1 else 0
     }
     val reqs = remember(list.size) { List(list.size) { FocusRequester() } }
     val scroll = rememberLazyListState()
-    LaunchedEffect(category, takeFocus) {
+    // 打开面板首帧: 先滚到目标项, 再把焦点落到已选壁纸(无已选则第二张)。走上游同款首帧请求路径,
+    // 不在按键回调的协程里请求(那条在分类栏场景会静默失败)。
+    LaunchedEffect(takeFocus) {
         if (!takeFocus) return@LaunchedEffect
         repeat(2) { withFrameNanos { } }
         runCatching { scroll.scrollToItem(targetIndex) }
+        repeat(2) { withFrameNanos { } }
+        reqs.getOrNull(targetIndex)?.let { runCatching { it.requestFocus() } }
+    }
+    // 分类切换 / 列表重建后, 把当前目标卡片的 requester 回填给分类栏, 作为下键指向。
+    LaunchedEffect(reqs, targetIndex) {
+        onTargetRequester(reqs.getOrNull(targetIndex))
     }
 
     var note by remember { mutableStateOf<String?>(null) }
@@ -1057,7 +1081,7 @@ private fun WallpaperRows(
     ) {
         itemsIndexed(list, key = { _, wp -> wp.id }) { index, wp ->
             val hint = wallpaperNote(wp)
-            WallpaperCard(wp, reqs.getOrNull(index), onFocused = {
+            WallpaperCard(wp, reqs.getOrNull(index), upTarget = barRequester, onFocused = {
                 focusedId = wp.id; note = hint
                 DiagLog.i("壁纸面板: 卡片落焦 分类=$category idx=$index 预落目标=$targetIndex id=${wp.id} 标题=${wp.title}")
             })
@@ -1089,6 +1113,7 @@ private val CardCorner = 12.dp
 private fun WallpaperCard(
     wp: Wallpaper,
     focusRequester: FocusRequester?,
+    upTarget: FocusRequester? = null,
     onFocused: () -> Unit,
 ) {
     val selected = Wallpapers.selectedId == wp.id
@@ -1106,7 +1131,11 @@ private fun WallpaperCard(
             Wallpapers.thumbnail(wp.id)?.let { smoothCut(it, cardW, cardH, corner).asImageBitmap() }
         }
     }
-    Pressable(onClick = { Wallpapers.select(wp.id) }, focusRequester = focusRequester, focusedScale = 1.08f) { state ->
+    Pressable(
+        onClick = { Wallpapers.select(wp.id) },
+        modifier = Modifier.focusProperties { if (upTarget != null) up = upTarget },
+        focusRequester = focusRequester, focusedScale = 1.08f,
+    ) { state ->
         LaunchedEffect(state.focused) { if (state.focused) onFocused() }
         Column(Modifier.width(168.dp)) {
             Box(
