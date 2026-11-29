@@ -283,10 +283,10 @@ fun ChannelFocusPreview(
                 val bufDelta = buf - lastBuf
                 val rendDelta = rendered - lastRendered
                 lastPos = pos; lastBuf = buf; lastRendered = rendered
-                // 实质进展只认位置推进或缓冲实质增长: 横跳流回 READY 时常吐一帧残留/关键帧,
-                // 位置并没走, 这一帧不能算流还活着 —— 否则间歇出帧会把卡死累计反复打断, 永远凑不满。
-                // (rendered 仅作诊断打点, 不再参与解锁累计。)
-                val alive = posDelta >= HEARTBEAT_POS_MIN_MS || bufDelta >= 300L
+                // 实质进展只认位置推进: 横跳流回 READY 时常吐一帧残留/关键帧, 位置并没走;
+                // 缓冲拉到新切片也不代表画面在播, 都不能清零卡死累计 —— 否则间歇缓冲微涨会把
+                // 12s 累计反复打断, 永远凑不满。(rendered 仅作诊断打点, 不参与解锁。)
+                val alive = posDelta >= HEARTBEAT_POS_MIN_MS
                 if (alive) { accumMs = 0L; continue }
                 accumMs += STALL_POLL_MS
                 if (accumMs >= STALL_TOTAL_MS) {

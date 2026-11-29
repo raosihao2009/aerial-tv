@@ -51,10 +51,12 @@ class PlaybackWatchdog(
             var stuckStreak = 0
             // 静默挂死兜底计数: 和上面的卡顿 streak 分开累计, 不被间歇回退/读数抖动清零。
             var deadStreak = 0
-            // 最近一次有实质播放进展(位置推进/出新帧/缓冲实质增长)的时刻; 超过 DEAD_WINDOW_MS
+            // 最近一次有实质播放进展(位置推进)的时刻; 超过 DEAD_WINDOW_MS
             // 没有任何进展即判静默挂死。用时间窗口而不是单轮 delta 累计, 避免间歇微帧把计数打断。
+            // 缓冲增长/残留帧不计进展: 拉得到切片不代表画面在播。
             var lastAliveAt = 0L
             var age = 0L
+            var diagTick = 0
             while (true) {
                 delay(POLL_INTERVAL_MS)
                 if (!isActive()) {
@@ -105,9 +107,9 @@ class PlaybackWatchdog(
                     continue
                 }
 
-                // 实质进展: 只认位置推进或缓冲实质增长; 回 READY 吐的一帧残留/关键帧位置并没走,
-                // 不能刷新进展时刻, 否则间歇出帧会把静默挂死的时间窗口反复打断。
-                val alive = posDelta >= FROZEN_POS_DELTA_MS || bufDelta >= BUF_ALIVE_MIN_MS
+                // 硬存活只认位置推进: 回 READY 吐的残留帧/关键帧、缓冲拉到新切片都不代表画面在播,
+                // 不能刷新进展时刻, 否则间歇缓冲微涨会把静默挂死的时间窗口反复打断。
+                val alive = posDelta >= FROZEN_POS_DELTA_MS
                 if (lastAliveAt == 0L || alive) lastAliveAt = now
 
                 // 对 10-20fps 低帧率直播(B站/央视常见)：renderedDelta 自然就低，
@@ -139,7 +141,10 @@ class PlaybackWatchdog(
                 val idle = playerState == Player.STATE_IDLE
                 // 静默挂死: IDLE 出不来; 或连续 DEAD_WINDOW_MS 没有任何实质进展。
                 // 不按单轮 noFrames&&frozen 判 —— 间歇微帧/缓冲微跳会打断单轮累计, 时间窗口不会。
-                val dead = countersOk && (idle || (lastAliveAt > 0L && now - lastAliveAt > DEAD_WINDOW_MS))
+                // 缓冲仍在增长说明网络还在拉切片, 属于缓冲等待, 本轮不判静默挂死(避免误判短暂卡缓冲);
+                // 但缓冲增长不刷新 lastAliveAt —— 位置不走就始终不计播放进展。
+                val bufPulling = bufDelta > 0L
+                val dead = countersOk && !bufPulling && (idle || (lastAliveAt > 0L && now - lastAliveAt > DEAD_WINDOW_MS))
                 // 计数做衰减而不是一票清零: 一轮读数抖动(缓冲微涨/位置微跳)不至于打断连续判定,
                 // 但持续正常播放时计数仍会自己退到 0, 不会长期挂着加载图。
                 deadStreak = if (dead) deadStreak + 1 else (deadStreak - 1).coerceAtLeast(0)
@@ -154,6 +159,12 @@ class PlaybackWatchdog(
                 }
                 if (bad && stuckStreak == 1) {
                     DiagLog.i("直播预览: 源 $sourceId 异常累积(frozen=$frozen stuckBuffering=$stuckBuffering pos=$posDelta buf=$bufDelta buffering=$buffering rendered=$renderedDelta)")
+                }
+
+                // 周期诊断: 每 5 轮(约 10s)记一条采样读数, 便于事后核对是哪条链路被什么打断, 不参与判定。
+                diagTick++
+                if (diagTick % 5 == 0) {
+                    DiagLog.i("直播预览: 看门狗观察 $sourceId age=${age}ms pos=$posDelta buf=$bufDelta rendered=$renderedDelta alive=$alive bad=$bad stuck=$stuckStreak dead=$deadStreak buffering=$buffering")
                 }
 
                 // 静默挂死兜底: 连续 DEAD_FALLBACK_SAMPLES 个窗口没动静, 复核位置仍不走就直接救场。
@@ -226,11 +237,9 @@ class PlaybackWatchdog(
         // 触发前的复核窗口: 同一个 2s 采样长度, 位置推进超过 500ms 就当没卡
         const val RECHECK_MS = 2000L
         const val RECHECK_ADVANCE_MS = 500L
-        // 连续这么久没有任何实质进展(位置/新帧/缓冲都不动)即判静默挂死; 用时间窗口而非单轮累计,
+        // 连续这么久位置没有推进即判静默挂死; 用时间窗口而非单轮累计,
         // 间歇微帧/缓冲微跳撑不满这个窗口, 不会再把计数打断。
         const val DEAD_WINDOW_MS = 8000L
-        // 缓冲增长超过这个量才算实质进展, 避开几十字节的读数抖动。
-        const val BUF_ALIVE_MIN_MS = 300L
         // 判死后再连续这么多个(每 2s)窗口确认一次, 复核位置仍不动才救场(2×2s=4s)。
         const val DEAD_FALLBACK_SAMPLES = 2
     }
