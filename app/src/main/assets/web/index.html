@@ -828,7 +828,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1216;
+const PAGE_VER = 1217;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2323,6 +2323,38 @@ function liveSheet(s) {
     }
     body.appendChild(el('h3', '', s.name));
 
+    // 观看: 未开播置灰不可点; 点击后进入「直播加载中」, 新流开播提交选中态后显示「正在观看」。
+    const watchCard = el('div', 'list pcard');
+    const watchBtn = el('button', 'pact soft', '');
+    watchBtn.type = 'button';
+    const watchingNow = state && state.selectedLiveId === s.id;
+    const offline = s.status === 2;
+    const paintWatch = () => {
+      if (watchingNow) { watchBtn.textContent = t('watch_watching'); watchBtn.disabled = true; }
+      else if (offline) { watchBtn.textContent = t('watch'); watchBtn.disabled = true; }
+      else { watchBtn.textContent = t('watch'); watchBtn.disabled = false; }
+    };
+    let watchTimer = null;
+    const stopWatchPoll = () => { if (watchTimer) { clearInterval(watchTimer); watchTimer = null; } };
+    paintWatch();
+    watchBtn.onclick = async () => {
+      watchBtn.disabled = true; watchBtn.textContent = t('watch_loading');
+      try {
+        await api('api/live-source/watch', { id: s.id });
+        let ticks = 0;
+        watchTimer = setInterval(async () => {
+          ticks++;
+          try {
+            const st = await api('api/state');
+            take(st);
+            if (st.selectedLiveId === s.id) { stopWatchPoll(); watchBtn.textContent = t('watch_watching'); }
+            else if (ticks >= 12) { stopWatchPoll(); watchBtn.disabled = false; paintWatch(); }
+          } catch (e) {}
+        }, 1200);
+      } catch (e) { toast(t('toast_set_fail')); watchBtn.disabled = false; paintWatch(); }
+    };
+    watchCard.appendChild(watchBtn); body.appendChild(watchCard);
+
     // 卡片名称: 标题 + 说明 + 输入框(右边一颗保存按钮)。
     const nm = el('div', 'list pcard'); body.appendChild(nm);
     nm.appendChild(el('div', 'ptitle', t('sheet_name_h')));
@@ -2383,38 +2415,6 @@ function liveSheet(s) {
       });
       qwrap.appendChild(qrow); qc.appendChild(qwrap);
     }
-
-    // 观看: 未开播置灰不可点; 点击后进入「直播加载中」, 新流开播提交选中态后显示「正在观看」。
-    const watchCard = el('div', 'list pcard');
-    const watchBtn = el('button', 'pact soft', '');
-    watchBtn.type = 'button';
-    const watchingNow = state && state.selectedLiveId === s.id;
-    const offline = s.status === 2;
-    const paintWatch = () => {
-      if (watchingNow) { watchBtn.textContent = t('watch_watching'); watchBtn.disabled = true; }
-      else if (offline) { watchBtn.textContent = t('watch'); watchBtn.disabled = true; }
-      else { watchBtn.textContent = t('watch'); watchBtn.disabled = false; }
-    };
-    let watchTimer = null;
-    const stopWatchPoll = () => { if (watchTimer) { clearInterval(watchTimer); watchTimer = null; } };
-    paintWatch();
-    watchBtn.onclick = async () => {
-      watchBtn.disabled = true; watchBtn.textContent = t('watch_loading');
-      try {
-        await api('api/live-source/watch', { id: s.id });
-        let ticks = 0;
-        watchTimer = setInterval(async () => {
-          ticks++;
-          try {
-            const st = await api('api/state');
-            take(st);
-            if (st.selectedLiveId === s.id) { stopWatchPoll(); watchBtn.textContent = t('watch_watching'); }
-            else if (ticks >= 12) { stopWatchPoll(); watchBtn.disabled = false; paintWatch(); }
-          } catch (e) {}
-        }, 1200);
-      } catch (e) { toast(t('toast_set_fail')); watchBtn.disabled = false; paintWatch(); }
-    };
-    watchCard.appendChild(watchBtn); body.appendChild(watchCard);
 
     // 名称和地址一起提交, 和电视端一样是同一个接口。
     const submit = async () => {
@@ -4113,9 +4113,8 @@ function tileSheet(e, inFolder, hidden) {
     };
 
     /* 卡片图标: 一张气泡 — 上面是图标来源; 没有任何可选项时整张气泡不画, 避免留下空气泡。 */
-    if (a.source || (!a.source && a.library) || a.custom) {
-      const ic = el('div', 'list pcard'); body.appendChild(ic);
-      const ib = el('div', 'pbody'); ic.appendChild(ib);
+    const ic = el('div', 'list pcard');
+    const ib = el('div', 'pbody'); ic.appendChild(ib);
       if (a.source) {
         const cur = (state.devices || []).find(d => d.key === a.device);
         const b = el('button', 'item');
@@ -4156,7 +4155,7 @@ function tileSheet(e, inFolder, hidden) {
         }
         ib.appendChild(cl);
       }
-    }
+    if (ib.children.length) body.appendChild(ic);
 
     /* 放在哪儿: 一张气泡 — 选一张图片 / 恢复默认图标 / 放进文件夹 / 从应用菜单隐藏 / 在应用菜单显示。 */
     const pc = el('div', 'list pcard'); body.appendChild(pc);
