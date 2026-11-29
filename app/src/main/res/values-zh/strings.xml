@@ -177,6 +177,8 @@
     <string name="cc_inputs_boot">开机时打开（选一个）</string>
     <string name="cc_inputs_boot_none">不打开，停在 Aerial</string>
     <string name="cc_inputs_boot_hint">电视开机或从待机唤醒时，直接切到这个信号源。按主页键仍会回到 Aerial。想开机直接打开某个卡片（比如直播卡片），在主屏幕上长按它，选「开机时打开」。</string>
+    <string name="st_cec">HDMI-CEC 一键播放</string>
+    <string name="st_cec_hint">主机通过 HDMI-CEC 唤醒切台时自动跟到对应信号源；不想被主机抢走画面可关闭。</string>
     <string name="cc_inputs_pin_hint">选中的信号源会作为磁贴出现在主屏幕最前面，按一下直接切换过去。长按磁贴可以移动或移除。</string>
     <string name="menu_unpin_source">从主屏幕移除</string>
     <string name="menu_source_device">接入的设备</string>

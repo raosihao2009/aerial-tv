@@ -823,7 +823,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1211;
+const PAGE_VER = 1212;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2315,6 +2315,29 @@ function liveSheet(s) {
     const syncU = () => usave.disabled = protected_ || uinput.value.trim() === (s.url || '');
     uinput.oninput = syncU; syncU();
     af.append(uinput, usave); ad.appendChild(af);
+
+    // 直播画质: 仅 B 站流可调, 只作用于这一台直播; 候选档与标签由后端按电视端同一套规则下发。
+    const isBili = /b23\.tv|live\.bilibili\.com/.test(s.url || '');
+    if (isBili && (s.qns || []).length) {
+      const qc = el('div', 'list pcard'); body.appendChild(qc);
+      qc.appendChild(el('div', 'ptitle', '直播画质'));
+      qc.appendChild(el('p', 'pdesc', '只调整这一台直播的清晰度，选「自动」跟随全局档。'));
+      const qwrap = el('div', 'prows');
+      const qrow = el('div', 'prow cols-' + Math.min(3, s.qns.length));
+      s.qns.forEach(o => {
+        const btn = el('button', 'pbtn', o.label);
+        btn.type = 'button';
+        const on = Number(o.value) === Number(s.qn);
+        btn.setAttribute('aria-checked', on ? 'true' : 'false');
+        btn.onclick = async () => {
+          if (on) return;
+          btn.disabled = true;
+          try { take(await api('api/live-source/quality', { id: s.id, qn: o.value })); } catch (e) {}
+        };
+        qrow.appendChild(btn);
+      });
+      qwrap.appendChild(qrow); qc.appendChild(qwrap);
+    }
 
     // 名称和地址一起提交, 和电视端一样是同一个接口。
     const submit = async () => {

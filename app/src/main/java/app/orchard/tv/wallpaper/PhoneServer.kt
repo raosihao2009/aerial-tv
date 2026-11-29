@@ -17,6 +17,7 @@ import app.orchard.tv.apps.BiliLogin
 import app.orchard.tv.apps.BiliLoginState
 import app.orchard.tv.apps.CustomIcons
 import app.orchard.tv.apps.IconLibrary
+import app.orchard.tv.apps.LiveQualityOptions
 import app.orchard.tv.apps.SourceDevice
 import app.orchard.tv.apps.SourceLooks
 import app.orchard.tv.apps.TileArtFactory
@@ -503,6 +504,15 @@ class PhoneServer private constructor(private val context: Context, private val 
                     onMain { app.orchard.tv.HomeViewModel.notifyLiveSourcesChanged() }
                     json(state())
                 }
+                session.method == Method.POST && path == "/api/live-source/quality" -> {
+                    val f = form(session)
+                    val id = f["id"].orEmpty()
+                    val qn = f["qn"]?.toIntOrNull() ?: -1
+                    if (id.isNotEmpty()) {
+                        onMain { AerialSettings.chooseLiveQn(id, qn) }
+                    }
+                    json(state())
+                }
                 else -> text(Response.Status.NOT_FOUND, "Not found")
             }
         }.getOrElse {
@@ -627,6 +637,14 @@ class PhoneServer private constructor(private val context: Context, private val 
     }
 
     private fun buildLiveSources(): JSONArray {
+        // 单台直播画质: 当前生效档(用于高亮) + 候选档(与电视端一致: 去掉自动档, 不足两档就不加回自动)。
+        fun qualityBlock(id: String): Pair<Int, JSONArray> {
+            val fixed = LiveQualityOptions.options(id).filter { it != LiveQualityOptions.AUTO_QN }
+            val qns = if (fixed.size >= 2) fixed + LiveQualityOptions.AUTO_QN else fixed
+            val arr = JSONArray()
+            qns.forEach { q -> arr.put(JSONObject().put("value", q).put("label", LiveQualityOptions.label(q))) }
+            return AerialSettings.effectiveLiveQn(id) to arr
+        }
         return try {
             val presets = listOf(
                 Triple("preset_0", "央视网", "https://b23.tv/oJgZJqv"),
@@ -646,16 +664,20 @@ class PhoneServer private constructor(private val context: Context, private val 
                 val ov = overrides.optJSONObject(it.first)
                 val name = ov?.optString("name")?.takeIf { n -> n.isNotEmpty() } ?: it.second
                 val url = ov?.optString("url")?.takeIf { u -> u.isNotEmpty() } ?: it.third
+                val (qn, qns) = qualityBlock(it.first)
                 all.add(JSONObject().put("id", it.first).put("name", name).put("url", url)
-                    .put("preset", true).put("hidden", it.first in hidden))
+                    .put("preset", true).put("hidden", it.first in hidden)
+                    .put("qn", qn).put("qns", qns))
             }
             val list = org.json.JSONArray(prefs.getString("custom_list", "[]") ?: "[]")
             for (i in 0 until list.length()) {
                 val o = list.getJSONObject(i)
                 if (o.getString("url") in presetUrls) continue
+                val (qn, qns) = qualityBlock(o.getString("id"))
                 all.add(JSONObject().put("id", o.getString("id")).put("name", o.getString("name"))
                     .put("url", o.getString("url")).put("preset", false)
-                    .put("hidden", o.getString("id") in hidden))
+                    .put("hidden", o.getString("id") in hidden)
+                    .put("qn", qn).put("qns", qns))
             }
 
             val savedOrder = prefs.getString("order", null)?.split(",")?.filter { it.isNotEmpty() } ?: emptyList()
