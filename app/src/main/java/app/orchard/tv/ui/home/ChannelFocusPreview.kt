@@ -919,16 +919,33 @@ fun ChannelFocusPreview(
                     noteRebufferSwitch()
                     // 切片拉取的几百毫秒抖动不该闪加载图: 先不挂图, 延迟一小段确认仍在缓冲再上遮罩;
                     // 期间回 READY 或继续出帧就取消, 不挂转圈。
+                    val basePos = exo.currentPosition
+                    val baseRendered = try {
+                        (exo.videoDecoderCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0L).toLong()
+                    } catch (t: Throwable) { 0L }
+                    DiagLog.i("直播预览: 进缓冲 id=${source.id} pos=$basePos buf=${exo.bufferedPosition} rendered=$baseRendered")
                     veilDelayJob?.cancel()
                     veilDelayJob = scope.launch {
                         kotlinx.coroutines.delay(BUFFER_VEIL_DELAY_MS)
                         if (!st.disposed && !st.paused && player === exo && st.ready && exo.isLoading) {
-                            st.loading = true
+                            val posNow = exo.currentPosition
+                            val renderedNow = try {
+                                (exo.videoDecoderCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0L).toLong()
+                            } catch (t: Throwable) { 0L }
+                            val posDelta = posNow - basePos
+                            val rendDelta = renderedNow - baseRendered
+                            // 延迟窗口内画面没断(位置在走或解码器仍在出帧): 只是切片拉取抖动, 不挂转圈。
+                            val stillAlive = posDelta >= HEARTBEAT_POS_MIN_MS || rendDelta > 0L
+                            if (!stillAlive) {
+                                st.loading = true
+                                DiagLog.i("直播预览: 缓冲确认挂图 id=${source.id} pos=$posDelta rendered=$rendDelta")
+                            }
                         }
                     }
                 } else {
                     // 缓冲恢复: 看门狗嫌疑仍持有时不收遮罩, 留给它复核后自行收/留。
                     // 注意: 不再在这里撤累计兜底协程 —— 回 READY 不代表流恢复, 累计要继续跑。
+                    DiagLog.i("直播预览: 缓冲恢复 id=${source.id} pos=${exo.currentPosition} buf=${exo.bufferedPosition}")
                     veilDelayJob?.cancel()
                     veilDelayJob = null
                     if (!suspectHeld.get()) {

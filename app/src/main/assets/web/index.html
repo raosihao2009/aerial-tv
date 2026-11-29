@@ -828,7 +828,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1222;
+const PAGE_VER = 1223;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -1919,6 +1919,7 @@ function setTitle() {
 /* 模式中: 底部只留「个性化」, 隐藏应用/直播; 并把默认页落到个性化(该页免验密码)。 */
 function applyNavMode() {
   const { active } = kidsMode();
+  try { localStorage.setItem('aerial-kids-active', active ? '1' : '0'); } catch (e) {}
   document.querySelectorAll('nav button').forEach(b => {
     b.hidden = active && b.dataset.go !== 'more';
   });
@@ -3212,11 +3213,21 @@ async function kidsStart() {
   try {
     const r = await api('api/kids/start', {});
     if (r && r.saved === false) throw new Error('not allowed');
-    await afterKidsChange();
+    await afterKidsChange(true);
   } catch (e) { toast(t('toast_set_fail')); }
 }
 
-async function afterKidsChange() { await loadPrefs(); refresh(); if (!sheet.hidden && window.__kidsRebuild) window.__kidsRebuild(); }
+async function afterKidsChange(closeSheetAfter = false) {
+  await loadPrefs(); refresh();
+  if (closeSheetAfter) {
+    // 进入/回到模式后直接收起弹窗: 清掉重建钩子与上层快照栈, 避免旧层弹回或异步重建把弹窗又画出来。
+    window.__kidsRebuild = null;
+    sheetStack.length = 0;
+    closeSheet();
+    return;
+  }
+  if (!sheet.hidden && window.__kidsRebuild) window.__kidsRebuild();
+}
 
 /* 守护三态: off 未配置 / suspended 挂起(验密后暂时退出, 可回到模式) / active 正在模式中。 */
 function kidsMode() {
@@ -3363,7 +3374,7 @@ function openKidsSheetBody() {
       enter.type = 'button';
       enter.onclick = () => {
         enter.disabled = true;
-        (async () => { await setPref('kidsEnabled', '1', afterKidsChange); enter.disabled = false; })();
+        (async () => { await setPref('kidsEnabled', '1', () => afterKidsChange(true)); enter.disabled = false; })();
       };
       row.appendChild(enter);
     } else {
@@ -4394,6 +4405,13 @@ applyI18n();
 measureHead();
 // 刷新/重进页面时不能直接回到「个性化」: 那一页有家长锁, 会话内的解锁标记刷新后就没了,
 // 直接恢复到 more 会绕过 PIN 校验。初始化一律先落在「应用菜单」, 进个性化仍走导航点击的密码核对。
+// 首帧 prefs 仍是异步拉取: 先用上次缓存的模式态把非个性化页签藏掉, 避免刷新瞬间底部三 tab 一闪;
+// prefs 到达后 applyNavMode 再按真实状态校正(缓存与服务端不一致时以服务端为准)。
+(function () {
+  let cachedActive = '0';
+  try { cachedActive = localStorage.getItem('aerial-kids-active') || '0'; } catch (e) {}
+  if (cachedActive === '1') document.querySelectorAll('nav button').forEach(b => { if (b.dataset.go !== 'more') b.hidden = true; });
+})();
 const startTab = (location.hash || '').slice(1) || (() => { try { return localStorage.getItem('aerial-tab'); } catch (e) { return null; } })();
 show(startTab === 'more' ? 'home' : startTab, true);
 async function refresh() { try { state = await api('api/state'); render(); loadSaver(); } catch (e) {} }

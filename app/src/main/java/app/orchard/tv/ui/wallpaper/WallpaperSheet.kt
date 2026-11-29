@@ -908,6 +908,10 @@ private fun WallpaperCategoryBar(category: String, onChange: (String) -> Unit) {
                     if (i < wallpaperCategories.lastIndex) { onChange(wallpaperCategories[i + 1].first); Sounds.focusMoved() }
                     true
                 }
+                NativeKeyEvent.KEYCODE_DPAD_UP, NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
+                    DiagLog.i("壁纸面板: 分类栏放行${if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_UP) "上" else "下"}键 当前=$category")
+                    false
+                }
                 else -> false
             }
         },
@@ -1071,7 +1075,10 @@ private fun WallpaperRows(takeFocus: Boolean, category: String) {
     ) {
         itemsIndexed(list, key = { _, wp -> wp.id }) { index, wp ->
             val hint = wallpaperNote(wp)
-            WallpaperCard(wp, reqs.getOrNull(index), onFocused = { focusedId = wp.id; note = hint })
+            WallpaperCard(wp, reqs.getOrNull(index), onFocused = {
+                focusedId = wp.id; note = hint
+                DiagLog.i("壁纸面板: 卡片落焦 分类=$category idx=$index 预落目标=$targetIndex id=${wp.id} 标题=${wp.title}")
+            })
         }
     }
     Box(Modifier.height(42.dp).padding(start = 4.dp, top = 8.dp)) {
