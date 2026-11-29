@@ -172,6 +172,8 @@ fun ChannelFocusPreview(
     val playerListenerRef = remember { mutableStateOf<Player.Listener?>(null) }
     // 缓冲超时兜底任务: 就绪后掉缓冲时挂起, 超时仍无进展走统一救场; 回 READY/出帧/重载/dispose 即取消
     var stallWatchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    // 缓冲遮罩短延迟确认任务: 进缓冲不立刻挂图, 延迟一小段仍在缓冲才上加载图, 避开切片拉取抖动闪图
+    var veilDelayJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     // ===== 卡住时的统一救场 =====
     // 规矩是"先查开播/下播, 再决定怎么动":
@@ -248,6 +250,11 @@ fun ChannelFocusPreview(
     fun cancelStallWatch() {
         stallWatchJob?.cancel()
         stallWatchJob = null
+    }
+
+    fun cancelVeilDelay() {
+        veilDelayJob?.cancel()
+        veilDelayJob = null
     }
 
     /**
@@ -414,6 +421,7 @@ fun ChannelFocusPreview(
         }
         // 进入重载: 撤掉缓冲超时任务, 避免它在恢复期间到点又误触发一次救场
         cancelStallWatch()
+        cancelVeilDelay()
         scope.launch {
             // 从卡住这一刻起就挂上直播加载图(那张转圈图), 一路换 URL 期间不撤,
             // 只有真出画面才撤; 期间任何播放器报错都不弹"地址可能失效"。
@@ -769,6 +777,7 @@ fun ChannelFocusPreview(
         DiagLog.i("预览 effect 进入 id=${source.id} url=${source.url} player=${if (player != null) "已绑定" else "无"}")
         // 新一轮起流/重载/切源: 先撤掉上一路挂着的缓冲超时任务, 避免旧任务对新流误触发救场
         cancelStallWatch()
+        cancelVeilDelay()
 
 
         // 冷启动: 直播预览也是个硬件解码器, 别和开屏动画同时起播(实测首列直播预览+视频壁纸
@@ -904,14 +913,24 @@ fun ChannelFocusPreview(
                 if (st.disposed || st.paused || recovering.get()) return
                 if (player !== exo || !st.ready) return
                 if (isLoading) {
-                    st.loading = true
                     // 进缓冲挂跨横跳累计兜底: 累计无进展到点就走救场(对标 BT buffering-stall 定时器)
                     armStallWatch()
                     // 短窗口反复卡缓冲: 达阈值主动换下一路候选节点
                     noteRebufferSwitch()
+                    // 切片拉取的几百毫秒抖动不该闪加载图: 先不挂图, 延迟一小段确认仍在缓冲再上遮罩;
+                    // 期间回 READY 或继续出帧就取消, 不挂转圈。
+                    veilDelayJob?.cancel()
+                    veilDelayJob = scope.launch {
+                        kotlinx.coroutines.delay(BUFFER_VEIL_DELAY_MS)
+                        if (!st.disposed && !st.paused && player === exo && st.ready && exo.isLoading) {
+                            st.loading = true
+                        }
+                    }
                 } else {
                     // 缓冲恢复: 看门狗嫌疑仍持有时不收遮罩, 留给它复核后自行收/留。
                     // 注意: 不再在这里撤累计兜底协程 —— 回 READY 不代表流恢复, 累计要继续跑。
+                    veilDelayJob?.cancel()
+                    veilDelayJob = null
                     if (!suspectHeld.get()) {
                         st.loading = false
                     }
@@ -1303,6 +1322,7 @@ fun ChannelFocusPreview(
                     pauseJob?.cancel()
                     watchdogRef.value?.stop()
                     cancelStallWatch()
+                    cancelVeilDelay()
                     playerListenerRef.value?.let { player?.removeListener(it) }
                     player?.release()
                     player = null
@@ -1330,6 +1350,7 @@ fun ChannelFocusPreview(
             lifecycleOwner.lifecycle.removeObserver(obs)
             watchdogRef.value?.stop()
             cancelStallWatch()
+            cancelVeilDelay()
             scope.cancel()
             val p = player; player = null
             playerListenerRef.value?.let { p?.removeListener(it) }
@@ -1649,6 +1670,9 @@ private const val RECOVER_GAP_MS_FAST = 500L
 
 /** 就地恢复成功后往回对齐的安全垫: 提到缓冲最末端起播, 下一秒就会再饿一次。 */
 private const val RECOVER_SEEK_BACK_MS = 2_000L
+
+/** 进缓冲后延迟多久仍在缓冲才上加载图: 短于这个时长的切片拉取抖动不闪转圈。 */
+private const val BUFFER_VEIL_DELAY_MS = 800L
 
 /** 原地重载救回来之后看门狗的预热: 流已在播, 只留一个采样窗口避开 seek 抖动。 */
 private const val RELOAD_WARMUP_MS = 2_000L
