@@ -36,6 +36,9 @@ object LiveQualityOptions {
 
     fun options(sourceId: String): List<Int> = cache[sourceId] ?: fallback
 
+    /** 本次运行接口实际解析到的档位; 没取到为 null(调用方不应再用兜底假档凑数)。 */
+    fun cachedOptions(sourceId: String): List<Int>? = cache[sourceId]
+
     fun setOptions(sourceId: String, qns: List<Int>) {
         if (qns.isNotEmpty()) cache[sourceId] = qns
     }

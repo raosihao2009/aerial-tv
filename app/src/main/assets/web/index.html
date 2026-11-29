@@ -824,7 +824,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1213;
+const PAGE_VER = 1214;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2321,28 +2321,38 @@ function liveSheet(s) {
     uinput.oninput = syncU; syncU();
     af.append(uinput, usave); ad.appendChild(af);
 
-    // 直播画质: 仅 B 站流可调, 只作用于这一台直播; 候选档与标签由后端按电视端同一套规则下发。
-    const isBili = /b23\.tv|live\.bilibili\.com/.test(s.url || '');
-    if (isBili && (s.qns || []).length) {
+    // 直播画质: 仅 B 站流、已开播且接口给了真实档位才显示; 候选档与标签由后端按电视端同一套规则下发。
+    if (s.bili !== false && s.status !== 2 && (s.qns || []).length) {
       const qc = el('div', 'list pcard'); body.appendChild(qc);
       qc.appendChild(el('div', 'ptitle', '直播画质'));
       qc.appendChild(el('p', 'pdesc', '只调整这一台直播的清晰度，选「自动」跟随全局档。'));
       const qwrap = el('div', 'prows');
       const qrow = el('div', 'prow cols-' + Math.min(3, s.qns.length));
+      const paintQn = (qn) => {
+        qrow.querySelectorAll('button').forEach(b => {
+          b.setAttribute('aria-checked', Number(b.dataset.qn) === Number(qn) ? 'true' : 'false');
+        });
+      };
       s.qns.forEach(o => {
         const btn = el('button', 'pbtn', o.label);
         btn.type = 'button';
-        const on = Number(o.value) === Number(s.qn);
-        btn.setAttribute('aria-checked', on ? 'true' : 'false');
+        btn.dataset.qn = o.value;
+        btn.setAttribute('aria-checked', Number(o.value) === Number(s.qn) ? 'true' : 'false');
         btn.onclick = async () => {
-          if (on) return;
+          if (Number(btn.dataset.qn) === Number(s.qn)) return;
           btn.disabled = true;
           try {
             const next = await api('api/live-source/quality', { id: s.id, qn: o.value });
             take(next);
             const ns = (next.liveSources || []).find(x => x.id === s.id) || s;
-            closeSheet(); liveSheet(ns);
-          } catch (e) {}
+            paintQn(ns.qn);
+            // 回写主界面状态里的这一台, 下次再开气泡就是最新档。
+            if (state && Array.isArray(state.liveSources)) {
+              const ref = state.liveSources.find(x => x.id === s.id);
+              if (ref) { ref.qn = ns.qn; ref.qns = ns.qns; }
+            }
+          } catch (e) { toast(t('toast_set_fail')); }
+          btn.disabled = false;
         };
         qrow.appendChild(btn);
       });

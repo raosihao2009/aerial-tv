@@ -21,6 +21,8 @@ import app.orchard.tv.apps.LiveQualityOptions
 import app.orchard.tv.apps.SourceDevice
 import app.orchard.tv.apps.SourceLooks
 import app.orchard.tv.apps.TileArtFactory
+import app.orchard.tv.HomeViewModel
+import app.orchard.tv.isBilibiliUrl
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.KidsLock
 import app.orchard.tv.settings.Restricted
@@ -529,7 +531,11 @@ class PhoneServer private constructor(private val context: Context, private val 
                     val id = f["id"].orEmpty()
                     val qn = f["qn"]?.toIntOrNull() ?: -1
                     if (id.isNotEmpty()) {
-                        onMain { AerialSettings.chooseLiveQn(id, qn) }
+                        onMain {
+                            AerialSettings.chooseLiveQn(id, qn)
+                            // 与电视端菜单一致: 偏好写完让当前正在看的这一路重新取流, 画面才会换到新档。
+                            HomeViewModel.instance?.reloadLiveQuality()
+                        }
                     }
                     json(state())
                 }
@@ -657,9 +663,15 @@ class PhoneServer private constructor(private val context: Context, private val 
     }
 
     private fun buildLiveSources(): JSONArray {
-        // 单台直播画质: 当前生效档(用于高亮) + 候选档(与电视端一致: 去掉自动档, 不足两档就不加回自动)。
-        fun qualityBlock(id: String): Pair<Int, JSONArray> {
-            val fixed = LiveQualityOptions.options(id).filter { it != LiveQualityOptions.AUTO_QN }
+        // 单台直播画质: 当前生效档(高亮用) + 候选档。档位只取本次运行接口解析到的真实 accept_qn,
+        // 没取到就不下发档位(前端不画画质卡), 不再用兜底三档凑成固定的四档。
+        // bili/status 与电视端菜单同口径: 非 B 站流、未开播的房不提供画质调整。
+        val vmSources = HomeViewModel.instance?.liveSources.orEmpty()
+        fun qualityBlock(id: String, url: String): JSONObject {
+            val bili = isBilibiliUrl(url)
+            val status = vmSources.find { it.id == id }?.liveStatus ?: 0
+            val cached = if (bili) LiveQualityOptions.cachedOptions(id) else null
+            val fixed = (cached ?: emptyList()).filter { it != LiveQualityOptions.AUTO_QN }
             val qns = if (fixed.size >= 2) fixed + LiveQualityOptions.AUTO_QN else fixed
             val current = AerialSettings.effectiveLiveQn(id)
             // 选中档与电视端菜单一致: 自动档原样; 全局兜底 0 取最高固定档; 其余取不超过当前档的最高档。
@@ -671,7 +683,7 @@ class PhoneServer private constructor(private val context: Context, private val 
             }
             val arr = JSONArray()
             qns.forEach { q -> arr.put(JSONObject().put("value", q).put("label", LiveQualityOptions.label(q))) }
-            return selected to arr
+            return JSONObject().put("qn", selected).put("qns", arr).put("bili", bili).put("status", status)
         }
         return try {
             val presets = listOf(
@@ -692,20 +704,20 @@ class PhoneServer private constructor(private val context: Context, private val 
                 val ov = overrides.optJSONObject(it.first)
                 val name = ov?.optString("name")?.takeIf { n -> n.isNotEmpty() } ?: it.second
                 val url = ov?.optString("url")?.takeIf { u -> u.isNotEmpty() } ?: it.third
-                val (qn, qns) = qualityBlock(it.first)
+                val qb = qualityBlock(it.first, url)
                 all.add(JSONObject().put("id", it.first).put("name", name).put("url", url)
                     .put("preset", true).put("hidden", it.first in hidden)
-                    .put("qn", qn).put("qns", qns))
+                    .put("qn", qb["qn"]).put("qns", qb["qns"]).put("bili", qb["bili"]).put("status", qb["status"]))
             }
             val list = org.json.JSONArray(prefs.getString("custom_list", "[]") ?: "[]")
             for (i in 0 until list.length()) {
                 val o = list.getJSONObject(i)
                 if (o.getString("url") in presetUrls) continue
-                val (qn, qns) = qualityBlock(o.getString("id"))
+                val qb = qualityBlock(o.getString("id"), o.getString("url"))
                 all.add(JSONObject().put("id", o.getString("id")).put("name", o.getString("name"))
                     .put("url", o.getString("url")).put("preset", false)
                     .put("hidden", o.getString("id") in hidden)
-                    .put("qn", qn).put("qns", qns))
+                    .put("qn", qb["qn"]).put("qns", qb["qns"]).put("bili", qb["bili"]).put("status", qb["status"]))
             }
 
             val savedOrder = prefs.getString("order", null)?.split(",")?.filter { it.isNotEmpty() } ?: emptyList()
