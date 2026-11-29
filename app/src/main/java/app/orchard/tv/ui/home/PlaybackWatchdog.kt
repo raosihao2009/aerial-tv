@@ -105,9 +105,9 @@ class PlaybackWatchdog(
                     continue
                 }
 
-                // 实质进展: 位置推进超阈值 / 出新帧 / 缓冲实质增长, 任一成立即认为流还活着,
-                // 刷新最后进展时刻; 都不成立则保留旧时刻, 交给时间窗口判定是否挂死。
-                val alive = posDelta >= FROZEN_POS_DELTA_MS || renderedDelta > 0L || bufDelta >= BUF_ALIVE_MIN_MS
+                // 实质进展: 只认位置推进或缓冲实质增长; 回 READY 吐的一帧残留/关键帧位置并没走,
+                // 不能刷新进展时刻, 否则间歇出帧会把静默挂死的时间窗口反复打断。
+                val alive = posDelta >= FROZEN_POS_DELTA_MS || bufDelta >= BUF_ALIVE_MIN_MS
                 if (lastAliveAt == 0L || alive) lastAliveAt = now
 
                 // 对 10-20fps 低帧率直播(B站/央视常见)：renderedDelta 自然就低，

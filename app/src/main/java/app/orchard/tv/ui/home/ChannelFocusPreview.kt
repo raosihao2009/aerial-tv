@@ -283,8 +283,10 @@ fun ChannelFocusPreview(
                 val bufDelta = buf - lastBuf
                 val rendDelta = rendered - lastRendered
                 lastPos = pos; lastBuf = buf; lastRendered = rendered
-                // 实质进展: 位置推进/出新帧/缓冲实质增长, 任一成立即认为流还活着, 清零累计。
-                val alive = posDelta >= HEARTBEAT_POS_MIN_MS || rendDelta > 0L || bufDelta >= 300L
+                // 实质进展只认位置推进或缓冲实质增长: 横跳流回 READY 时常吐一帧残留/关键帧,
+                // 位置并没走, 这一帧不能算流还活着 —— 否则间歇出帧会把卡死累计反复打断, 永远凑不满。
+                // (rendered 仅作诊断打点, 不再参与解锁累计。)
+                val alive = posDelta >= HEARTBEAT_POS_MIN_MS || bufDelta >= 300L
                 if (alive) { accumMs = 0L; continue }
                 accumMs += STALL_POLL_MS
                 if (accumMs >= STALL_TOTAL_MS) {
@@ -1254,9 +1256,9 @@ fun ChannelFocusPreview(
             if (!readOk) continue
             // 位置/缓冲回退(换流对齐跳变)不是卡死, 只重置基准, 本轮不计异常
             if (posDelta < 0L || bufDelta < 0L) { hbDeadTicks = 0; continue }
-            // 一直缓冲(isLoading)但位置不走、缓冲不涨、也没新帧, 是"空缓冲干等"的静默挂死,
-            // 不能一见 isLoading 就清零跳过 —— 否则旧签名拉不到切片时心跳永远不判死。
-            val dead = idle || (posDelta < HEARTBEAT_POS_MIN_MS && rendDelta <= 0L && bufDelta <= 0L)
+            // 一直缓冲(isLoading)但位置不走、缓冲不涨, 是"空缓冲干等"的静默挂死; 回 READY 吐的
+            // 残留帧位置并没走, 不能用来解锁判死(与看门狗/累计兜底同口径)。
+            val dead = idle || (posDelta < HEARTBEAT_POS_MIN_MS && bufDelta <= 0L)
             if (dead) {
                 hbDeadTicks++
                 DiagLog.i("直播预览: 心跳无进展 tick=$hbDeadTicks state=${p.playbackState} pos=$posDelta buf=$bufDelta rendered=$rendDelta")
