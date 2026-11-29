@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Size as GeometrySize
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -439,17 +440,35 @@ private fun WallpaperSection(takeFocus: Boolean) {
     var category by remember {
         mutableStateOf(catOf(items.firstOrNull { it.id == selected }?.kind ?: WallpaperKind.Photo))
     }
-    // 标题行: 分类名「壁纸与屏保」在左, 分类分签(我的照片/动态/每日精选/更多)推到最右。
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    // 预落目标卡片的 requester 由 WallpaperRows 回填; 首次从分类栏按"下"进入行时, 由本层祖先
+    // 预览拦截按键并请求到目标项 —— 焦点在分类栏时壁纸横排行不在焦点链上, 挂在 Row 上的预览收不到键。
+    val targetReq = remember { mutableStateOf<FocusRequester?>(null) }
+    val primedState = remember { mutableStateOf(true) }
+    var primed by primedState
+    Box(
+        Modifier.onPreviewKeyEvent { e ->
+            if (!primed || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_DOWN) {
+                val req = targetReq.value
+                if (req == null) return@onPreviewKeyEvent false
+                primed = false
+                runCatching { req.requestFocus() }
+                true
+            } else false
+        },
     ) {
-        CategoryTitle(Glyph.Photo, R.string.wp_wallpaper_saver)
-        Spacer(Modifier.weight(1f))
-        WallpaperCategoryBar(category) { category = it }
+        // 标题行: 分类名「壁纸与屏保」在左, 分类分签(我的照片/动态/每日精选/更多)推到最右。
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CategoryTitle(Glyph.Photo, R.string.wp_wallpaper_saver)
+            Spacer(Modifier.weight(1f))
+            WallpaperCategoryBar(category) { category = it; primedState.value = true }
+        }
+        WallpaperRows(takeFocus, category, targetReq, primedState)
     }
-    WallpaperRows(takeFocus, category)
     // Only for the owner's videos: whether keys stop them. The aerial films always move.
     if (Wallpapers.isVideo()) {
         Row2({
@@ -958,7 +977,12 @@ private fun WallpaperCategoryBar(category: String, onChange: (String) -> Unit) {
 }
 
 @Composable
-private fun WallpaperRows(takeFocus: Boolean, category: String) {
+private fun WallpaperRows(
+    takeFocus: Boolean,
+    category: String,
+    targetReq: MutableState<FocusRequester?>,
+    primedState: MutableState<Boolean>,
+) {
     val items = Wallpapers.items
     val selected = Wallpapers.selectedId
     val dailyTitle = stringResource(R.string.wp_daily_latest)
@@ -1000,12 +1024,13 @@ private fun WallpaperRows(takeFocus: Boolean, category: String) {
         if (i >= 0) i else if (list.size > 1) 1 else 0
     }
     val reqs = remember(list.size) { List(list.size) { FocusRequester() } }
-    // 还没接过第一次方向键: 一旦按下方向键, 就把焦点落到目标项。
-    var primed by remember { mutableStateOf(true) }
+    // 预落状态与目标 requester 由 Section 持有: 分类栏上的首次"下"键由祖先预览拦截, 行内首键由本行预览兜底。
+    val primed by primedState
+    LaunchedEffect(targetIndex) { targetReq.value = reqs.getOrNull(targetIndex) }
     val scroll = rememberLazyListState()
     LaunchedEffect(category) {
         // 切到新分类后重新进入预落状态: 否则上一轮已接过方向键, 新分类首次按键又会默认落第一张。
-        primed = true
+        primedState.value = true
     }
     LaunchedEffect(category, takeFocus) {
         if (!takeFocus) return@LaunchedEffect
@@ -1029,7 +1054,7 @@ private fun WallpaperRows(takeFocus: Boolean, category: String) {
                     NativeKeyEvent.KEYCODE_DPAD_DOWN,
                     NativeKeyEvent.KEYCODE_DPAD_LEFT,
                     NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        primed = false
+                        primedState.value = false
                         runCatching { reqs.getOrNull(targetIndex)?.requestFocus() }
                         true
                     }
