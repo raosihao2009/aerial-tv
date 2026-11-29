@@ -337,6 +337,26 @@ class PhoneServer private constructor(private val context: Context, private val 
                     if (source != null) runBlocking(Dispatchers.Main) { SourceLooks.chooseDevice(source.id, SourceDevice.of(f["device"])) }
                     json(state().put("saved", source != null))
                 }
+                session.method == Method.POST && path == "/api/app/boot-target" -> {
+                    val f = form(session)
+                    val key = f["app"].orEmpty()
+                    val entry = AppCatalog.home.firstOrNull { it.key == key }
+                        ?: AppCatalog.loaded.firstOrNull { it.key == key }
+                    // 再点当前目标即取消; 信号源与 App 互斥, 写回同一套 choose 方法。
+                    runBlocking(Dispatchers.Main) {
+                        when {
+                            entry?.source != null -> {
+                                val next = if (AerialSettings.bootSource == entry.source!!.id) null else entry.source!!.id
+                                AerialSettings.chooseBootSource(next)
+                            }
+                            entry != null -> {
+                                val next = if (AerialSettings.bootApp == key) null else key
+                                AerialSettings.chooseBootApp(next)
+                            }
+                        }
+                    }
+                    json(state())
+                }
                 session.method == Method.POST && path == "/api/source/pin" -> {
                     val f = form(session)
                     val id = f["id"].orEmpty()
@@ -641,9 +661,17 @@ class PhoneServer private constructor(private val context: Context, private val 
         fun qualityBlock(id: String): Pair<Int, JSONArray> {
             val fixed = LiveQualityOptions.options(id).filter { it != LiveQualityOptions.AUTO_QN }
             val qns = if (fixed.size >= 2) fixed + LiveQualityOptions.AUTO_QN else fixed
+            val current = AerialSettings.effectiveLiveQn(id)
+            // 选中档与电视端菜单一致: 自动档原样; 全局兜底 0 取最高固定档; 其余取不超过当前档的最高档。
+            val selected = when {
+                current == LiveQualityOptions.AUTO_QN -> LiveQualityOptions.AUTO_QN
+                current == 0 -> fixed.firstOrNull() ?: 0
+                fixed.contains(current) -> current
+                else -> fixed.filter { it <= current }.maxOrNull() ?: fixed.firstOrNull() ?: 0
+            }
             val arr = JSONArray()
             qns.forEach { q -> arr.put(JSONObject().put("value", q).put("label", LiveQualityOptions.label(q))) }
-            return AerialSettings.effectiveLiveQn(id) to arr
+            return selected to arr
         }
         return try {
             val presets = listOf(
@@ -701,6 +729,8 @@ class PhoneServer private constructor(private val context: Context, private val 
             // device), an app's with the icon library too.
             .put("stamp", if (e.folder != null || e.source != null) e.art.hashCode().toLong() else CustomIcons.stamp(e.key) + IconLibrary.stamp(e.key))
             .apply { e.folder?.let { put("id", it.id) }; e.source?.let { put("port", it.label) } }
+            // 该卡片是不是当前开机目标, 供手机气泡给出选中态。
+            .put("boot", e.source?.let { it.id == AerialSettings.bootSource } ?: (e.key == AerialSettings.bootApp))
         val folders = JSONObject()
         AppCatalog.folderApps.forEach { (id, apps) -> folders.put(id, JSONArray().apply { apps.forEach { put(tile(it)) } }) }
         // The phone shows its own PIN gate in front of the hidden list and only asks for the

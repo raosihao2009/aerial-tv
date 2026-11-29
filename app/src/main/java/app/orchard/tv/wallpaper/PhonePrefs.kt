@@ -120,25 +120,6 @@ object PhonePrefs {
                     listOf("1" to s(R.string.st_on), "0" to s(R.string.st_off)),
                 ),
             )
-            // 开机时打开: 无 或 某个信号源。开机 App 只能在电视卡片菜单里设, 手机端只回显不改它。
-            run {
-                val bootOptions = buildList {
-                    add("none" to s(R.string.cc_inputs_boot_none))
-                    AppCatalog.sources.forEach { src -> add("source:${src.id}" to src.label) }
-                }
-                val bootValue = when {
-                    AerialSettings.bootApp != null -> "app"
-                    AerialSettings.bootSource != null -> "source:${AerialSettings.bootSource}"
-                    else -> "none"
-                }
-                val bootHint = if (AerialSettings.bootApp != null) {
-                    val appLabel = AppCatalog.home.firstOrNull { it.packageName == AerialSettings.bootApp }?.label
-                        ?: AppCatalog.loaded.firstOrNull { it.packageName == AerialSettings.bootApp }?.label
-                        ?: AerialSettings.bootApp
-                    s(R.string.cc_inputs_boot_hint) + " · " + appLabel
-                } else s(R.string.cc_inputs_boot_hint)
-                put(item("bootTarget", "seg", s(R.string.cc_inputs_boot), bootHint, bootValue, bootOptions))
-            }
             put(
                 item(
                     "cecSwitch", "seg", s(R.string.st_cec), s(R.string.st_cec_hint),
@@ -435,11 +416,6 @@ object PhonePrefs {
             "peekNextRow" -> { AerialSettings.choosePeekNextRow(on); true }
             "oneRowHome" -> { AerialSettings.chooseOneRowHome(on); true }
             "homeLocked" -> { AerialSettings.chooseHomeLocked(on); true }
-            "bootTarget" -> when {
-                value == "none" -> { AerialSettings.chooseBootSource(null); true }
-                value.startsWith("source:") -> { AerialSettings.chooseBootSource(value.removePrefix("source:")); true }
-                else -> false
-            }
             "cecSwitch" -> { AerialSettings.chooseCecSwitch(on); true }
             "livePreviewEnabled" -> { AerialSettings.chooseLivePreview(on); true }
             "jankSensitivity" -> {
