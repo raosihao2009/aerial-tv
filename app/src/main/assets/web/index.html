@@ -554,8 +554,12 @@
   /* 儿童与长辈的窗口矮一档(用户口径), 里面的细则和卡片自己滚。 */
   .sheet.short { max-height: calc(100% - 30vh); }
   .grab { width: 36px; height: 5px; border-radius: 3px; background: var(--tertiary); margin: 0 auto 14px; }
-  .sheet .pic { border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--fill); width: 62%; margin: 0 auto; }
+  .sheet .pic { position: relative; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--fill); width: 62%; margin: 0 auto; }
   .sheet .pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .live-badge { position: absolute; top: 8px; right: 8px; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff; background: rgba(0,0,0,.55); }
+  .live-badge .dot { width: 7px; height: 7px; border-radius: 50%; }
+  .live-badge.on .dot { background: #34c759; }
+  .live-badge.off .dot { background: #8e8e93; }
   .libgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-height: 52vh; overflow-y: auto; padding: 2px; }
   .libpic { padding: 0; border: 0; background: var(--fill); border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
   .libpic img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -824,7 +828,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1214;
+const PAGE_VER = 1215;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -846,7 +850,7 @@ let sessionPin = '';
 
 // The language: ?lang=ru in the address, else the one picked under More (kept on the phone), else the
 // first of the phone's preferred languages that has a table, else English. Keys are in KEYS, one array of texts per language.
-const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "diag_export", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_live", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "live_hint", "menu_boot_on", "menu_boot_off"];
+const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "diag_export", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_live", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "live_hint", "menu_boot_on", "menu_boot_off", "watch", "watch_loading", "watch_watching", "live_on", "live_off"];
 const TEXTS = {
  "zh": [
   "屏幕保护程序",
@@ -993,7 +997,12 @@ const TEXTS = {
   "诊断信息已复制。在 GitHub 打开的页面里，把它粘贴到「诊断信息」一栏。",
   "管理直播卡片：点击可编辑名称，底部可添加自定义直播源。",
   "开机时打开",
-  "开机时不再打开"
+  "开机时不再打开",
+  "观看",
+  "直播加载中",
+  "正在观看",
+  "直播中",
+  "未开播"
  ],
  "en": [
   "Screensaver",
@@ -1140,7 +1149,12 @@ const TEXTS = {
   "Only photos and videos (MP4, MOV) can be sent",
   "Diagnostics copied. On the GitHub page that opens, paste them into Diagnostics.",
   "Open When TV Turns On",
-  "Don't Open When TV Turns On"
+  "Don't Open When TV Turns On",
+  "Watch",
+  "Loading live",
+  "Watching",
+  "Live",
+  "Offline"
  ],
  "ru": [
   "Заставка",
@@ -2296,6 +2310,13 @@ function liveSheet(s) {
       pic.appendChild(img);
     }
     body.appendChild(pic);
+    // 封面右上角状态角标: 开播=绿点直播中, 未开播=灰点未开播; 未知状态与非 B 站流不标。
+    if (s.bili !== false && s.status !== 0) {
+      const badge = el('span', 'live-badge ' + (s.status === 1 ? 'on' : 'off'));
+      badge.appendChild(el('span', 'dot'));
+      badge.appendChild(document.createTextNode(s.status === 1 ? t('live_on') : t('live_off')));
+      pic.appendChild(badge);
+    }
     body.appendChild(el('h3', '', s.name));
 
     // 卡片名称: 标题 + 说明 + 输入框(右边一颗保存按钮)。
@@ -2358,6 +2379,38 @@ function liveSheet(s) {
       });
       qwrap.appendChild(qrow); qc.appendChild(qwrap);
     }
+
+    // 观看: 未开播置灰不可点; 点击后进入「直播加载中」, 新流开播提交选中态后显示「正在观看」。
+    const watchCard = el('div', 'list pcard');
+    const watchBtn = el('button', 'pact soft', '');
+    watchBtn.type = 'button';
+    const watchingNow = state && state.selectedLiveId === s.id;
+    const offline = s.status === 2;
+    const paintWatch = () => {
+      if (watchingNow) { watchBtn.textContent = t('watch_watching'); watchBtn.disabled = true; }
+      else if (offline) { watchBtn.textContent = t('watch'); watchBtn.disabled = true; }
+      else { watchBtn.textContent = t('watch'); watchBtn.disabled = false; }
+    };
+    let watchTimer = null;
+    const stopWatchPoll = () => { if (watchTimer) { clearInterval(watchTimer); watchTimer = null; } };
+    paintWatch();
+    watchBtn.onclick = async () => {
+      watchBtn.disabled = true; watchBtn.textContent = t('watch_loading');
+      try {
+        await api('api/live-source/watch', { id: s.id });
+        let ticks = 0;
+        watchTimer = setInterval(async () => {
+          ticks++;
+          try {
+            const st = await api('api/state');
+            take(st);
+            if (st.selectedLiveId === s.id) { stopWatchPoll(); watchBtn.textContent = t('watch_watching'); }
+            else if (ticks >= 12) { stopWatchPoll(); watchBtn.disabled = false; paintWatch(); }
+          } catch (e) {}
+        }, 1200);
+      } catch (e) { toast(t('toast_set_fail')); watchBtn.disabled = false; paintWatch(); }
+    };
+    watchCard.appendChild(watchBtn); body.appendChild(watchCard);
 
     // 名称和地址一起提交, 和电视端一样是同一个接口。
     const submit = async () => {

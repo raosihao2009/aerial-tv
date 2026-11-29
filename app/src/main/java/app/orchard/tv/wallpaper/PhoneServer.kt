@@ -539,6 +539,14 @@ class PhoneServer private constructor(private val context: Context, private val 
                     }
                     json(state())
                 }
+                session.method == Method.POST && path == "/api/live-source/watch" -> {
+                    val id = form(session)["id"].orEmpty()
+                    if (id.isNotEmpty()) {
+                        // 与电视端点选同一套: 先挂起, 新流真正开播才提交选中态。
+                        onMain { HomeViewModel.instance?.pickLiveSource(id) }
+                    }
+                    json(state())
+                }
                 else -> text(Response.Status.NOT_FOUND, "Not found")
             }
         }.getOrElse {

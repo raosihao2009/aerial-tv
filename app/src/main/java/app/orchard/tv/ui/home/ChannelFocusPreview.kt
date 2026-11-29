@@ -163,6 +163,8 @@ fun ChannelFocusPreview(
     // 否则 release 旧 player 会触发旧 listener 的 onPlayerError, 旧闭包还拿着旧 source 上下文,
     // 会误调 onFallback/onRevert)
     val playerListenerRef = remember { mutableStateOf<Player.Listener?>(null) }
+    // 缓冲超时兜底任务: 就绪后掉缓冲时挂起, 超时仍无进展走统一救场; 回 READY/出帧/重载/dispose 即取消
+    var stallWatchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     // ===== 卡住时的统一救场 =====
     // 规矩是"先查开播/下播, 再决定怎么动":
@@ -235,6 +237,47 @@ fun ChannelFocusPreview(
     var retryStall: (String) -> Unit = {}
     // handleStall 定义在 startWatchdog 之后, 用变量打破前向引用限制
     var onJankHandler: (String) -> Unit = {}
+
+    fun cancelStallWatch() {
+        stallWatchJob?.cancel()
+        stallWatchJob = null
+    }
+
+    /**
+     * 进缓冲时挂一个超时兜底(对标稳健直播客户端的 buffering-stall 定时器):
+     * 到点仍没回到 READY、也没补出帧, 就走统一救场(重载/换源)。与看门狗、心跳的
+     * 采样累计互补 —— 事件驱动, 不被 BUFFERING/READY 横跳里的间歇微进展打断连续计数。
+     */
+    fun armStallWatch() {
+        cancelStallWatch()
+        // 未就绪/恢复中/重载中/离台前不挂: 这段交给起流超时与重载循环, 避免抢流程。
+        if (st.disposed || st.paused || recovering.get() || reloadBusy.get() || !st.ready) return
+        val sid = playingSourceId ?: source?.id ?: return
+        val p = player ?: return
+        val basePos = p.currentPosition
+        val baseBuf = p.bufferedPosition
+        val baseRendered = try {
+            (p.videoDecoderCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0L).toLong()
+        } catch (t: Throwable) { 0L }
+        stallWatchJob = scope.launch {
+            kotlinx.coroutines.delay(BUFFER_STALL_TIMEOUT_MS)
+            if (st.disposed || st.paused) return@launch
+            if (playingSourceId != sid) return@launch
+            val pc = player ?: return@launch
+            val renderedNow = try {
+                (pc.videoDecoderCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0L).toLong()
+            } catch (t: Throwable) { 0L }
+            val posDelta = pc.currentPosition - basePos
+            val bufDelta = pc.bufferedPosition - baseBuf
+            val renderedDelta = renderedNow - baseRendered
+            // 仍在缓冲且无实质进展: 位置不走、缓冲不涨、没出新帧, 才判卡死。
+            val stalled = pc.isLoading && posDelta < 100L && bufDelta <= 0L && renderedDelta <= 0L
+            if (stalled) {
+                DiagLog.i("直播预览: 缓冲超时未出帧 id=$sid pos=$posDelta buf=$bufDelta rendered=$renderedDelta, 触发救场")
+                onJankHandler(sid)
+            }
+        }
+    }
 
     /**
      * 为"当前正在播的这一路"起一个卡顿看门狗。
@@ -318,6 +361,8 @@ fun ChannelFocusPreview(
             reloadBusy.set(false)
             return
         }
+        // 进入重载: 撤掉缓冲超时任务, 避免它在恢复期间到点又误触发一次救场
+        cancelStallWatch()
         scope.launch {
             // 从卡住这一刻起就挂上直播加载图(那张转圈图), 一路换 URL 期间不撤,
             // 只有真出画面才撤; 期间任何播放器报错都不弹"地址可能失效"。
@@ -669,6 +714,8 @@ fun ChannelFocusPreview(
         }
 
         DiagLog.i("预览 effect 进入 id=${source.id} url=${source.url} player=${if (player != null) "已绑定" else "无"}")
+        // 新一轮起流/重载/切源: 先撤掉上一路挂着的缓冲超时任务, 避免旧任务对新流误触发救场
+        cancelStallWatch()
 
 
         // 冷启动: 直播预览也是个硬件解码器, 别和开屏动画同时起播(实测首列直播预览+视频壁纸
@@ -805,14 +852,21 @@ fun ChannelFocusPreview(
                 if (player !== exo || !st.ready) return
                 if (isLoading) {
                     st.loading = true
-                } else if (!suspectHeld.get()) {
-                    // 看门狗嫌疑仍持有时不收图, 留给它复核后自行收/留
-                    st.loading = false
+                    // 进缓冲挂超时兜底: 超时仍无进展就走救场(对标 BT buffering-stall 定时器)
+                    armStallWatch()
+                } else {
+                    // 缓冲恢复, 撤掉超时任务; 看门狗嫌疑仍持有时不收遮罩, 留给它复核后自行收/留
+                    cancelStallWatch()
+                    if (!suspectHeld.get()) {
+                        st.loading = false
+                    }
                 }
             }
             override fun onPlaybackStateChanged(state: Int) {
                 DiagLog.i("直播预览: 状态迁移 id=${source.id} ${playerStateName(state)} loading=${exo.isLoading}")
                 if (state == Player.STATE_READY) {
+                    // 回到 READY: 撤掉缓冲超时任务, 由看门狗/心跳继续盯后续卡顿
+                    cancelStallWatch()
                     retryCount = 0
                     // 注意: 不能把"已经出帧"当成绑定 surface 的前置条件。surface 是在 ready 之后
                     // 才绑到 player 上的, 没绑 surface 视频渲染器就没有输出目标, rendered 恒为 0,
@@ -1192,6 +1246,7 @@ fun ChannelFocusPreview(
                     stopTick++
                     pauseJob?.cancel()
                     watchdogRef.value?.stop()
+                    cancelStallWatch()
                     playerListenerRef.value?.let { player?.removeListener(it) }
                     player?.release()
                     player = null
@@ -1218,6 +1273,7 @@ fun ChannelFocusPreview(
             onActuallyPlayingChange(false)
             lifecycleOwner.lifecycle.removeObserver(obs)
             watchdogRef.value?.stop()
+            cancelStallWatch()
             scope.cancel()
             val p = player; player = null
             playerListenerRef.value?.let { p?.removeListener(it) }
@@ -1505,6 +1561,13 @@ private const val HEARTBEAT_INTERVAL_MS = 5_000L
 
 /** 连续这么多个心跳 tick 无新帧且位置不动才判死(3×5s=15s)。 */
 private const val HEARTBEAT_DEAD_TICKS = 3
+
+/**
+ * 就绪后掉缓冲的兜底超时(对标稳健直播客户端): 进入缓冲后这么久仍没回到 READY、
+ * 也没补出帧, 就走统一救场(重载/换源)。事件驱动, 不依赖看门狗采样累计,
+ * 避免 BUFFERING/READY 横跳时被间歇微进展打断连续计数而一直凑不满阈值。
+ */
+private const val BUFFER_STALL_TIMEOUT_MS = 8_000L
 
 /** 心跳判定位置不动的阈值, 与看门狗一致。 */
 private const val HEARTBEAT_POS_MIN_MS = 100L
