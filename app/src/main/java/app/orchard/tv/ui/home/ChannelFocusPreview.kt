@@ -53,6 +53,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
 import org.json.JSONObject
 
 @Composable
@@ -143,6 +146,10 @@ fun ChannelFocusPreview(
     var currentExpiresAt by remember { mutableStateOf(-1L) }
     // 签名主动续签进行中: 与 reloadBusy 类似防重入, 心跳/看门狗不会同时进来抢同一个 player。
     val renewBusy = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    // 短窗口频繁 rebuffer 换线: 最近几次进缓冲的时刻戳, 用于判定短时间内反复卡缓冲。
+    val rebufferTimes = remember { mutableListOf<Long>() }
+    // 短窗口换线防重入: 一次换节点进行中不再叠加第二次。
+    val rebufferSwitchBusy = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     // 当前已在播放的源名称(用于切换失败时提示继续观看谁)
     var currentPlayingName by remember { mutableStateOf<String?>(null) }
     // 上一个正在播放的源 id(切换失败时回退焦点)
@@ -244,9 +251,10 @@ fun ChannelFocusPreview(
     }
 
     /**
-     * 进缓冲时挂一个超时兜底(对标稳健直播客户端的 buffering-stall 定时器):
-     * 到点仍没回到 READY、也没补出帧, 就走统一救场(重载/换源)。与看门狗、心跳的
-     * 采样累计互补 —— 事件驱动, 不被 BUFFERING/READY 横跳里的间歇微进展打断连续计数。
+     * 跨横跳卡死累计兜底: 起流/恢复成功后挂一个独立轮询, 持续看播放器有没有实质进展。
+     * 与看门狗、心跳互补 —— 关键区别是不被 BUFFERING/READY 横跳里的间歇 READY 打断:
+     * 回 READY 但位置/缓冲/出帧没实质推进, 不清零累计; 只有真推进才清零。累计无进展
+     * 达到 [STALL_TOTAL_MS] 即走统一救场(重载/换源), 避免反复卡顿一分钟后冻在最后一帧。
      */
     fun armStallWatch() {
         cancelStallWatch()
@@ -254,27 +262,68 @@ fun ChannelFocusPreview(
         if (st.disposed || st.paused || recovering.get() || reloadBusy.get() || !st.ready) return
         val sid = playingSourceId ?: source?.id ?: return
         val p = player ?: return
-        val basePos = p.currentPosition
-        val baseBuf = p.bufferedPosition
-        val baseRendered = try {
+        var lastPos = p.currentPosition
+        var lastBuf = p.bufferedPosition
+        var lastRendered = try {
             (p.videoDecoderCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0L).toLong()
         } catch (t: Throwable) { 0L }
+        var accumMs = 0L
         stallWatchJob = scope.launch {
-            kotlinx.coroutines.delay(BUFFER_STALL_TIMEOUT_MS)
-            if (st.disposed || st.paused) return@launch
-            if (playingSourceId != sid) return@launch
-            val pc = player ?: return@launch
-            val renderedNow = try {
-                (pc.videoDecoderCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0L).toLong()
-            } catch (t: Throwable) { 0L }
-            val posDelta = pc.currentPosition - basePos
-            val bufDelta = pc.bufferedPosition - baseBuf
-            val renderedDelta = renderedNow - baseRendered
-            // 仍在缓冲且无实质进展: 位置不走、缓冲不涨、没出新帧, 才判卡死。
-            val stalled = pc.isLoading && posDelta < 100L && bufDelta <= 0L && renderedDelta <= 0L
-            if (stalled) {
-                DiagLog.i("直播预览: 缓冲超时未出帧 id=$sid pos=$posDelta buf=$bufDelta rendered=$renderedDelta, 触发救场")
-                onJankHandler(sid)
+            while (true) {
+                kotlinx.coroutines.delay(STALL_POLL_MS)
+                if (st.disposed || st.paused || recovering.get() || reloadBusy.get()) return@launch
+                if (playingSourceId != sid) return@launch
+                val pc = player ?: return@launch
+                val pos = pc.currentPosition
+                val buf = pc.bufferedPosition
+                val rendered = try {
+                    (pc.videoDecoderCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0L).toLong()
+                } catch (t: Throwable) { 0L }
+                val posDelta = pos - lastPos
+                val bufDelta = buf - lastBuf
+                val rendDelta = rendered - lastRendered
+                lastPos = pos; lastBuf = buf; lastRendered = rendered
+                // 实质进展: 位置推进/出新帧/缓冲实质增长, 任一成立即认为流还活着, 清零累计。
+                val alive = posDelta >= HEARTBEAT_POS_MIN_MS || rendDelta > 0L || bufDelta >= 300L
+                if (alive) { accumMs = 0L; continue }
+                accumMs += STALL_POLL_MS
+                if (accumMs >= STALL_TOTAL_MS) {
+                    DiagLog.i("直播预览: 跨横跳累计无进展 ${accumMs}ms id=$sid pos=$posDelta buf=$bufDelta rendered=$rendDelta, 触发救场")
+                    onJankHandler(sid)
+                    return@launch
+                }
+            }
+        }
+    }
+
+    /**
+     * 短窗口频繁 rebuffer 换线: 短时间内反复进缓冲达到阈值, 不等看门狗慢轮询,
+     * 直接循环换下一路候选 CDN/编码节点(复用错误重试那条换路路径, 不消耗原地重载的
+     * pollNext 候选池)。换线期间防重入, 一次换完留一个退避间隔再允许下一次。
+     */
+    fun noteRebufferSwitch() {
+        if (st.disposed || st.paused || recovering.get() || reloadBusy.get()) return
+        val now = System.currentTimeMillis()
+        rebufferTimes.removeAll { now - it > REBUFFER_WINDOW_MS }
+        rebufferTimes.add(now)
+        if (rebufferTimes.size < REBUFFER_SWITCH_COUNT) return
+        rebufferTimes.clear()
+        val p = player ?: return
+        val sid = playingSourceId ?: source?.id ?: return
+        val cur = source
+        if (!rebufferSwitchBusy.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                val nextUrl = streamCache[cur?.url ?: ""]?.cycleNext()
+                DiagLog.event("直播预览: 短窗口反复缓冲, 主动换下一路候选 id=$sid")
+                val nextHls = nextUrl?.let { buildHlsMediaSource(it, cur?.isBilibiliStream ?: false, context) }
+                if (nextHls != null) {
+                    currentExpiresAt = parseExpires(nextUrl ?: "")
+                    runCatching { p.setMediaSource(nextHls); p.prepare() }
+                }
+            } finally {
+                kotlinx.coroutines.delay(RECOVER_GAP_MS)
+                rebufferSwitchBusy.set(false)
             }
         }
     }
@@ -521,6 +570,8 @@ fun ChannelFocusPreview(
             } finally {
                 if (loaded) st.loading = false
                 recovering.set(false)
+                // 重载结束清掉看门狗嫌疑持有: 否则残留的 suspectHeld 会挡住后续缓冲恢复时的遮罩撤销。
+                suspectHeld.set(false)
                 if (loaded || handBack) hintShown.set(false)
                 reloadBusy.set(false)
             }
@@ -852,11 +903,13 @@ fun ChannelFocusPreview(
                 if (player !== exo || !st.ready) return
                 if (isLoading) {
                     st.loading = true
-                    // 进缓冲挂超时兜底: 超时仍无进展就走救场(对标 BT buffering-stall 定时器)
+                    // 进缓冲挂跨横跳累计兜底: 累计无进展到点就走救场(对标 BT buffering-stall 定时器)
                     armStallWatch()
+                    // 短窗口反复卡缓冲: 达阈值主动换下一路候选节点
+                    noteRebufferSwitch()
                 } else {
-                    // 缓冲恢复, 撤掉超时任务; 看门狗嫌疑仍持有时不收遮罩, 留给它复核后自行收/留
-                    cancelStallWatch()
+                    // 缓冲恢复: 看门狗嫌疑仍持有时不收遮罩, 留给它复核后自行收/留。
+                    // 注意: 不再在这里撤累计兜底协程 —— 回 READY 不代表流恢复, 累计要继续跑。
                     if (!suspectHeld.get()) {
                         st.loading = false
                     }
@@ -865,8 +918,7 @@ fun ChannelFocusPreview(
             override fun onPlaybackStateChanged(state: Int) {
                 DiagLog.i("直播预览: 状态迁移 id=${source.id} ${playerStateName(state)} loading=${exo.isLoading}")
                 if (state == Player.STATE_READY) {
-                    // 回到 READY: 撤掉缓冲超时任务, 由看门狗/心跳继续盯后续卡顿
-                    cancelStallWatch()
+                    // 回到 READY: 不清零累计兜底, 也不取消它 —— 单帧 READY 不代表真恢复。
                     retryCount = 0
                     // 注意: 不能把"已经出帧"当成绑定 surface 的前置条件。surface 是在 ready 之后
                     // 才绑到 player 上的, 没绑 surface 视频渲染器就没有输出目标, rendered 恒为 0,
@@ -1132,6 +1184,7 @@ fun ChannelFocusPreview(
             return@LaunchedEffect
         }
         st.loading = false
+        suspectHeld.set(false)
         } finally {
             // 协程被取消(快速切源)时, 释放未被采用的 player
             if (player !== exo) {
@@ -1322,7 +1375,7 @@ fun ChannelFocusPreview(
 }
 
 private suspend fun resolveCandidates(source: LiveSource, context: android.content.Context): List<String> = withContext(Dispatchers.IO) {
-    try {
+    val raw = try {
         when {
             source.url.endsWith(".m3u8") -> listOf(source.url)
             source.isBilibiliStream ->
@@ -1330,6 +1383,48 @@ private suspend fun resolveCandidates(source: LiveSource, context: android.conte
             else -> listOf(source.url)
         }
     } catch (e: Exception) { emptyList() }
+    // 起流前轻量探速: 同批候选里优先可达/低延迟节点; 探测无应答回退原序, 不阻塞起播。
+    probeAndOrder(raw)
+}
+
+/**
+ * 起流前轻量探速: 并发对各候选 CDN 节点测一次连接延迟, [PROBE_BUDGET_MS] 内按可达性+延迟排序。
+ * 原首选(首路)始终置顶 —— 守住已选画质档不被探速降压; 其余可达节点按延迟升序, 不可达沉底。
+ * 预算内无一路应答或全部失败, 直接回退原序(对齐 BT "1200ms 未答按原序起流")。
+ */
+private suspend fun probeAndOrder(urls: List<String>): List<String> {
+    if (urls.size <= 1) return urls
+    val probed = withTimeoutOrNull(PROBE_BUDGET_MS) {
+        withContext(Dispatchers.IO) {
+            coroutineScope {
+                urls.mapIndexed { i, u ->
+                    async { i to runCatching { connectProbe(u) }.getOrDefault(Long.MAX_VALUE) }
+                }.awaitAll()
+            }
+        }
+    } ?: return urls
+    if (probed.all { it.second == Long.MAX_VALUE }) return urls
+    val first = urls.first()
+    val rest = probed.drop(1)
+        .sortedWith(compareBy({ it.second }, { it.first }))
+        .map { urls[it.first] }
+    DiagLog.event("直播预览: 探速完成 ${probed.count { it.second != Long.MAX_VALUE }}/${urls.size} 路可达")
+    return listOf(first) + rest
+}
+
+/** 单次连接探测: 只建 TCP/TLS 连接, 不读分片 body; 返回连接耗时(ms), 失败返回 [Long.MAX_VALUE]。 */
+private fun connectProbe(url: String): Long {
+    val c = (java.net.URL(url).openConnection() as java.net.HttpURLConnection)
+    return try {
+        c.instanceFollowRedirects = false
+        c.connectTimeout = PROBE_CONNECT_MS
+        c.readTimeout = PROBE_CONNECT_MS
+        val t0 = System.nanoTime()
+        c.connect()
+        (System.nanoTime() - t0) / 1_000_000L
+    } finally {
+        runCatching { c.disconnect() }
+    }
 }
 
 private fun extractBilibiliRoomId(url: String): Long? = runCatching {
@@ -1529,8 +1624,16 @@ private object StreamHealth {
 /** 30 秒窗口内救场超过 3 次(即第 4 次起), 看门狗才升级成真正的换源。 */
 private const val STALL_ESCALATE_TIMES = 4
 
-/** 上面的滑动窗口长度。 */
-private const val STALL_WINDOW_MS = 30_000L
+/** 看门狗升级换源的滑动窗口长度(对齐稳健客户端 20s 重连预算窗口)。 */
+private const val STALL_WINDOW_MS = 20_000L
+
+/** 跨横跳累计: 连续这么久没有任何实质播放进展(位置不走/缓冲不涨/不出新帧)即判卡死救场。
+ *  与单次缓冲超时不同, 这个累计不被 BUFFERING/READY 横跳里的间歇 READY 打断。 */
+private const val STALL_TOTAL_MS = 12_000L
+
+/** 短窗口频繁 rebuffer: 这么短时间内反复进缓冲达到次数, 就主动换下一路候选节点。 */
+private const val REBUFFER_WINDOW_MS = 2_000L
+private const val REBUFFER_SWITCH_COUNT = 3
 
 /** 一次"转圈"恢复最多持续多久: 到点才撤加载图并提示一次失败。 */
 private const val RECOVER_MAX_MS = 60_000L
@@ -1562,12 +1665,14 @@ private const val HEARTBEAT_INTERVAL_MS = 5_000L
 /** 连续这么多个心跳 tick 无新帧且位置不动才判死(3×5s=15s)。 */
 private const val HEARTBEAT_DEAD_TICKS = 3
 
-/**
- * 就绪后掉缓冲的兜底超时(对标稳健直播客户端): 进入缓冲后这么久仍没回到 READY、
- * 也没补出帧, 就走统一救场(重载/换源)。事件驱动, 不依赖看门狗采样累计,
- * 避免 BUFFERING/READY 横跳时被间歇微进展打断连续计数而一直凑不满阈值。
- */
-private const val BUFFER_STALL_TIMEOUT_MS = 8_000L
+/** 跨横跳累计兜底的轮询间隔, 与看门狗采样节奏一致。 */
+private const val STALL_POLL_MS = 2_000L
+
+/** 起流探速: 整批候选连接探测的总预算, 超时未答即按原序起流, 不阻塞。 */
+private const val PROBE_BUDGET_MS = 1_200L
+
+/** 探速单路连接超时。 */
+private const val PROBE_CONNECT_MS = 600
 
 /** 心跳判定位置不动的阈值, 与看门狗一致。 */
 private const val HEARTBEAT_POS_MIN_MS = 100L

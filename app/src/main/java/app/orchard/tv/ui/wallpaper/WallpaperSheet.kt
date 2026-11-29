@@ -204,24 +204,29 @@ fun WallpaperSheet(
     LaunchedEffect(holdFocus, visible) {
         val holding = holdFocus
         focusMemory.holding = holding
+        val entering = !wasHolding && holding
         val released = wasHolding && !holding
         wasHolding = holding
         // 密码框盖着面板时 visible 已经是 false, 但面板并没有真的关掉: 这时候不能把记忆清空,
         // 否则密码框一撤, 面板找不到该还焦点的那颗按钮, 就落到别处(实测落到最下面的分组)。
         if (!visible) {
-            if (!holding) focusMemory.last = null
+            if (!holding) { focusMemory.last = null; focusMemory.preHold = null }
             return@LaunchedEffect
         }
+        // 遮罩盖上来的瞬间快照进入前的焦点项: 遮罩期间面板内残留的焦点跳转(其他 chip 得失焦)
+        // 会改写 last, 但不能把归还目标冲掉。
+        if (entering) focusMemory.preHold = focusMemory.last
         if (released) {
             // 密码盘退出动画(约 150ms)走远、面板焦点树重新就绪后再还: 早一帧请求会被残留节点吞掉;
             // 就位后逐帧重试几次确认焦点真的回到被记的那颗按钮。
             delay(200)
-            val mem = focusMemory.last
-            DiagLog.i("壁纸面板: 临时层关闭归还焦点 last=${mem != null}")
+            val mem = focusMemory.preHold ?: focusMemory.last
+            DiagLog.i("壁纸面板: 临时层关闭归还焦点 preHold=${focusMemory.preHold != null} last=${focusMemory.last != null}")
             repeat(8) {
                 withFrameNanos { }
                 mem?.let { runCatching { it.requestFocus() } }
             }
+            focusMemory.preHold = null
         }
     }
     var phoneUrl by remember { mutableStateOf<String?>(null) }
@@ -1573,6 +1578,8 @@ internal class MenuWindow {
 /** 面板里最后一颗拿到焦点的按钮: 密码框这类临时层关掉后按它回位。 */
 private class SheetFocusMemory {
     var last: FocusRequester? = null
+    /** 进入密码盘遮罩前快照的原焦点项: 退出归还用它, 不被遮罩期间面板内残留的焦点跳转覆盖。 */
+    var preHold: FocusRequester? = null
     /** 密码框盖着面板这段时间为 true: 面板里的按钮一律不可聚焦, 不跟密码框抢。 */
     var holding by mutableStateOf(false)
 }
