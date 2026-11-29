@@ -34,12 +34,6 @@ class PlaybackWatchdog(
     /** 连续异常达到阈值后回调，由宿主决定重新加载、换源或升级成看门狗换源。 */
     private val onJank: (sourceId: String) -> Unit,
     /**
-     * 只看"明显卡住"(真冻住: 没在播, 或 position 不走且 buffer 不涨), 不看低帧率/掉帧爆发。
-     * 看门狗设置为关时用这个: 关掉的是"卡了就换源"的自动动作, 不是"卡死了也不管"——
-     * 真冻住仍要交给宿主去查开播/下播, 只重载不换源。
-     */
-    private val frozenOnly: Boolean = false,
-    /**
      * "疑似卡住"由假变真/由真变假时回调。外观上画面一停就该挂加载图, 但确认卡死还要再等
      * 两三个采样窗口; 用它先把转圈图顶上去, 判明只是短暂停顿再收掉。
      */
@@ -133,8 +127,10 @@ class PlaybackWatchdog(
                 // 不动是常态, 以前要求 bufDelta > 0 会把低帧率直播间误判成卡)
                 val lowFpsLive = posDelta >= LOWFPS_MIN_POS_DELTA_MS
                 val lowFps = !lowFpsLive && renderedDelta > 0L && renderedDelta < renderedThreshold
-                // frozenOnly(看门狗关闭): 只认"真冻住", 不把掉帧爆发/低帧率算成卡死。
-                val bad = if (frozenOnly) frozen else frozen || stuckBuffering || dropBurst || lowFps
+                // 对标稳健直播客户端: 只把"真冻住"(位置不走 AND 缓冲不涨)当成异常触发重载。
+                // 掉帧爆发、低帧率、短暂卡缓冲都不再主动判死 —— 低帧率直播(B站/央视常见)和
+                // 短时网络抖动以前会被这些条件误判成卡死, 触发多余重载; 这些只进日志, 不进 bad。
+                val bad = frozen
 
                 // 静默挂死形态: 进了 IDLE 出不来; 或连续 DEAD_WINDOW_MS 没有任何实质进展。
                 // 这类挂死 ExoPlayer 不会抛 onPlayerError, 普通卡顿 streak 又可能被间歇微帧打断,

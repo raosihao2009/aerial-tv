@@ -81,8 +81,6 @@ object AerialSettings {
     var livePreviewEnabled by mutableStateOf(true); private set
     /** 启动时是否挂开屏遮罩; 关则冷/热启动直接进桌面。 */
     var splashVeilEnabled by mutableStateOf(true); private set
-    enum class LiveQuality { P1080, Original }
-    var liveQuality by mutableStateOf(LiveQuality.P1080); private set
 
     /** 直播卡顿自动切换灵敏度: 关闭/低/中/高. 中为默认值. */
     enum class JankSensitivity { Off, Low, Medium, High }
@@ -293,7 +291,6 @@ object AerialSettings {
         showWeather = prefs.getBoolean("show_weather", true)
         livePreviewEnabled = prefs.getBoolean("live_preview", true)
         splashVeilEnabled = prefs.getBoolean("splash_veil", true)
-        liveQuality = runCatching { LiveQuality.valueOf(prefs.getString("live_quality", null) ?: "P1080") }.getOrDefault(LiveQuality.P1080)
         jankSensitivity = runCatching { JankSensitivity.valueOf(prefs.getString("jank_sensitivity", null) ?: "Medium") }.getOrDefault(JankSensitivity.Medium)
         screensaverClock = prefs.getBoolean("screensaver_clock", true)
         screensaverCaption = prefs.getBoolean("screensaver_caption", true)
@@ -457,13 +454,11 @@ object AerialSettings {
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("splash_veil", on) }
     }
 
-    fun chooseLiveQuality(q: LiveQuality) {
-        liveQuality = q
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("live_quality", q.name) }
-    }
-
-    /** 全局画质档对应的请求 qn: 原画=0(取候选最高), 1080p=800。 */
-    fun liveQualityQn(): Int = if (liveQuality == LiveQuality.Original) 0 else 800
+    /**
+     * 全局兜底画质档对应的请求 qn: 全局开关已从界面移除, 没在菜单里单独选过画质的台,
+     * 兜底不指定档(qn=0), 由接口返回最高清晰度, 不再压到 1080p。
+     */
+    fun liveQualityQn(): Int = 0
 
     /** 单个直播台记忆的目标 qn; -1 表示跟随全局档。 */
     fun liveQn(sourceId: String): Int =

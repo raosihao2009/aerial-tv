@@ -117,6 +117,8 @@ fun ChannelFocusPreview(
     val netWaitBusy = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     // 恢复中: 客户端的"转圈"状态。全程挂直播加载图, 期间播放器报错不弹失败提示
     val recovering = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    // 看门狗"疑似卡住"遮罩是否被持有: 缓冲事件收图时不能把看门狗刚挂上的遮罩提前收掉
+    val suspectHeld = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     // 一次恢复只提示一条"正在重新获取地址", 真出画面后复位, 下次卡住才再提示
     val hintShown = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     // 播放器报错计数: 重载循环靠它立刻判定这一路起不来, 不必等满 8 秒
@@ -242,13 +244,22 @@ fun ChannelFocusPreview(
      */
     val startWatchdog: (androidx.media3.exoplayer.ExoPlayer, String, Long?) -> Unit = { exo, id, warmupOverride ->
         val sens = AerialSettings.jankSensitivity
-        val warmupMs: Long; val dropBurstPercent: Int; val renderedThreshold: Long; val streakNeeded: Int
+        // 判死只认真冻住(看门狗内 bad=frozen), 档位差异只落在仍生效的两个维度:
+        // 预热时长 warmupMs(起播/切流后多久开始盯) 与连续异常次数 streakNeeded(凑满几次才救场)。
+        // 掉帧比例/低帧率阈值已不参与判死, 这里给固定值仅保留构造参数, 不再按档位区分。
+        val warmupMs: Long; val streakNeeded: Int
         when (sens) {
-            AerialSettings.JankSensitivity.Low -> { warmupMs = 12000L; dropBurstPercent = 25; renderedThreshold = 12L; streakNeeded = 3 }
-            AerialSettings.JankSensitivity.High -> { warmupMs = 4000L; dropBurstPercent = 12; renderedThreshold = 28L; streakNeeded = 2 }
-            // Medium / Off: 连续 3 次(约 6s)异常才动, 掉帧按 18% 比例算
-            else -> { warmupMs = 8000L; dropBurstPercent = 18; renderedThreshold = 20L; streakNeeded = 3 }
+            // 关闭: 最克制, 长预热、多累计; 宿主侧也不升级自动换源(只原地重载/兜底救场)
+            AerialSettings.JankSensitivity.Off -> { warmupMs = 12000L; streakNeeded = 5 }
+            // 低灵敏: 长预热、多累计, 尽量不被短暂停顿触发
+            AerialSettings.JankSensitivity.Low -> { warmupMs = 10000L; streakNeeded = 4 }
+            // 高灵敏: 短预热、少累计, 更早救场
+            AerialSettings.JankSensitivity.High -> { warmupMs = 5000L; streakNeeded = 2 }
+            // 中(默认): 预热 8s、连续 3 次(约 6s)异常才动
+            else -> { warmupMs = 8000L; streakNeeded = 3 }
         }
+        val dropBurstPercent = 18
+        val renderedThreshold = 20L
         // 停掉旧看门狗(换源/重载), 再为新流起一个
         watchdogRef.value?.stop()
         val wd = PlaybackWatchdog(
@@ -275,12 +286,12 @@ fun ChannelFocusPreview(
                     else -> null
                 }
             },
-            frozenOnly = sens == AerialSettings.JankSensitivity.Off,
             onJank = { sid -> onJankHandler(sid) },
             // 画面一停就先顶加载图; 判明只是短暂停顿(复核通过/异常消失)再收掉
             onSuspect = { suspected ->
                 if (st.disposed) { /* 交给 dispose 收图 */ }
                 else if (suspected) {
+                    suspectHeld.set(true)
                     // 图和提示必须同一时刻出现: 以前图在"疑似卡住"就挂上, 提示却要等确认卡死
                     // (三次采样 + 复核 + 查开播) 才弹, 差五六秒, 看起来像两件不相干的事。
                     st.loading = true
@@ -289,6 +300,7 @@ fun ChannelFocusPreview(
                         showToast("正在尝试重新加载「$name」")
                     }
                 } else if (!recovering.get()) {
+                    suspectHeld.set(false)
                     st.loading = false
                     // 只是短暂停顿: 提示状态复位, 下次真卡住时才会再提示一次
                     hintShown.set(false)
@@ -737,14 +749,9 @@ fun ChannelFocusPreview(
             return@LaunchedEffect
         }
 
-        // 准备新流
-        val trackSelector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(context).apply {
-            setParameters(
-                buildUponParameters()
-                    .setMaxVideoSize(1920, 1080)
-                    // 不强制最高码率, 让ExoPlayer自适应网络/CPU, 低端设备更流畅
-            )
-        }
+        // 轨道选择不锁分辨率/码率: 不设 maxVideoSize 上限, 让 ExoPlayer 按网络与设备自适应选档,
+        // 高分辨率/高码率轨能被正常选中(之前硬锁 1920x1080 会把 2K/高码率轨压掉)。
+        val trackSelector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(context)
         val exo = ExoPlayer.Builder(context)
             // 硬解初始化失败时自动退到软解(下一个解码器)。TCL 上实测同一路低码率直播在硬解
             // 上反复 DECODER_INIT_FAILED / FAILED_RUNTIME_CHECK, 一帧都不出; 允许回退后
@@ -756,12 +763,11 @@ fun ChannelFocusPreview(
             .setTrackSelector(trackSelector)
             .setLoadControl(
                 androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                    // 低端盒子(Allwinner DBBOX-A2, Mali-G31, 仅 1960MB RAM)针对 HLS 直播调优：
-                    // - minBuffer 3s->4s, maxBuffer 10s->12s：多留一点缓冲余量吸收网络抖动, 避免短时
-                    //   抖动就把缓冲饿空; 上限仍低于当初的 15s, 不把内存压回老问题
-                    // - bufferForPlayback 1.5s 不变：起播/切源仍尽量快
-                    // - bufferForPlaybackAfterRebuffer 2.5s->2s：卡缓冲后更快回到播放
-                    .setBufferDurationsMs(4000, 12000, 1500, 2000)
+                    // HLS 直播缓冲对标稳健客户端:
+                    // - minBuffer 5s / maxBuffer 30s: 放宽缓冲余量吸收网络抖动, 减少缓冲饿空导致的重连;
+                    // - bufferForPlayback 1s: 起播/切源尽量快;
+                    // - bufferForPlaybackAfterRebuffer 2s: 卡缓冲后较快回到播放。
+                    .setBufferDurationsMs(5000, 30000, 1000, 2000)
                     // 不保留回放 back-buffer，省内存(直播不需要回看)
                     .setBackBuffer(0, false)
                     .build()
@@ -791,6 +797,18 @@ fun ChannelFocusPreview(
             override fun onRenderedFirstFrame() {
                 lastFirstFrameAt = System.currentTimeMillis()
                 DiagLog.i("直播预览: 首帧 id=${source.id} player=${if (player === exo) "已绑定" else "未绑定"}")
+            }
+            override fun onIsLoadingChanged(isLoading: Boolean) {
+                // 缓冲状态事件驱动转圈: 进入缓冲即时上遮罩, 缓冲恢复即收起, 不再等看门狗下一轮
+                // 轮询采样。首起播(ready=false)、恢复中、后台/disposed 期间不干预, 由对应流程管遮罩。
+                if (st.disposed || st.paused || recovering.get()) return
+                if (player !== exo || !st.ready) return
+                if (isLoading) {
+                    st.loading = true
+                } else if (!suspectHeld.get()) {
+                    // 看门狗嫌疑仍持有时不收图, 留给它复核后自行收/留
+                    st.loading = false
+                }
             }
             override fun onPlaybackStateChanged(state: Int) {
                 DiagLog.i("直播预览: 状态迁移 id=${source.id} ${playerStateName(state)} loading=${exo.isLoading}")
