@@ -283,10 +283,10 @@ fun ChannelFocusPreview(
                 val bufDelta = buf - lastBuf
                 val rendDelta = rendered - lastRendered
                 lastPos = pos; lastBuf = buf; lastRendered = rendered
-                // 实质进展只认位置推进: 横跳流回 READY 时常吐一帧残留/关键帧, 位置并没走;
+                // 实质进展认位置推进或解码器出帧: 横跳流回 READY 时常吐一帧残留/关键帧, 位置并没走;
                 // 缓冲拉到新切片也不代表画面在播, 都不能清零卡死累计 —— 否则间歇缓冲微涨会把
-                // 12s 累计反复打断, 永远凑不满。(rendered 仅作诊断打点, 不参与解锁。)
-                val alive = posDelta >= HEARTBEAT_POS_MIN_MS
+                // 12s 累计反复打断, 永远凑不满。位置在挂住时会半速假走, 单看位置会被骗过。
+                val alive = posDelta >= HEARTBEAT_POS_MIN_MS || rendDelta > 0L
                 if (alive) { accumMs = 0L; continue }
                 accumMs += STALL_POLL_MS
                 if (accumMs >= STALL_TOTAL_MS) {
@@ -863,11 +863,11 @@ fun ChannelFocusPreview(
             .setTrackSelector(trackSelector)
             .setLoadControl(
                 androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                    // HLS 直播缓冲对标稳健客户端:
-                    // - minBuffer 5s / maxBuffer 30s: 放宽缓冲余量吸收网络抖动, 减少缓冲饿空导致的重连;
+                    // 低延迟取向: 缓冲余量收窄, 不囤积长缓冲, 压低端到端直播延迟。
+                    // - minBuffer 2s / maxBuffer 10s: 够吸收短暂抖动即可, 不再囤 30s;
                     // - bufferForPlayback 1s: 起播/切源尽量快;
-                    // - bufferForPlaybackAfterRebuffer 2s: 卡缓冲后较快回到播放。
-                    .setBufferDurationsMs(5000, 30000, 1000, 2000)
+                    // - bufferForPlaybackAfterRebuffer 1.5s: 卡缓冲后较快回到播放。
+                    .setBufferDurationsMs(2000, 10000, 1000, 1500)
                     // 不保留回放 back-buffer，省内存(直播不需要回看)
                     .setBackBuffer(0, false)
                     .build()
@@ -1256,9 +1256,10 @@ fun ChannelFocusPreview(
             if (!readOk) continue
             // 位置/缓冲回退(换流对齐跳变)不是卡死, 只重置基准, 本轮不计异常
             if (posDelta < 0L || bufDelta < 0L) { hbDeadTicks = 0; continue }
-            // 一直缓冲(isLoading)但位置不走、缓冲不涨, 是"空缓冲干等"的静默挂死; 回 READY 吐的
-            // 残留帧位置并没走, 不能用来解锁判死(与看门狗/累计兜底同口径)。
-            val dead = idle || (posDelta < HEARTBEAT_POS_MIN_MS && bufDelta <= 0L)
+            // 一直缓冲(isLoading)但位置不走、不出帧、缓冲不涨, 是"空缓冲干等"的静默挂死; 回 READY 吐的
+            // 残留帧位置并没走, 不能用来解锁判死(与看门狗/累计兜底同口径)。位置在挂住时会半速假走,
+            // 必须同时看到零出帧才算停滞。
+            val dead = idle || (posDelta < HEARTBEAT_POS_MIN_MS && rendDelta == 0L && bufDelta <= 0L)
             if (dead) {
                 hbDeadTicks++
                 DiagLog.i("直播预览: 心跳无进展 tick=$hbDeadTicks state=${p.playbackState} pos=$posDelta buf=$bufDelta rendered=$rendDelta")

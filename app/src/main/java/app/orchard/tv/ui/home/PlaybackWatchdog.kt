@@ -107,9 +107,12 @@ class PlaybackWatchdog(
                     continue
                 }
 
-                // 硬存活只认位置推进: 回 READY 吐的残留帧/关键帧、缓冲拉到新切片都不代表画面在播,
-                // 不能刷新进展时刻, 否则间歇缓冲微涨会把静默挂死的时间窗口反复打断。
-                val alive = posDelta >= FROZEN_POS_DELTA_MS
+                // 进展分三类: 位置推进 / 解码器出帧 / 缓冲拉取。
+                // 存活只认前两类: 挂住的流 currentPosition 会半速假走, 单看位置会被骗过;
+                // 缓冲拉到新切片只代表网络在等, 不代表画面在播, 不刷新进展时刻。
+                val posAdvance = posDelta >= FROZEN_POS_DELTA_MS
+                val frameAdvance = renderedDelta > 0L
+                val alive = posAdvance || frameAdvance
                 if (lastAliveAt == 0L || alive) lastAliveAt = now
 
                 // 对 10-20fps 低帧率直播(B站/央视常见)：renderedDelta 自然就低，
@@ -117,10 +120,10 @@ class PlaybackWatchdog(
                 // 真正的"冻住"是 position 几乎不动 AND buffer 不再增长 —— 不再拿 isPlaying 一票
                 // 否决: 处在 STATE_BUFFERING 时 isPlaying 本来就是 false, 台其实只是网络抖了几秒。
                 val buffering = exo.isLoading
-                val frozen = posDelta < FROZEN_POS_DELTA_MS && bufDelta <= 0L
-                // 卡在缓冲: 一直处于 loading 且位置不走, 不等缓冲吸干再判。缓冲还剩几秒时
-                // 位置仍在推进, posDelta 够大不会命中; 真正卡死时位置停住、缓冲又补不进来。
-                val stuckBuffering = buffering && posDelta < FROZEN_POS_DELTA_MS
+                val frozen = !posAdvance && !frameAdvance && bufDelta <= 0L
+                // 卡在缓冲: 一直处于 loading 且位置不走、不出帧, 不等缓冲吸干再判。缓冲还剩几秒时
+                // 位置仍在推进, posAdvance 够大不会命中; 真正卡死时位置停住、缓冲又补不进来。
+                val stuckBuffering = buffering && !posAdvance && !frameAdvance
                 // 掉帧爆发按比例算(以前用绝对帧数, 60fps 流 2s 丢 40 帧 = 2% 也会命中)
                 val totalFrames = droppedDelta + renderedDelta
                 val dropBurst = totalFrames >= DROP_BURST_MIN_FRAMES &&
@@ -142,7 +145,7 @@ class PlaybackWatchdog(
                 // 静默挂死: IDLE 出不来; 或连续 DEAD_WINDOW_MS 没有任何实质进展。
                 // 不按单轮 noFrames&&frozen 判 —— 间歇微帧/缓冲微跳会打断单轮累计, 时间窗口不会。
                 // 缓冲仍在增长说明网络还在拉切片, 属于缓冲等待, 本轮不判静默挂死(避免误判短暂卡缓冲);
-                // 但缓冲增长不刷新 lastAliveAt —— 位置不走就始终不计播放进展。
+                // 但缓冲增长不刷新 lastAliveAt —— 不出帧、位置不走就始终不计播放进展。
                 val bufPulling = bufDelta > 0L
                 val dead = countersOk && !bufPulling && (idle || (lastAliveAt > 0L && now - lastAliveAt > DEAD_WINDOW_MS))
                 // 计数做衰减而不是一票清零: 一轮读数抖动(缓冲微涨/位置微跳)不至于打断连续判定,
@@ -164,7 +167,7 @@ class PlaybackWatchdog(
                 // 周期诊断: 每 5 轮(约 10s)记一条采样读数, 便于事后核对是哪条链路被什么打断, 不参与判定。
                 diagTick++
                 if (diagTick % 5 == 0) {
-                    DiagLog.i("直播预览: 看门狗观察 $sourceId age=${age}ms pos=$posDelta buf=$bufDelta rendered=$renderedDelta alive=$alive bad=$bad stuck=$stuckStreak dead=$deadStreak buffering=$buffering")
+                    DiagLog.i("直播预览: 看门狗观察 $sourceId age=${age}ms pos=$pos posBuf=$buf posD=$posDelta bufD=$bufDelta rendered=$renderedDelta alive=$alive bad=$bad stuck=$stuckStreak dead=$deadStreak buffering=$buffering state=$playerState playing=$playWhenReady")
                 }
 
                 // 静默挂死兜底: 连续 DEAD_FALLBACK_SAMPLES 个窗口没动静, 复核位置仍不走就直接救场。
