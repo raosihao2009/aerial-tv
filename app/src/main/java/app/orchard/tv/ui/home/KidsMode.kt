@@ -188,7 +188,7 @@ private fun SetupSettings(hasApps: Boolean, onStart: () -> Unit, first: FocusReq
     val kids = Restricted.kind == RestrictedKind.Kids
     val rules = Restricted.rules
     val guard = HomeGuardService.isRunning
-    Column(modifier) {
+    Column(modifier.fillMaxHeight()) {
         Column(Modifier.fillMaxHeight().fillMaxWidth().verticalScroll(rememberScrollState())) {
         Group {
             Box(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -321,7 +321,7 @@ private fun AllowedApps(candidates: List<AppEntry>, modifier: Modifier) {
     val locks = modeLocks(candidates)
     // 一个"切换式"分段键: 左右键切页, 高亮始终绑在当前页, 不是两颗各自独立的按钮。
     var tab by remember { mutableStateOf(0) }
-    Column(modifier) {
+    Column(modifier.fillMaxHeight()) {
         val items = if (tab == 0) appsOnly else live
         // 编号只看本组里的勾选顺序: 直播卡片和应用卡片各自从 1 开始, 不串号。
         val allowedInGroup = allowed.filter { k -> items.any { it.key == k } }

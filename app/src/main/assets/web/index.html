@@ -386,8 +386,10 @@
   .hero .cap small { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
   .hero .cap b { font-size: 20px; font-weight: 600; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
-  /* 壁纸一排一排左右翻：卡片定宽, 一屏两三张, 手指横划。左右边界与上方大图对齐, 不再出血贴边。 */
-  .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; padding: 8px 0 6px; margin: 0; }
+  /* 壁纸一排一排左右翻：卡片定宽, 一屏两三张, 手指横划(对齐电视端 LazyRow 卡片带)。
+     行用负边距贯通到屏幕边缘, 横滑内容可以贴边; 首卡保留与上方大图相同的左边距做视觉对齐,
+     不在两侧加白色缩进限制。 */
+  .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; padding: 8px 16px 6px; margin: 0 -16px; }
   .wrow::-webkit-scrollbar { display: none; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 12px; align-items: start; }
@@ -832,7 +834,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1239;
+const PAGE_VER = 1240;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -1608,7 +1610,7 @@ const EXTRA = {
         bili_login: "扫码登录", bili_logout: "退出登录", bili_scan: "用 B 站 App 扫码登录",
         bili_wait: "等待扫码…", bili_confirm: "已扫码，请在手机上确认", bili_expired: "二维码已失效", bili_again: "重新生成", bili_ok: "已登录", bili_longpress: "长按二维码可识别；也可以点下面按钮交给 B 站 App。", bili_open: "打开 B 站登录页", bili_copy: "复制登录链接", bili_copied: "登录链接已复制，粘贴到 B 站或浏览器打开", bili_copy_manual: "复制失败，请长按二维码识别",
         photo_every: "多久换一张", photo_every_hint: "桌面多久换到下一张照片。", photo_day: "每天", photo_hour: "每小时", photo_min: "{n} 分钟",
-        g_builtin_more: "关于 Aerial",
+        g_builtin_more: "更多",
         backup_h: "备份与恢复", backup_export: "导出备份", backup_import: "导入备份",
         pin_back: "删除",
         pin_digits: "4 位数字", pin_arrows: "4 个方向键", pin_digits_hint: "输入 4 位数字。",
@@ -1639,7 +1641,7 @@ const EXTRA = {
         bili_login: "Sign in", bili_logout: "Sign out", bili_scan: "Scan with the Bilibili app",
         bili_wait: "Waiting for the scan…", bili_confirm: "Scanned — confirm on your phone", bili_expired: "The code has expired", bili_again: "Show a new code", bili_ok: "Signed in", bili_longpress: "Long-press the code on this phone, or scan it with another one.", bili_open: "Open the sign-in page", bili_copy: "Copy sign-in link", bili_copied: "Link copied — paste it into Bilibili or a browser", bili_copy_manual: "Copy failed — long-press the code instead",
         photo_every: "Next Photo", photo_every_hint: "How often Home moves to your next photo.", photo_day: "Every day", photo_hour: "Every hour", photo_min: "{n} min",
-        g_builtin_more: "About Aerial",
+        g_builtin_more: "More",
         backup_h: "Backup & restore", backup_export: "Export backup", backup_import: "Import backup",
         pin_back: "Delete",
         pin_digits: "4 digits", pin_arrows: "4 arrow keys", pin_digits_hint: "Type the 4 digits.",
@@ -1670,7 +1672,7 @@ const EXTRA = {
         bili_login: "Войти", bili_logout: "Выйти", bili_scan: "Сканируйте приложением Bilibili",
         bili_wait: "Ждём сканирования…", bili_confirm: "Код считан — подтвердите в телефоне", bili_expired: "Код истёк", bili_again: "Новый код", bili_ok: "Вход выполнен", bili_longpress: "Нажмите и удерживайте код на телефоне или сканируйте другим устройством.", bili_open: "Открыть страницу входа", bili_copy: "Скопировать ссылку", bili_copied: "Ссылка скопирована — вставьте её в Bilibili или браузер", bili_copy_manual: "Не удалось скопировать — удерживайте код",
         photo_every: "Менять каждые", photo_every_hint: "Как часто менять фото.", photo_day: "Каждый день", photo_hour: "Каждый час", photo_min: "{n} мин",
-        g_builtin_more: "О Aerial",
+        g_builtin_more: "Ещё",
         backup_h: "Резервная копия", backup_export: "Экспорт копии", backup_import: "Импорт копии",
         pin_back: "Удалить",
         pin_digits: "4 цифры", pin_arrows: "4 стрелки", pin_digits_hint: "Введите 4 цифры.",
@@ -1691,7 +1693,7 @@ const EXTRA = {
         bili_login: "Увійти", bili_logout: "Вийти", bili_scan: "Скануйте застосунком Bilibili",
         bili_wait: "Чекаємо сканування…", bili_confirm: "Код зчитано — підтвердьте у телефоні", bili_expired: "Код застарів", bili_again: "Новий код", bili_ok: "Вхід виконано", bili_longpress: "Утримуйте код на телефоні або скануйте іншим пристроєм.", bili_open: "Відкрити сторінку входу", bili_copy: "Копіювати посилання", bili_copied: "Посилання скинуто — вставте його у Bilibili або браузер", bili_copy_manual: "Не вдалося копіювати — утримуйте код",
         photo_every: "Змінювати що", photo_every_hint: "Як часто змінювати фото.", photo_day: "Щодня", photo_hour: "Щогодини", photo_min: "{n} хв",
-        g_builtin_more: "Про Aerial",
+        g_builtin_more: "Ще",
         backup_h: "Резервна копія", backup_export: "Експорт копії", backup_import: "Імпорт копії",
         pin_back: "Видалити",
         pin_digits: "4 цифри", pin_arrows: "4 стрілки", pin_digits_hint: "Введіть 4 цифри.",
@@ -1712,7 +1714,7 @@ const EXTRA = {
         bili_login: "Кіру", bili_logout: "Шығу", bili_scan: "Bilibili қолданбасымен сканерлеңіз",
         bili_wait: "Сканерлеуді күтудеміз…", bili_confirm: "Код оқылды — телефонда растаңыз", bili_expired: "Код ескірді", bili_again: "Жаңа код", bili_ok: "Кірдіңіз", bili_longpress: "Телефонда кодты басып тұрыңыз немесе басқа құрылғымен сканерлеңіз.", bili_open: "Кіру бетін ашу", bili_copy: "Сілтемені көшіру", bili_copied: "Сілтеме көшірілді — Bilibili немесе браузерге қойыңыз", bili_copy_manual: "Көшіру сәтсіз — кодты басып тұрыңыз",
         photo_every: "Ауыстыру аралығы", photo_every_hint: "Фото қаншалықты жиі ауысады.", photo_day: "Күн сайын", photo_hour: "Сағат сайын", photo_min: "{n} мин",
-        g_builtin_more: "Aerial туралы",
+        g_builtin_more: "Тағы",
         backup_h: "Сақтық көшірме", backup_export: "Көшірмені шығару", backup_import: "Көшірмені қалпына келтіру",
         pin_back: "Жою",
         pin_digits: "4 сан", pin_arrows: "4 бағыттағы перне", pin_digits_hint: "4 санды енгізіңіз.",
@@ -1748,7 +1750,7 @@ Object.assign(EXTRA.zh, {
   reg_county: '选择县区',
   reg_confirm: '确定',
   reg_pick_hint: '请选择省份 / 城市 / 县区',
-  tab_other_more: '更多',
+  tab_other_more: '关于 Aerial',
   up_cur: '当前版本 {v}',
   up_check: '检查更新',
   up_checking: '检查中…',
@@ -1787,7 +1789,7 @@ Object.assign(EXTRA.en, {
   reg_county: 'County',
   reg_confirm: 'OK',
   reg_pick_hint: 'Select province / city / county',
-  tab_other_more: 'More',
+  tab_other_more: 'About Aerial',
   up_cur: 'Version {v}',
   up_check: 'Check for updates',
   up_checking: 'Checking…',
