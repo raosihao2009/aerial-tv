@@ -93,6 +93,7 @@ import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.Restricted
 import app.orchard.tv.guard.KidsWatch
 import app.orchard.tv.apps.AppEntry
+import app.orchard.tv.apps.LIVE_KEY_PREFIX
 import app.orchard.tv.ui.control.ControlCenter
 import app.orchard.tv.ui.wallpaper.SheetCovers
 import app.orchard.tv.ui.wallpaper.WallpaperSheet
@@ -445,6 +446,13 @@ fun HomeScreen(
         },
         animationSpec = androidx.compose.animation.core.tween(UI_FADE_MS, easing = Motion.EaseInOut), label = "uiAlpha")
     LaunchedEffect(channelPreviewVisible) { vm.livePlaying = channelPreviewVisible; liveReadyState.value = false }
+
+    // 把一级菜单当前焦点停留的直播预览卡 id 同步给 ViewModel, 供手机端判断"正在看哪一路";
+    // 浮层(菜单/控制中心/壁纸等)打开时焦点不在网格卡片上, 上报空串, 避免旧卡被误标在看。
+    LaunchedEffect(focusedKey, overlay) {
+        val liveId = focusedKey?.takeIf { it.startsWith(LIVE_KEY_PREFIX) }?.removePrefix(LIVE_KEY_PREFIX) ?: ""
+        vm.setFocusedLiveId(if (overlay == Overlay.None) liveId else "")
+    }
 
     // 揭罩轮询: 不管网格里有没有标记的直播预览卡, 都按普通节奏撤——数据加载完、首卡真的拿到
     // 焦点后才撤。直播预览在桌面里自行加载(浮层提示), 不再用遮罩等它出帧(这台盒子上预挂载

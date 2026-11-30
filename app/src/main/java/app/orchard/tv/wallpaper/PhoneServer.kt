@@ -668,6 +668,7 @@ class PhoneServer private constructor(private val context: Context, private val 
             })
             .put("liveSources", buildLiveSources())
             .put("selectedLiveId", context.getSharedPreferences("live_sources", Context.MODE_PRIVATE).getString("selected_id", "preset_0"))
+            .put("focusLiveId", HomeViewModel.instance?.focusedLiveId ?: "")
     }
 
     private fun buildLiveSources(): JSONArray {

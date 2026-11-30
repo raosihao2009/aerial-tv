@@ -258,6 +258,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** 刚选中、还在等新流加载的源; 成功开播才提交为 currentLiveSourceId, 失败则丢弃 */
     var pendingLiveSourceId by mutableStateOf<String?>(null); private set
 
+    /**
+     * 一级菜单当前焦点停留的直播预览卡 source id; 焦点不在直播卡(或浮层打开)时为空串。
+     * 与 currentLiveSourceId(上次成功起流的记忆)区分: 手机端判断"正在看哪一路"以焦点为准,
+     * 不以选中记忆为准。后台线程读, 用 @Volatile 保证可见性。
+     */
+    @Volatile var focusedLiveId: String = ""; private set
+    fun setFocusedLiveId(id: String) { focusedLiveId = id }
+
     /** 画质等偏好变更后自增, 驱动当前预览源用新参数重新取流(源 id 不变也强制重载)。 */
     var liveQualityReloadTick by mutableStateOf(0); private set
 

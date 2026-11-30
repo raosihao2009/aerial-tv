@@ -832,7 +832,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1237;
+const PAGE_VER = 1238;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2179,7 +2179,7 @@ function renderLive() {
   grid.style.setProperty('--cols', homeCols());
   grid.onselectstart = e => e.preventDefault();
   grid.addEventListener('contextmenu', e => e.preventDefault());
-  const watchingId = state.selectedLiveId || '';
+  const watchingId = state.focusLiveId || '';
   // 先把这一排所有图标 URL 一次性预取进缓存, 渲染时浏览器并行从缓存取, 不再一张张先后冒出来。
   // URL 只按直播源 id, 不用时间戳; 预热和下面的 img.src 必须是同一串, 否则预热不命中。
   const liveUrls = visible.map(s => `${base}live-icon/${encodeURIComponent(s.id)}`);
@@ -2329,7 +2329,7 @@ function liveSheet(s) {
     let badge = null;
     const paintBadge = () => {
       if (!badge) return;
-      const watching = state && state.selectedLiveId === s.id;
+      const watching = state && state.focusLiveId === s.id;
       const cls = s.status === 2 ? 'off' : watching ? 'live' : 'onair';
       const txt = s.status === 2 ? t('live_off') : watching ? t('live_on') : t('live_onair');
       badge.className = 'live-badge ' + cls;
@@ -2345,7 +2345,7 @@ function liveSheet(s) {
     const watchCard = el('div', 'list pcard');
     const watchBtn = el('button', 'pact soft', '');
     watchBtn.type = 'button';
-    const watchingNow = state && state.selectedLiveId === s.id;
+    const watchingNow = state && state.focusLiveId === s.id;
     const paintWatch = () => {
       if (watchingNow) { watchBtn.textContent = t('watch_watching'); watchBtn.disabled = true; }
       else { watchBtn.textContent = t('watch_not_entered'); watchBtn.disabled = true; }
