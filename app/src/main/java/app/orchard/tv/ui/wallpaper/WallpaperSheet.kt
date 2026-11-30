@@ -455,6 +455,9 @@ private fun WallpaperSection(takeFocus: Boolean) {
         CategoryTitle(Glyph.Photo, R.string.wp_wallpaper_saver)
         Spacer(Modifier.weight(1f))
         WallpaperCategoryBar(focusedCategory, barReq, currentCardReq) { cat ->
+            // 被动落焦: 焦点留在页签, 不会再由卡片 onFocused 回写分类高亮; 这里必须先把新分类
+            // 写回状态, 否则高亮与左右键相邻计算都停在初始值, 页签卡在两个分类来回移不动。
+            focusedCategory = cat
             jumpToCategory?.invoke(cat)
         }
     }
