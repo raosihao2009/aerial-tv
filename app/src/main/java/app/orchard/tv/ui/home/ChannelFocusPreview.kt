@@ -227,6 +227,15 @@ fun ChannelFocusPreview(
         }
     }
 
+    /**
+     * 旧源此刻是否仍在健康出流: 存在旧 player 且处于 READY。健康时新候选失败只需静默退回旧源,
+     * 不再弹"地址可能失效"类提示 —— 用户本来看着好好的, 不能因为去试另一个候选失败就误报当前这一路坏了。
+     */
+    fun oldSourceHealthy(): Boolean {
+        val p = player ?: return false
+        return p.playbackState == Player.STATE_READY && !st.paused
+    }
+
     /** 离 [origin] 最近的开播源(排除 [exclude]); liveStatus==1 才算开播。 */
     fun nearestLive(exclude: Set<String>): LiveSource? {
         val list = sourcesNow()
@@ -854,7 +863,10 @@ fun ChannelFocusPreview(
                 // 切换源失败：回退到旧源(本来就在播), 把刚才停下的声音放回来
                 player?.playWhenReady = true
                 playingSourceId?.let { onRevert(it) }
-                showToast(failureToast(offline = offline, hasOld = true, oldLabel = currentPlayingName))
+                // 旧源仍在健康出流: 试新候选失败不必惊扰用户, 静默退回; 旧源也已不稳才提示。
+                if (!oldSourceHealthy()) {
+                    showToast(failureToast(offline = offline, hasOld = true, oldLabel = currentPlayingName))
+                }
                 onRevertFail()
             } else {
                 // 首次加载失败: 切换到备用源
@@ -902,6 +914,8 @@ fun ChannelFocusPreview(
         scope.launch {
             kotlinx.coroutines.delay(loadTimeoutMs)
             if (st.disposed) return@launch
+            // 恢复中: 原地重载自己在管换地址与超时, 这里的独立兜底不要再触发一次切备用源/弹失效提示。
+            if (recovering.get()) return@launch
             if (!ready) {
                 DiagLog.event("直播预览: 加载超时 ${loadTimeoutMs / 1000}s (${if (firstRun) "首次" else "切换"}), 切换到备用源")
                 st.loading = false
@@ -995,9 +1009,14 @@ fun ChannelFocusPreview(
             override fun onPlayerError(error: PlaybackException) {
                 if (st.disposed) return  // 组合离开释放player触发的错误, 不处理
                 errorTick++
-                lastErrorIsBadHttp = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+                // 区分清单 404 与切片 404: 清单(.m3u8)取不到是源目录/签名失效; 切片取不到是单片
+                // 瞬时抖动, 仍按普通重试/换候选处理, 不把它整路判成坏 HTTP、不清候选重取签名。
+                val httpProbe = extractHttpError(error)
+                val segment404 = httpProbe != null && httpProbe.responseCode == 404 && !httpProbe.isManifest
+                lastErrorIsBadHttp = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && !segment404
                 val cause = error.cause?.let { " cause=${it.javaClass.simpleName}: ${it.message}" } ?: ""
                 DiagLog.i("播放器错误: ${error.errorCodeName}(${error.errorCode}) ${error.message ?: ""}$cause, 第 $retryCount 次重试")
+                if (segment404) DiagLog.i("播放器错误: 切片 404(清单仍在), 按瞬时抖动换候选, 不判整路失效 url=${httpProbe?.url}")
                 // 恢复中(正在转圈换地址): 这一路的失败只交回重载循环换下一路,
                 // 不在这里弹提示、不在这里升格切源, 免得一轮几路地址各弹一次"失效"。
                 if (recovering.get()) {
@@ -1006,8 +1025,10 @@ fun ChannelFocusPreview(
                 }
                 // 网络不可达时既不重试也不切源: 断网时换节点、换台都拉不通, 只会把候选和重试
                 // 次数耗光, 最后走成"地址可能失效"提示或无奈切走。只等网络恢复再换流。
-                val netErr = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-                    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+                // 连接超时单列: 远端链路临时抖动, 先走候选轮换重试, 不与断网/坏源混判, 更不能直接报"地址可能失效"。
+                val connectTimeout = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+                val netErr = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED || connectTimeout
+                if (connectTimeout) DiagLog.i("播放器错误: 连接超时, 按链路抖动走重试/换候选")
                 // ExoPlayer 的错误回调在主线程, 这里不能直接做几百毫秒的连通性探测。
                 if (netErr && !SystemProbe.online(context, probe = false)) {
                     DiagLog.i("播放器错误: 网络不可达, 暂停重试等待网络恢复")
@@ -1067,7 +1088,10 @@ fun ChannelFocusPreview(
                             // 切换源失败: 回退到旧源(本来就在播)
                             st.loading = false
                             playingSourceId?.let { onRevert(it) }
-                            showToast(failureToast(offline = offline, hasOld = true, oldLabel = currentPlayingName, decodeFail = fatalDecoder))
+                            // 旧源仍在健康出流: 不弹失效提示, 静默退回; 旧源也不稳才告知。
+                            if (!oldSourceHealthy()) {
+                                showToast(failureToast(offline = offline, hasOld = true, oldLabel = currentPlayingName, decodeFail = fatalDecoder))
+                            }
                             onRevertFail()
                             onStatusRefresh()
                         } else {
@@ -1206,7 +1230,10 @@ fun ChannelFocusPreview(
                 st.loading = false
                 val offline = withContext(Dispatchers.IO) { checkIfOffline(source, context) }
                 playingSourceId?.let { onRevert(it) }
-                showToast(failureToast(offline = offline, hasOld = true, oldLabel = currentPlayingName))
+                // 旧源仍在健康出流: 不弹失效提示, 静默退回; 旧源也不稳才告知。
+                if (!oldSourceHealthy()) {
+                    showToast(failureToast(offline = offline, hasOld = true, oldLabel = currentPlayingName))
+                }
                 onRevertFail()
             } else {
                 // 开机首次加载超时：持续重试直到成功
@@ -1618,6 +1645,28 @@ private class StreamCandidates(raw: List<String>) {
         cycleIndex++
         return u
     }
+}
+
+/** 播放器错误链里解析出的 HTTP 归类结果。 */
+private data class HttpErrorProbe(val responseCode: Int, val isManifest: Boolean, val url: String?)
+
+/**
+ * 沿异常链找 HttpDataSource.InvalidResponseCodeException, 取出响应码与请求类型。
+ * HLS 清单(.m3u8)404 才是源目录/签名失效; 媒体切片(.ts/.m4s 等)404 属于单片取不到,
+ * 是瞬时抖动, 应换候选重试, 不能整路判成"地址可能失效"。
+ */
+private fun extractHttpError(error: PlaybackException): HttpErrorProbe? {
+    var cause: Throwable? = error
+    repeat(8) {
+        val c = cause ?: return null
+        if (c is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+            val url = c.dataSpec?.uri?.toString()
+            val manifest = url?.substringBefore('?')?.lowercase()?.endsWith(".m3u8") == true
+            return HttpErrorProbe(c.responseCode, manifest, url)
+        }
+        cause = c.cause
+    }
+    return null
 }
 
 /** 从取流地址解析 B 站签名过期时间(秒级 epoch); 无 expires 参数返回 -1。 */
