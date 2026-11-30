@@ -278,7 +278,10 @@ fun ChannelFocusPreview(
         stallWatchJob = scope.launch {
             while (true) {
                 kotlinx.coroutines.delay(STALL_POLL_MS)
-                if (st.disposed || st.paused || recovering.get() || reloadBusy.get()) return@launch
+                if (st.disposed) return@launch
+                // paused/recovering/reloadBusy 是临时态: 不能像以前那样直接退出协程,
+                // 否则忙态一过这条累计兜底就永久丢失; 本轮跳过, 下一轮继续盯。
+                if (st.paused || recovering.get() || reloadBusy.get()) continue
                 if (playingSourceId != sid) return@launch
                 val pc = player ?: return@launch
                 val pos = pc.currentPosition
@@ -532,6 +535,9 @@ fun ChannelFocusPreview(
                         // 否则救回来以后就没人再盯着, 下一次断网冻住连加载图都不会弹。
                         // 预热用短档: 刚恢复就又卡的情况要能立刻被发现。
                         startWatchdog(p, stalled.id, RELOAD_WARMUP_MS)
+                        // 跨横跳累计兜底同样要重挂: 重载期间旧 watch 被取消, 不补挂的话
+                        // 恢复后再次挂死时这条链路是离线的。
+                        armStallWatch()
                     } else {
                         StreamHealth.markBad(url)
                         consecutiveBad++
@@ -1290,8 +1296,12 @@ fun ChannelFocusPreview(
                 hbLastRendered = rendered
             } catch (t: Throwable) { readOk = false }
             if (!readOk) continue
-            // 位置/缓冲回退(换流对齐跳变)不是卡死, 只重置基准, 本轮不计异常
-            if (posDelta < 0L || bufDelta < 0L) { hbDeadTicks = 0; continue }
+            // 位置/缓冲回退(换流对齐跳变)不是卡死。伴随新帧的回跳才算健康, 重置死计数;
+            // 零出帧却持续负漂是挂死形态, 不清零死计数, 继续累计交判死救场。
+            if (posDelta < 0L || bufDelta < 0L) {
+                if (rendDelta == 0L) { /* 保留 hbDeadTicks, 继续累计 */ } else hbDeadTicks = 0
+                continue
+            }
             // 一直缓冲(isLoading)但位置不走、不出帧、缓冲不涨, 是"空缓冲干等"的静默挂死; 回 READY 吐的
             // 残留帧位置并没走, 不能用来解锁判死(与看门狗/累计兜底同口径)。位置在挂住时会半速假走,
             // 必须同时看到零出帧才算停滞。

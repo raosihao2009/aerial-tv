@@ -93,15 +93,16 @@ class PlaybackWatchdog(
                 lastPos = pos
                 lastBuffered = buf
 
-                // 位置/缓冲回退(负增量)不是"卡住": 原地换流时 currentPosition 会归零、对齐直播边缘
-                // 时也会跳变, 旧基准还停在上一条流的位置上, 一减就是大负数。以前直接拿
-                // `posDelta < 100` 判 frozen, 于是刚换完流正在出帧(rendered>0)也被判成冻住,
-                // 连续几次就白白再触发一次重载。这种情况只重置基准, 本轮不计异常。
+                // 位置/缓冲回退分两种: 伴随新解码帧的是换流对齐回跳, 当健康回退, 重置卡死/挂死
+                // 计数; 零出帧却持续负漂, 是解码器挂死的典型形态, 不能把计数清零 —— 否则挂死时
+                // 位置缓冲一路往负走, 计数被反复放行, 永远凑不满判死阈值, 后面的重载/换源都不会启动。
                 if (posDelta < 0L || bufDelta < 0L) {
-                    if (stuckStreak > 0) onSuspect(false)
-                    stuckStreak = 0
-                    deadStreak = 0
-                    lastAliveAt = now
+                    if (renderedDelta > 0L) {
+                        if (stuckStreak > 0) onSuspect(false)
+                        stuckStreak = 0
+                        deadStreak = 0
+                        lastAliveAt = now
+                    }
                     lastDropped = droppedNow
                     lastRendered = renderedNow
                     continue
