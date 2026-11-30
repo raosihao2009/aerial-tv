@@ -1020,14 +1020,11 @@ private fun WallpaperRows(
     }
     val reqs = remember(list.size) { List(list.size) { FocusRequester() } }
     val scroll = rememberLazyListState()
-    // 打开面板首帧: 先滚到目标项, 再把焦点落到已选壁纸(无已选则第二张)。走上游同款首帧请求路径,
-    // 不在按键回调的协程里请求(那条在分类栏场景会静默失败)。
+    // 打开面板只把目标项滚到可视位置, 不主动抢占焦点; 焦点等用户第一次按方向键再走(用户主动落焦)。
     LaunchedEffect(takeFocus) {
         if (!takeFocus) return@LaunchedEffect
         repeat(2) { withFrameNanos { } }
         runCatching { scroll.scrollToItem(targetIndex) }
-        repeat(2) { withFrameNanos { } }
-        reqs.getOrNull(targetIndex)?.let { runCatching { it.requestFocus() } }
     }
     // 分类切换 / 列表重建后, 把当前目标卡片的 requester 回填给分类栏, 作为下键指向。
     LaunchedEffect(reqs, targetIndex) {
