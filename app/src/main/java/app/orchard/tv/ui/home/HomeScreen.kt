@@ -440,23 +440,21 @@ fun HomeScreen(
     val channelPreviewVisible = previewWanted || previewHold
     val uiAlpha by androidx.compose.animation.core.animateFloatAsState(
         targetValue = when {
-            overlay is Overlay.LiveSourceMenu || overlay is Overlay.ControlCenter || overlay is Overlay.Wallpaper -> 0f
+            overlay is Overlay.LiveSourceMenu || overlay is Overlay.ControlCenter || overlay is Overlay.Wallpaper ||
+                overlay is Overlay.Pin || overlay is Overlay.Kids -> 0f
             channelPreviewVisible && vm.uiHidden -> 0f
             else -> 1f
         },
         animationSpec = androidx.compose.animation.core.tween(UI_FADE_MS, easing = Motion.EaseInOut), label = "uiAlpha")
     LaunchedEffect(channelPreviewVisible) { vm.livePlaying = channelPreviewVisible; liveReadyState.value = false }
 
-    // 把一级菜单当前焦点停留的直播预览卡 id 同步给 ViewModel, 供手机端判断"正在看哪一路";
-    // 浮层(菜单/控制中心/壁纸等)打开时焦点不在网格卡片上, 上报空串, 避免旧卡被误标在看。
-    // 兜底: 焦点已被播放器/浮层短暂接管、但预览仍在出流时, 回退到当前正在播的这一路,
-    // 免得手机端在看角标跟着焦点一起掉。
+    // 把一级菜单当前焦点停留的直播预览卡 id 同步给 ViewModel, 供手机端判断"正在看哪一路"。
+    // 兜底: 焦点被播放器/浮层短暂接管、但预览仍在出流时, 回退当前正在播的这一路; 浮层打开也
+    // 保留这一路, 避免手机端在看蓝标跟着焦点一起掉成绿标(关闭浮层后再随焦点更新)。
     LaunchedEffect(focusedKey, overlay, vm.livePlaying, vm.currentLiveSourceId) {
         var liveId = focusedKey?.takeIf { it.startsWith(LIVE_KEY_PREFIX) }?.removePrefix(LIVE_KEY_PREFIX) ?: ""
-        if (liveId.isEmpty() && overlay == Overlay.None && vm.livePlaying) {
-            liveId = vm.currentLiveSourceId
-        }
-        vm.setFocusedLiveId(if (overlay == Overlay.None) liveId else "")
+        if (liveId.isEmpty() && vm.livePlaying) liveId = vm.currentLiveSourceId
+        vm.setFocusedLiveId(liveId)
         DiagLog.i("直播在看调试: focused=$focusedKey focusLive=${vm.focusedLiveId} current=${vm.currentLiveSourceId} playing=${vm.livePlaying} overlay=$overlay")
     }
 

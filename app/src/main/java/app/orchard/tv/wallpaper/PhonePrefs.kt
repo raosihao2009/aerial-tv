@@ -120,13 +120,6 @@ object PhonePrefs {
                     listOf("1" to s(R.string.st_on), "0" to s(R.string.st_off)),
                 ),
             )
-            put(
-                item(
-                    "cecSwitch", "seg", s(R.string.st_cec), s(R.string.st_cec_hint),
-                    if (AerialSettings.cecSwitch) "1" else "0",
-                    listOf("1" to s(R.string.st_on), "0" to s(R.string.st_off)),
-                ),
-            )
         }))
 
         // ---- 直播 ----

@@ -389,9 +389,12 @@
   /* 壁纸一排一排左右翻：卡片定宽, 一屏两三张, 手指横划(对齐电视端 LazyRow 卡片带)。
      行用负边距贯通到屏幕边缘, 横滑内容可以贴边; 首卡保留与上方大图相同的左边距做视觉对齐,
      不在两侧加白色缩进限制。 */
-  .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; padding: 8px 16px 6px; margin: 0 -16px; }
+  /* 壁纸一排一排左右翻：卡片定宽, 一屏两三张。行与上方大图同左边距(16px), 不做两侧出血;
+     吸附起点对齐大图左边, 不再吸到屏幕边缘; 首卡/尾卡各留与正文一致的边距。 */
+  .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; padding: 8px 0 6px; margin: 0; }
   .wrow::-webkit-scrollbar { display: none; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
+  .wrow .wp:last-child { margin-right: 16px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 12px; align-items: start; }
   .wp { position: relative; display: block; border: 0; padding: 0; background: none; text-align: left; min-width: 0; }
   .wp .pic {
@@ -580,9 +583,11 @@
   .kids-scroll .kids-head { padding-top: 8px; }
   .kids-scroll .ptabs-wrap {
     position: sticky; top: 0; z-index: 10;
-    background: var(--sheet); background-color: var(--sheet);
+    background: transparent;
     margin: 0 -16px; padding: 10px 16px 11px;
   }
+  /* 吸顶后才铺不透底色盖住从下方滚过的卡片; 初始未吸顶时不留那条白横条。 */
+  .kids-scroll .ptabs-wrap.pinned { background: var(--sheet); }
   .kids-scroll .ptabs-wrap::after {
     content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 4px;
     background: var(--sheet);
@@ -681,6 +686,9 @@
     -webkit-mask-image: linear-gradient(180deg, #000 0, #000 50%, transparent); mask-image: linear-gradient(180deg, #000 0, #000 50%, transparent);
     pointer-events: none;
   }
+  /* 个性化(更多)页首卡紧贴导航排: 这条下缘渐隐层会在导航排与首卡之间压出一条横贯浅色横带,
+     该页隐藏; 首页/直播页仍保留滚动时的下缘渐隐过渡。 */
+  header.no-fade::after { display: none; }
   header .ticon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: 0; flex: none; color: var(--secondary); }
   header h1 { display: block; margin: 0; }
   header .ticon[hidden] { display: none; }
@@ -834,7 +842,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1241;
+const PAGE_VER = 1242;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -856,7 +864,7 @@ let sessionPin = '';
 
 // The language: ?lang=ru in the address, else the one picked under More (kept on the phone), else the
 // first of the phone's preferred languages that has a table, else English. Keys are in KEYS, one array of texts per language.
-const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "diag_export", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_live", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "live_hint", "menu_boot_on", "menu_boot_off", "watch", "watch_loading", "watch_watching", "live_on", "live_off", "live_onair", "watch_not_entered"];
+const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "diag_export", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_live", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "live_hint", "menu_boot_on", "menu_boot_off", "watch", "watch_loading", "watch_watching", "live_on", "live_off", "live_onair", "watch_not_entered", "watch_enter"];
 const TEXTS = {
  "zh": [
   "屏幕保护程序",
@@ -1010,7 +1018,8 @@ const TEXTS = {
   "直播中",
   "未开播",
   "已开播",
-  "未进入直播"
+  "未进入直播",
+  "立即观看"
  ],
  "en": [
   "Screensaver",
@@ -1164,7 +1173,8 @@ const TEXTS = {
   "Live",
   "Offline",
   "On Air",
-  "Not in live"
+  "Not in live",
+  "Watch now"
  ],
  "ru": [
   "Заставка",
@@ -1949,6 +1959,8 @@ function show(next, keepScroll) {
   // 切页签不再播放左右滑入动画: 低端电视 WebView 上动画期间整页重绘, 会把底部导航带得一闪一闪。
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.go === tab ? 'true' : 'false'));
   setTitle();
+  // 个性化页隐藏标题下缘渐隐过渡层(避免导航排与首卡之间压出横贯浅色横带)。
+  document.querySelector('header').classList.toggle('no-fade', tab === 'more');
   if (tab === 'home') placeShelves();   // measured while the tab shows
   if (tab === 'live') renderLive();
   if (prefsTimer) { clearInterval(prefsTimer); prefsTimer = 0; }
@@ -2343,14 +2355,14 @@ function liveSheet(s) {
     }
     body.appendChild(el('h3', '', s.name));
 
-    // 观看态: 正在看=「正在观看」置灰; 其余一律「未进入直播」置灰。点击后进入「直播加载中」, 新流开播提交选中态后显示「正在观看」。
+    // 观看态: 正在看=「正在观看」置灰; 不在看=「立即观看」可点击, 点进去进入直播加载, 新流开播提交选中态后显示「正在观看」。
     const watchCard = el('div', 'list pcard');
     const watchBtn = el('button', 'pact soft', '');
     watchBtn.type = 'button';
     const paintWatch = () => {
       const watchingNow = state && state.focusLiveId === s.id;
       if (watchingNow) { watchBtn.textContent = t('watch_watching'); watchBtn.disabled = true; }
-      else { watchBtn.textContent = t('watch_not_entered'); watchBtn.disabled = true; }
+      else { watchBtn.textContent = t('watch_enter'); watchBtn.disabled = false; }
     };
     let watchTimer = null;
     const stopWatchPoll = () => { if (watchTimer) { clearInterval(watchTimer); watchTimer = null; } };
@@ -2555,7 +2567,7 @@ function renderWallpapers() {
     // 动态: 航拍影片和你的视频; 三段视频以上才多一张轮流播放的卡 (#762, 同电视)。
     let moving = wp.filter(w => w.kind === 'live' || w.kind === 'video');
     if (moving.filter(w => w.kind === 'video').length < 3 && state.selected !== 'videos:mine') moving = moving.filter(w => w.id !== 'videos:mine');
-    row(t('g_live'), moving, { videoAdd: true, lead: t('videos_hint') });
+    row(t('g_live'), moving, { videoAdd: true });
     // 按键停不停自己的视频, 和电视一样; 航拍影片一直动。
     if (/^videos?:/.test(state.selected)) {
       const card2 = el('div', 'list pcard');
