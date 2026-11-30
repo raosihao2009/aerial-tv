@@ -109,6 +109,7 @@ fun ChannelFocusPreview(
         st.toastMessage = msg
         toastTick++
     }
+
     // 候选流缓存: 每个源对应一组有序候选(同 codec 的备用 CDN host 在前, 其它 codec 在后),
     // 原地重载时依次轮换, 不再每次卡住都新建播放器、重拉整条流。
     val streamCache = remember { mutableMapOf<String, StreamCandidates>() }
@@ -154,6 +155,23 @@ fun ChannelFocusPreview(
     var currentPlayingName by remember { mutableStateOf<String?>(null) }
     // 上一个正在播放的源 id(切换失败时回退焦点)
     var playingSourceId by remember { mutableStateOf<String?>(null) }
+
+    /**
+     * 统一切换直播加载遮罩("直播正在加载中"卡片)并记诊断日志。
+     * 所有 st.loading 赋值都走这里: 每次翻转记下原因与当时上下文(播放状态/缓冲/就绪/忙态/嫌疑持有),
+     * 下次复现可直接定位是哪条路径挂上、又是哪道守卫把撤销挡掉; 状态没变化不重复打点。
+     */
+    fun setLoading(on: Boolean, reason: String) {
+        if (st.loading == on) return
+        st.loading = on
+        val p = player
+        DiagLog.i(
+            "直播预览: 遮罩${if (on) "挂上" else "撤下"} id=${source?.id ?: playingSourceId} 原因=$reason " +
+                "state=${if (p != null) playerStateName(p.playbackState) else "无播放器"} " +
+                "isLoading=${p?.isLoading ?: "-"} ready=${st.ready} 播放器=${if (p != null) "已绑定" else "无"} " +
+                "suspect=${suspectHeld.get()} reloadBusy=${reloadBusy.get()} recovering=${recovering.get()}"
+        )
+    }
     // 把加载状态报给外面: 加载图要画在壁纸/预览影片之上
     LaunchedEffect(st) {
         androidx.compose.runtime.snapshotFlow { st.loading }.collect { onLoadingChange(it) }
@@ -407,14 +425,14 @@ fun ChannelFocusPreview(
                     suspectHeld.set(true)
                     // 图和提示必须同一时刻出现: 以前图在"疑似卡住"就挂上, 提示却要等确认卡死
                     // (三次采样 + 复核 + 查开播) 才弹, 差五六秒, 看起来像两件不相干的事。
-                    st.loading = true
+                    setLoading(true, "看门狗疑似卡住")
                     val name = currentPlayingName ?: source?.name
                     if (name != null && hintShown.compareAndSet(false, true)) {
                         showToast("正在尝试重新加载「$name」")
                     }
                 } else if (!recovering.get()) {
                     suspectHeld.set(false)
-                    st.loading = false
+                    setLoading(false, "看门狗复核通过")
                     // 只是短暂停顿: 提示状态复位, 下次真卡住时才会再提示一次
                     hintShown.set(false)
                 }
@@ -437,7 +455,7 @@ fun ChannelFocusPreview(
         scope.launch {
             // 从卡住这一刻起就挂上直播加载图(那张转圈图), 一路换 URL 期间不撤,
             // 只有真出画面才撤; 期间任何播放器报错都不弹"地址可能失效"。
-            st.loading = true
+            setLoading(true, "原地重载")
             recovering.set(true)
             // 正常情况提示已由看门狗在"疑似卡住"时弹过; 只有播放器先报错、看门狗还没判定时
             // 才由这里补一次, 保证一次恢复只提示一条。
@@ -579,7 +597,7 @@ fun ChannelFocusPreview(
                     } else true
                     if (!onlineNow || offlineNow) {
                         DiagLog.event("直播预览: ${stalled.id} 恢复 ${RECOVER_MAX_MS / 1000}s 未成功(网=${onlineNow} 下播=${offlineNow}), 交回救场流程")
-                        st.loading = false
+                        setLoading(false, "重载失败交回救场")
                         showToast("「${stalled.name}」暂时无法播放，请稍后再试")
                         // 交给救场流程前先把看门狗挂回去: 否则之后又断网时没人盯着, 不会有任何反应
                         startWatchdog(p, stalled.id, RELOAD_WARMUP_MS)
@@ -591,9 +609,9 @@ fun ChannelFocusPreview(
                 }
             } catch (t: Throwable) {
                 DiagLog.event("直播预览: 原地重载异常: ${t.message}")
-                st.loading = false
+                setLoading(false, "重载异常")
             } finally {
-                if (loaded) st.loading = false
+                if (loaded) setLoading(false, "重载就绪")
                 recovering.set(false)
                 // 重载结束清掉看门狗嫌疑持有: 否则残留的 suspectHeld 会挡住后续缓冲恢复时的遮罩撤销。
                 suspectHeld.set(false)
@@ -808,7 +826,7 @@ fun ChannelFocusPreview(
         if (player == null) kotlinx.coroutines.delay(PREVIEW_ENTER_MS)
 
         // 加载遮罩：始终显示加载图, 直到新流就绪
-        st.loading = true
+        setLoading(true, "起流/切源")
         // 新流起播期先置未就绪: 心跳兜底这段时间不判死, 交给起流超时与首帧观察, 避免起播慢被抢重载。
         st.ready = false
         // 首起播(冷启动/回到预览卡第一次, 还没有旧 player)与运行中切换分开计时:
@@ -857,7 +875,7 @@ fun ChannelFocusPreview(
         if (streamUrl == null) {
             // 解析失败(可能已下播或网络未就绪)
             DiagLog.i("直播预览: 取流地址解析失败")
-            st.loading = false
+            setLoading(false, "取流失败")
             val offline = withContext(Dispatchers.IO) { checkIfOffline(source, context) }
             if (player != null) {
                 // 切换源失败：回退到旧源(本来就在播), 把刚才停下的声音放回来
@@ -918,7 +936,7 @@ fun ChannelFocusPreview(
             if (recovering.get()) return@launch
             if (!ready) {
                 DiagLog.event("直播预览: 加载超时 ${loadTimeoutMs / 1000}s (${if (firstRun) "首次" else "切换"}), 切换到备用源")
-                st.loading = false
+                setLoading(false, "起流超时")
                 val offline = withContext(Dispatchers.IO) { checkIfOffline(source, context) }
                 val target = onFallback()
                 showToast(failureToast(offline = offline, hasOld = player != null, fallbackLabel = target, oldLabel = currentPlayingName))
@@ -929,6 +947,10 @@ fun ChannelFocusPreview(
             override fun onRenderedFirstFrame() {
                 lastFirstFrameAt = System.currentTimeMillis()
                 DiagLog.i("直播预览: 首帧 id=${source.id} player=${if (player === exo) "已绑定" else "未绑定"}")
+                // 出帧兜底: 真出画面后遮罩若仍残留(非起流等待/重载恢复/嫌疑持有态), 主动撤下, 不把加载卡片盖在画面上。
+                if (!st.disposed && st.ready && !recovering.get() && !reloadBusy.get() && !suspectHeld.get()) {
+                    setLoading(false, "首帧出帧兜底")
+                }
             }
             override fun onIsLoadingChanged(isLoading: Boolean) {
                 // 缓冲状态事件驱动转圈: 进入缓冲即时上遮罩, 缓冲恢复即收起, 不再等看门狗下一轮
@@ -960,7 +982,7 @@ fun ChannelFocusPreview(
                             // 延迟窗口内画面没断(位置在走或解码器仍在出帧): 只是切片拉取抖动, 不挂转圈。
                             val stillAlive = posDelta >= HEARTBEAT_POS_MIN_MS || rendDelta > 0L
                             if (!stillAlive) {
-                                st.loading = true
+                                setLoading(true, "缓冲确认挂图")
                                 DiagLog.i("直播预览: 缓冲确认挂图 id=${source.id} pos=$posDelta rendered=$rendDelta")
                             }
                         }
@@ -971,8 +993,10 @@ fun ChannelFocusPreview(
                     DiagLog.i("直播预览: 缓冲恢复 id=${source.id} pos=${exo.currentPosition} buf=${exo.bufferedPosition}")
                     veilDelayJob?.cancel()
                     veilDelayJob = null
-                    if (!suspectHeld.get()) {
-                        st.loading = false
+                    if (suspectHeld.get()) {
+                        DiagLog.i("直播预览: 缓冲恢复被嫌疑持有挡住, 留待看门狗复核撤图 id=${source.id}")
+                    } else {
+                        setLoading(false, "缓冲恢复")
                     }
                 }
             }
@@ -1086,7 +1110,7 @@ fun ChannelFocusPreview(
                         ready = true
                         if (hasOld) {
                             // 切换源失败: 回退到旧源(本来就在播)
-                            st.loading = false
+                            setLoading(false, "错误回退旧源")
                             playingSourceId?.let { onRevert(it) }
                             // 旧源仍在健康出流: 不弹失效提示, 静默退回; 旧源也不稳才告知。
                             if (!oldSourceHealthy()) {
@@ -1096,7 +1120,7 @@ fun ChannelFocusPreview(
                             onStatusRefresh()
                         } else {
                             // 当前源播不了: 切换到备用源
-                            st.loading = false
+                            setLoading(false, "错误换备用源")
                             DiagLog.i("播放器错误: 当前源失败, 切换到备用源")
                             val target = onFallback()
                             showToast(failureToast(offline = offline, hasOld = false, fallbackLabel = target, decodeFail = fatalDecoder))
@@ -1162,7 +1186,7 @@ fun ChannelFocusPreview(
             // playWhenReady=true, 后果就是"直播从零加载时进了别的 app, 声音还在响"。
             if (st.paused || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                 DiagLog.i("预览: 加载完成时已不在前台, 丢弃 id=${source.id}")
-                st.loading = false
+                setLoading(false, "不在前台丢弃")
                 exo.removeListener(readyListener!!)
                 exo.release()
                 return@LaunchedEffect
@@ -1227,7 +1251,7 @@ fun ChannelFocusPreview(
             if (player != null) {
                 // 切换源失败: 回退到旧源(本来就在播), 把刚才停下的声音放回来
                 player?.playWhenReady = true
-                st.loading = false
+                setLoading(false, "未就绪回退旧源")
                 val offline = withContext(Dispatchers.IO) { checkIfOffline(source, context) }
                 playingSourceId?.let { onRevert(it) }
                 // 旧源仍在健康出流: 不弹失效提示, 静默退回; 旧源也不稳才告知。
@@ -1249,7 +1273,7 @@ fun ChannelFocusPreview(
                     firstRunBadAttempts = 0
                     DiagLog.event("直播预览: 首起播连续 $RELOAD_REFETCH_AFTER_BAD 路未就绪, 清旧候选重新取流")
                 }
-                st.loading = true
+                setLoading(true, "首起播重试")
                 showToast("正在加载直播…")
                 kotlinx.coroutines.delay(2000)
                 restartSignal++
@@ -1257,7 +1281,7 @@ fun ChannelFocusPreview(
             suppressSwitchToast = false
             return@LaunchedEffect
         }
-        st.loading = false
+        setLoading(false, "起流成功")
         suspectHeld.set(false)
         } finally {
             // 协程被取消(快速切源)时, 释放未被采用的 player
@@ -1346,6 +1370,11 @@ fun ChannelFocusPreview(
                 }
             } else {
                 hbDeadTicks = 0
+                // 残留兜底: 本轮已有实质进展(位置在走/解码器在出帧), 遮罩却还挂着, 多半是撤销回调
+                // 被守卫条件漏掉的残留。非重载/恢复/嫌疑持有态下主动撤下, 别让加载卡片一直盖在画面上。
+                if (st.loading && !recovering.get() && !reloadBusy.get() && !suspectHeld.get()) {
+                    setLoading(false, "心跳出帧残留兜底")
+                }
             }
         }
     }
@@ -1384,14 +1413,14 @@ fun ChannelFocusPreview(
                     player?.release()
                     player = null
                     currentExpiresAt = -1L
-                    st.loading = false
+                    setLoading(false, "ON_STOP 离台")
                     onActuallyPlayingChange(false)
                 }
                 Lifecycle.Event.ON_START -> {
                     // 从其他app回到桌面: 播放器已销毁, 重新加载
                     DiagLog.i("预览 ON_START id=${playingSourceId ?: source?.id}")
                     st.paused = false
-                    st.loading = true
+                    setLoading(true, "ON_START 回前台")
                     restartSignal++
                 }
                 else -> {}
