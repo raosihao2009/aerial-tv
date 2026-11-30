@@ -386,15 +386,13 @@
   .hero .cap small { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
   .hero .cap b { font-size: 20px; font-weight: 600; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
-  /* 壁纸一排一排左右翻：卡片定宽, 一屏两三张, 手指横划(对齐电视端 LazyRow 卡片带)。
-     行用负边距贯通到屏幕边缘, 横滑内容可以贴边; 首卡保留与上方大图相同的左边距做视觉对齐,
-     不在两侧加白色缩进限制。 */
-  /* 壁纸一排一排左右翻：卡片定宽, 一屏两三张。行与上方大图同左边距(16px), 不做两侧出血;
-     吸附起点对齐大图左边, 不再吸到屏幕边缘; 首卡/尾卡各留与正文一致的边距。 */
-  .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; padding: 8px 0 6px; margin: 0; }
+  /* 壁纸卡片带: 四个分类合并成一条左右翻的横滑流, 段首用窄标签分段;
+     行用负边距贯通到屏幕左右边缘, 不在两侧留白色缩进, 横滑卡片可贴边滑入滑出。 */
+  .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; padding: 8px 12px 6px; margin: 8px -16px 6px; }
   .wrow::-webkit-scrollbar { display: none; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
-  .wrow .wp:last-child { margin-right: 16px; }
+  /* 段首分类标签: 横排小胶囊, 与卡片带垂直居中, 横滑时随流移动。 */
+  .wrow .wseg { flex: 0 0 auto; align-self: center; display: flex; align-items: center; justify-content: center; padding: 8px 10px; border-radius: 10px; background: var(--fill-solid); color: var(--secondary); font-size: 12px; font-weight: 600; white-space: nowrap; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 12px; align-items: start; }
   .wp { position: relative; display: block; border: 0; padding: 0; background: none; text-align: left; min-width: 0; }
   .wp .pic {
@@ -842,7 +840,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1242;
+const PAGE_VER = 1243;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2355,14 +2353,19 @@ function liveSheet(s) {
     }
     body.appendChild(el('h3', '', s.name));
 
-    // 观看态: 正在看=「正在观看」置灰; 不在看=「立即观看」可点击, 点进去进入直播加载, 新流开播提交选中态后显示「正在观看」。
+    // 观看态三态(只看播放器现场, 不靠历史记录):
+    //  正在播放该源              → 「正在观看」置灰;
+    //  焦点停在一级菜单该直播预览卡上、但没播 → 「立即观看」可点;
+    //  既没在播、焦点也不在该卡 → 「未进入直播」置灰, 仅作状态展示。
     const watchCard = el('div', 'list pcard');
     const watchBtn = el('button', 'pact soft', '');
     watchBtn.type = 'button';
     const paintWatch = () => {
-      const watchingNow = state && state.focusLiveId === s.id;
-      if (watchingNow) { watchBtn.textContent = t('watch_watching'); watchBtn.disabled = true; }
-      else { watchBtn.textContent = t('watch_enter'); watchBtn.disabled = false; }
+      const playing = state && state.playingLiveId === s.id;
+      const focused = state && state.focusLiveId === s.id;
+      if (playing) { watchBtn.textContent = t('watch_watching'); watchBtn.disabled = true; }
+      else if (focused) { watchBtn.textContent = t('watch_enter'); watchBtn.disabled = false; }
+      else { watchBtn.textContent = t('watch_not_entered'); watchBtn.disabled = true; }
     };
     let watchTimer = null;
     const stopWatchPoll = () => { if (watchTimer) { clearInterval(watchTimer); watchTimer = null; } };
@@ -2489,117 +2492,78 @@ function post(path, data, cb) {
     .then(s => { state = s; if (cb) cb(); else refresh(); });
 }
 
-/* 壁纸与屏保里的四颗小选项卡: 我的照片 / 动态 / 每日精选 / 更多, 只有字。 */
-const WTABS = [['photos', 'g_photo'], ['live', 'g_live'], ['daily', 'g_daily'], ['more', 'g_builtin_more']];
-let wpTab = null;
-/* 第一次进来时, 选中「正在使用的壁纸」所在的那一颗。 */
-function guessWpTab() {
-  const w = ((state && state.wallpapers) || []).find(x => x.id === (state && state.selected));
-  if (w) {
-    if (w.kind === 'photo' || w.kind === 'photos') return 'photos';
-    if (w.kind === 'live' || w.kind === 'video') return 'live';
-    if (w.kind === 'daily') return 'daily';
-    if (w.kind === 'builtin' || w.kind === 'plain') return 'more';
-  }
-  const sel = (state && state.selected) || '';
-  if (/^photos?:/.test(sel)) return 'photos';
-  if (/^(aerial|videos?):/.test(sel)) return 'live';
-  return 'photos';
-}
-function renderWpTabs() {
-  const bar = $('#wtabs'); if (!bar) return;
-  bar.replaceChildren();
-  for (const [key, labelKey] of WTABS) {
-    const b = el('button', ''); b.type = 'button';
-    b.setAttribute('role', 'tab');
-    b.setAttribute('aria-checked', key === wpTab ? 'true' : 'false');
-    b.appendChild(el('span', '', t(labelKey)));
-    b.onclick = () => { if (wpTab === key) return; wpTab = key; renderWallpapers(); };
-    bar.appendChild(b);
-  }
-}
 function renderWallpapers() {
-  if (!wpTab) wpTab = guessWpTab();
   $('#heroImg').src = `${base}thumb/${encodeURIComponent(state.selected)}`;
   $('#heroTitle').textContent = titleOf(state.selected);
-  renderWpTabs();
+  // 四个分类合并进同一条左右翻的卡片带: 段首用窄标签标出分类, 整条连续横滑; 顶部小选项卡不再做筛选。
+  const tabsBar = $('#wtabs'); if (tabsBar) tabsBar.hidden = true;
   const root = $('#sections'); root.replaceChildren();
-  // 一排: 标题、可能有的添加按钮或小字, 再一条左右翻的卡片带。
-  const row = (title, items, opts) => {
-    opts = opts || {};
-    // 名字已经在上面那排小选项卡上, 这里不再画黑体标题。
-    if (!items.length) { if (opts.empty) root.appendChild(el('p', 'empty', opts.empty)); }
-    else {
-      const strip = el('div', 'wrow');
-      let selEl = null;
-      items.forEach(w => { const c = card(w); if (w.id === state.selected) selEl = c; strip.appendChild(c); });
-      root.appendChild(strip);
-      // 整条轮播重建后滚动条会回到最左, 把当前选中那张拉回可视位置, 免得换完壁纸像跳回首张。
-      if (selEl) requestAnimationFrame(() => selEl.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'auto' }));
-      // 说明只显示当前选中那张的, 固定在轮播条下方左侧, 不随横滑移动。
-      const cur = items.find(w => w.id === state.selected);
-      if (cur && cur.caption) {
-        const cap = el('p', 'wcap');
-        cap.textContent = cur.caption;
-        root.appendChild(cap);
-      }
-    }
-    // 添加按钮放在这一排最下面, 照片和视频都一样。
-    if (opts.photoAdd) root.appendChild(photoAddBtn());
-    if (opts.videoAdd) root.appendChild(videoAddBtn());
-    if (opts.lead) root.appendChild(el('p', 'foot', opts.lead));
-    if (opts.foot) root.appendChild(el('p', 'foot', opts.foot));
-  };
-
   const wp = state.wallpapers || [];
 
-  if (wpTab === 'photos') {
-    // 我的照片: 两张以上先给一张轮流播放的卡, 和电视一样。
-    let photos = wp.filter(w => w.kind === 'photo');
-    if (photos.length > 1) photos = [{ id: state.rotatePhotos, kind: 'photos', title: t('rotate_title'), caption: t('rotate_caption') }].concat(photos);
-    row(t('g_photo'), photos, { photoAdd: true, empty: t('empty_photos'), foot: photos.length === 1 ? t('add_second') : '' });
-    // 只有选中「我的照片 · 定时换」那张卡才问多久换一张, 别的壁纸没有下一张 (和电视端一致)。
-    if (state.selected === state.rotatePhotos) root.appendChild(photoEveryCard());
-    return;
-  }
-
-  if (wpTab === 'live') {
-    // 动态: 航拍影片和你的视频; 三段视频以上才多一张轮流播放的卡 (#762, 同电视)。
-    let moving = wp.filter(w => w.kind === 'live' || w.kind === 'video');
-    if (moving.filter(w => w.kind === 'video').length < 3 && state.selected !== 'videos:mine') moving = moving.filter(w => w.id !== 'videos:mine');
-    row(t('g_live'), moving, { videoAdd: true });
-    // 按键停不停自己的视频, 和电视一样; 航拍影片一直动。
-    if (/^videos?:/.test(state.selected)) {
-      const card2 = el('div', 'list pcard');
-      const head = el('div', 'item phead');
-      const txt = el('span', 'txt');
-      txt.appendChild(el('span', '', t('sw_always')));
-      txt.appendChild(el('span', 'sub', t('sw_always_sub')));
-      head.appendChild(txt);
-      card2.appendChild(head);
-      const wrap = el('div', 'prows'); const row2 = el('div', 'prow');
-      [['1', t('st_on')], ['0', t('st_off')]].forEach(([v, label]) => {
-        const b = el('button', 'pbtn', label); b.type = 'button';
-        b.setAttribute('aria-checked', !!state.wallpaperAlwaysMoves === (v === '1') ? 'true' : 'false');
-        b.onclick = () => { if (b.getAttribute('aria-checked') === 'true') return; setting({ dataset: { setting: 'wallpaperAlwaysMoves' }, checked: v === '1' }); };
-        row2.appendChild(b);
-      });
-      wrap.appendChild(row2); card2.appendChild(wrap);
-      root.appendChild(card2);
-    }
-    return;
-  }
-
-  if (wpTab === 'daily') {
-    let daily = wp.filter(w => w.kind === 'daily');
-    if (daily.length) daily = [{ id: state.latestDaily, kind: 'daily', title: t('daily_title'), caption: t('daily_caption') }].concat(daily);
-    row(t('g_daily'), daily, { empty: t('daily_caption') });
-    return;
-  }
-
-  // 更多 = 内置与更多, 合成一排。
+  // 我的照片: 两张以上先给一张轮流播放卡(和电视一样)。
+  let photos = wp.filter(w => w.kind === 'photo');
+  if (photos.length > 1) photos = [{ id: state.rotatePhotos, kind: 'photos', title: t('rotate_title'), caption: t('rotate_caption') }].concat(photos);
+  // 动态: 航拍影片和你的视频; 三段视频以上才多一张轮流播放卡 (#762, 同电视)。
+  let moving = wp.filter(w => w.kind === 'live' || w.kind === 'video');
+  if (moving.filter(w => w.kind === 'video').length < 3 && state.selected !== 'videos:mine') moving = moving.filter(w => w.id !== 'videos:mine');
+  // 每日精选: 最新一张在前。
+  let daily = wp.filter(w => w.kind === 'daily');
+  if (daily.length) daily = [{ id: state.latestDaily, kind: 'daily', title: t('daily_title'), caption: t('daily_caption') }].concat(daily);
+  // 更多: 内置与渐变。
   const built = wp.filter(w => w.kind === 'builtin' || w.kind === 'auto' || w.kind === 'gradient');
-  row(t('g_builtin_more'), built, { empty: t('empty_photos') });
+
+  const segments = [
+    ['g_photo', photos],
+    ['g_live', moving],
+    ['g_daily', daily],
+    ['g_builtin_more', built],
+  ].filter(([, items]) => items.length);
+
+  const strip = el('div', 'wrow');
+  let selEl = null;
+  segments.forEach(([labelKey, items]) => {
+    const seg = el('div', 'wseg'); seg.textContent = t(labelKey); strip.appendChild(seg);
+    items.forEach(w => { const c = card(w); if (w.id === state.selected) selEl = c; strip.appendChild(c); });
+  });
+  root.appendChild(strip);
+
+  // 整条轮播重建后滚动条回到最左, 把当前选中那张拉回可视位置。
+  if (selEl) requestAnimationFrame(() => selEl.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'auto' }));
+
+  // 说明只显示当前选中那张的, 固定在卡片带下方左侧, 不随横滑移动。
+  const cur = photos.concat(moving, daily, built).find(w => w.id === state.selected);
+  if (cur && cur.caption) { const cap = el('p', 'wcap'); cap.textContent = cur.caption; root.appendChild(cap); }
+
+  if (!segments.length) root.appendChild(el('p', 'empty', t('empty_photos')));
+
+  // 添加入口放在卡片带下方: 照片、视频各一颗, 并排一行。
+  const addRow = el('div', 'row');
+  addRow.appendChild(photoAddBtn());
+  addRow.appendChild(videoAddBtn());
+  root.appendChild(addRow);
+
+  // 只有选中「我的照片 · 定时换」那张卡才问多久换一张, 别的壁纸没有下一张(和电视端一致)。
+  if (state.selected === state.rotatePhotos) root.appendChild(photoEveryCard());
+
+  // 按键停不停自己的视频, 和电视一样; 航拍影片一直动。
+  if (/^videos?:/.test(state.selected)) {
+    const card2 = el('div', 'list pcard');
+    const head = el('div', 'item phead');
+    const txt = el('span', 'txt');
+    txt.appendChild(el('span', '', t('sw_always')));
+    txt.appendChild(el('span', 'sub', t('sw_always_sub')));
+    head.appendChild(txt);
+    card2.appendChild(head);
+    const wrap = el('div', 'prows'); const row2 = el('div', 'prow');
+    [['1', t('st_on')], ['0', t('st_off')]].forEach(([v, label]) => {
+      const b = el('button', 'pbtn', label); b.type = 'button';
+      b.setAttribute('aria-checked', !!state.wallpaperAlwaysMoves === (v === '1') ? 'true' : 'false');
+      b.onclick = () => { if (b.getAttribute('aria-checked') === 'true') return; setting({ dataset: { setting: 'wallpaperAlwaysMoves' }, checked: v === '1' }); };
+      row2.appendChild(b);
+    });
+    wrap.appendChild(row2); card2.appendChild(wrap);
+    root.appendChild(card2);
+  }
 }
 
 function photoAddBtn() {

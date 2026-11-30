@@ -669,6 +669,8 @@ class PhoneServer private constructor(private val context: Context, private val 
             .put("liveSources", buildLiveSources())
             .put("selectedLiveId", context.getSharedPreferences("live_sources", Context.MODE_PRIVATE).getString("selected_id", "preset_0"))
             .put("focusLiveId", HomeViewModel.instance?.focusedLiveId ?: "")
+            // 正在播放的源: 播放器在播才给 currentLiveSourceId, 否则空串; 供手机端区分「在看 / 焦点在预览卡 / 完全没看」三态。
+            .put("playingLiveId", if (HomeViewModel.instance?.livePlaying == true) HomeViewModel.instance?.currentLiveSourceId ?: "" else "")
     }
 
     private fun buildLiveSources(): JSONArray {
