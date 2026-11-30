@@ -15,10 +15,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -163,7 +163,7 @@ fun KidsSetupSheet(visible: Boolean, candidates: List<AppEntry>, onStart: () -> 
                         style = Type.Callout.copy(textAlign = TextAlign.Center),
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp),
                     )
-                    Row(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().weight(1f)) {
                         SetupSettings(candidates.isNotEmpty(), onStart, leftFirst, Modifier.width(480.dp))
                         Spacer(Modifier.width(24.dp))
                         AllowedApps(candidates, Modifier.weight(1f))
@@ -189,7 +189,7 @@ private fun SetupSettings(hasApps: Boolean, onStart: () -> Unit, first: FocusReq
     val rules = Restricted.rules
     val guard = HomeGuardService.isRunning
     Column(modifier) {
-        Column(Modifier.heightIn(max = 400.dp).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxHeight().fillMaxWidth().verticalScroll(rememberScrollState())) {
         Group {
             Box(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Cell(
@@ -329,7 +329,7 @@ private fun AllowedApps(candidates: List<AppEntry>, modifier: Modifier) {
         // 卡片多了就往下排、整块自己滚。
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
-            modifier = Modifier.heightIn(max = 400.dp).fillMaxWidth(),
+            modifier = Modifier.fillMaxHeight().fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
