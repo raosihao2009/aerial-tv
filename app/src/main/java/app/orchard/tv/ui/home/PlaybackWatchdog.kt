@@ -141,13 +141,12 @@ class PlaybackWatchdog(
                 // 这类挂死 ExoPlayer 不会抛 onPlayerError, 普通卡顿 streak 又可能被间歇微帧打断,
                 // 所以单独累计 deadStreak, 到阈值复核后直接判死救场。读数本身异常(countersOk=false)
                 // 本轮不判死, 只跳过, 避免偶发反射异常误触发重载。
-                val idle = playerState == Player.STATE_IDLE
+                val idle = playerState == Player.STATE_IDLE || playerState == Player.STATE_ENDED
                 // 静默挂死: IDLE 出不来; 或连续 DEAD_WINDOW_MS 没有任何实质进展。
                 // 不按单轮 noFrames&&frozen 判 —— 间歇微帧/缓冲微跳会打断单轮累计, 时间窗口不会。
-                // 缓冲仍在增长说明网络还在拉切片, 属于缓冲等待, 本轮不判静默挂死(避免误判短暂卡缓冲);
-                // 但缓冲增长不刷新 lastAliveAt —— 不出帧、位置不走就始终不计播放进展。
-                val bufPulling = bufDelta > 0L
-                val dead = countersOk && !bufPulling && (idle || (lastAliveAt > 0L && now - lastAliveAt > DEAD_WINDOW_MS))
+                // 缓冲微涨不豁免静默挂死: 坏流仍能拉到一点切片但零帧、位置不走, 说明解码器已挂;
+                // 存活只认位置推进/出帧(alive 与 lastAliveAt 口径), 缓冲拉取不计进展。
+                val dead = countersOk && (idle || (lastAliveAt > 0L && now - lastAliveAt > DEAD_WINDOW_MS))
                 // 计数做衰减而不是一票清零: 一轮读数抖动(缓冲微涨/位置微跳)不至于打断连续判定,
                 // 但持续正常播放时计数仍会自己退到 0, 不会长期挂着加载图。
                 deadStreak = if (dead) deadStreak + 1 else (deadStreak - 1).coerceAtLeast(0)

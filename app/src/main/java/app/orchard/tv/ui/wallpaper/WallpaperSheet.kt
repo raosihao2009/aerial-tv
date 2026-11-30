@@ -1055,16 +1055,24 @@ private fun WallpaperRows(
     LaunchedEffect(reqs, targetIndex) {
         onTargetRequester(reqs.getOrNull(targetIndex))
     }
-    // 页签快捷跳转: 定位目标分类在本列表中的首张卡片, 滚动并抢焦。
+    // 页签快捷跳转: 只把列表滚到目标分类位置, 不主动抢焦 —— 焦点留在页签, 等用户按下键再落到待落焦卡片。
+    // 定位: 分类内有已选就滚到已选, 否则滚到分类首张; 落点: 有已选落已选, 否则落次张。
     LaunchedEffect(list) {
         onJumpReady { cat ->
-            val idx = list.indexOfFirst { catOf(it.kind) == cat }
-            if (idx >= 0) scope.launch { focusAt(idx) }
+            val group = list.indices.filter { catOf(list[it].kind) == cat }
+            if (group.isEmpty()) return@onJumpReady
+            val selIdx = list.indexOfFirst { it.id == selected }
+            val selInGroup = selIdx >= 0 && catOf(list[selIdx].kind) == cat
+            val locate = if (selInGroup) selIdx else group.first()
+            val land = if (selInGroup) selIdx else (group.getOrNull(1) ?: group.first())
+            scope.launch { runCatching { scroll.scrollToItem(locate) } }
+            onTargetRequester(reqs.getOrNull(land))
+            DiagLog.i("壁纸面板: 切分类=$cat 定位=$locate 落焦=$land")
         }
     }
 
-    // 卡片行左右边界按键: 末张右键翻到下一类、首张左键翻到上一类; 两头边界只响一次撞边音, 不连发。
-    // 卡片行左右键: 单列表内由默认相邻导航连续走; 仅在列表首/尾边界响一次撞边音, 不连发。
+    // 卡片行左右边界按键: 单列表内由默认相邻导航连续走; 仅在列表首/尾边界响一次撞边音,
+    // 且消费本次按键, 不让默认焦点搜索把焦点带到下方其他选项。
     fun onEdgeKey(index: Int, e: KeyEvent): Boolean {
         if (e.type != KeyEventType.KeyDown) return false
         val code = e.nativeKeyEvent.keyCode
@@ -1073,7 +1081,10 @@ private fun WallpaperRows(
             NativeKeyEvent.KEYCODE_DPAD_RIGHT -> index == list.lastIndex
             else -> return false
         }
-        if (atEdge && e.nativeKeyEvent.repeatCount == 0) Sounds.limit()
+        if (atEdge) {
+            if (e.nativeKeyEvent.repeatCount == 0) Sounds.limit()
+            return true
+        }
         return false
     }
 
