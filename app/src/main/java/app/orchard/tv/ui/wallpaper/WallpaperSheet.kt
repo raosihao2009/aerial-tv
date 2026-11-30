@@ -1100,12 +1100,29 @@ private fun WallpaperRows(
 
     var note by remember { mutableStateOf<String?>(null) }
     var focusedId by remember { mutableStateOf<String?>(null) }
+    // 离开壁纸行(下钻到下方设置 chip)前停留的那张: 从 chip 按上返回时主动落回它。
+    // 不能用 Wallpapers.lastFocusedId —— 默认导航落锚点后, 锚点卡片 onFocused 会先把记忆覆盖掉。
+    var returnId by remember { mutableStateOf<String?>(null) }
     // A row clips to its bounds, and the focused card grows by 8%: room on the left for that,
     // with the row moved back by as much so the cards still line up with the titles.
     LazyRow(
         state = scroll,
         modifier = Modifier
             .offset(x = (-10).dp)
+            // 焦点进出壁纸行: 离开前快照停留卡片, 从下方 chip 按上返回时主动落回那张,
+            // 不让默认焦点搜索落分类锚点、再被锚点 onFocused 把记忆冲掉。
+            .onFocusChanged { st ->
+                if (st.hasFocus) {
+                    val mem = returnId ?: Wallpapers.lastFocusedId
+                    val idx = list.indexOfFirst { it.id == mem }
+                    if (idx >= 0 && list[idx].id != focusedId) {
+                        scope.launch { focusAt(idx) }
+                        DiagLog.i("壁纸面板: 从下方返回壁纸行 落回=$mem idx=$idx")
+                    }
+                } else {
+                    returnId = focusedId
+                }
+            }
             // 画到自己的离屏层里, 才能用 DstIn 做左右两端的淡入淡出(不做层的话会连外面的壁纸一起擦掉)。
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
