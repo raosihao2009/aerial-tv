@@ -146,7 +146,7 @@ fun KidsSetupSheet(visible: Boolean, candidates: List<AppEntry>, onStart: () -> 
                         .heightIn(max = 500.dp)
                         .consumeTaps()
                         .liquidGlass(28.dp)
-                        .padding(start = 28.dp, end = 20.dp, top = 24.dp, bottom = 16.dp),
+                        .padding(start = 28.dp, end = 20.dp, top = 24.dp, bottom = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     // 标题行: 笑脸图标 + 标题, 整行居中; 说明句同样居中贯通。

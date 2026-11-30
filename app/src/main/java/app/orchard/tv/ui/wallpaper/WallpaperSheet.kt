@@ -73,6 +73,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -453,7 +454,11 @@ private fun WallpaperSection(takeFocus: Boolean) {
         Spacer(Modifier.weight(1f))
         WallpaperCategoryBar(category, barReq, targetCardReq) { category = it }
     }
-    WallpaperRows(takeFocus, category, barReq) { targetCardReq = it }
+    WallpaperRows(
+        takeFocus, category, barReq,
+        onTargetRequester = { targetCardReq = it },
+        onPickCategory = { category = it },
+    )
     // Only for the owner's videos: whether keys stop them. The aerial films always move.
     if (Wallpapers.isVideo()) {
         Row2({
@@ -978,6 +983,7 @@ private fun WallpaperRows(
     category: String,
     barRequester: FocusRequester?,
     onTargetRequester: (FocusRequester?) -> Unit,
+    onPickCategory: (String) -> Unit,
 ) {
     val items = Wallpapers.items
     val selected = Wallpapers.selectedId
@@ -1020,15 +1026,60 @@ private fun WallpaperRows(
     }
     val reqs = remember(list.size) { List(list.size) { FocusRequester() } }
     val scroll = rememberLazyListState()
-    // 打开面板只把目标项滚到可视位置, 不主动抢占焦点; 焦点等用户第一次按方向键再走(用户主动落焦)。
+    // 翻页签后要落的卡片下标: 右翻落新页首张(0), 左翻落新页末张(lastIndex); 没翻页就落 targetIndex。
+    var landing by remember { mutableStateOf<Int?>(null) }
+    val landingTarget = landing ?: targetIndex
+
+    // 打开面板: 滚到目标项, 并主动把焦点落到已选壁纸卡片。
     LaunchedEffect(takeFocus) {
         if (!takeFocus) return@LaunchedEffect
         repeat(2) { withFrameNanos { } }
-        runCatching { scroll.scrollToItem(targetIndex) }
+        runCatching { scroll.scrollToItem(landingTarget) }
+        reqs.getOrNull(landingTarget)?.let { runCatching { it.requestFocus() } }
+    }
+    // 切分类 / 列表重建后, 落到翻页指定的那张卡片; 落完清掉落点, 下次再按已选规则落。
+    LaunchedEffect(landing, list) {
+        if (landing == null) return@LaunchedEffect
+        repeat(2) { withFrameNanos { } }
+        reqs.getOrNull(landing!!)?.let { runCatching { it.requestFocus() } }
+        landing = null
     }
     // 分类切换 / 列表重建后, 把当前目标卡片的 requester 回填给分类栏, 作为下键指向。
     LaunchedEffect(reqs, targetIndex) {
         onTargetRequester(reqs.getOrNull(targetIndex))
+    }
+
+    // 卡片行左右边界按键: 末张右键翻到下一类、首张左键翻到上一类; 两头边界只响一次撞边音, 不连发。
+    fun onEdgeKey(index: Int, e: KeyEvent): Boolean {
+        if (e.type != KeyEventType.KeyDown) return false
+        val code = e.nativeKeyEvent.keyCode
+        when (code) {
+            NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (index != list.lastIndex) return false
+                val ci = wallpaperCategories.indexOfFirst { it.first == category }
+                if (ci < wallpaperCategories.lastIndex) {
+                    landing = 0
+                    onPickCategory(wallpaperCategories[ci + 1].first)
+                    Sounds.focusMoved()
+                } else if (e.nativeKeyEvent.repeatCount == 0) {
+                    Sounds.limit()
+                }
+                return true
+            }
+            NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
+                if (index != 0) return false
+                val ci = wallpaperCategories.indexOfFirst { it.first == category }
+                if (ci > 0) {
+                    landing = list.lastIndex
+                    onPickCategory(wallpaperCategories[ci - 1].first)
+                    Sounds.focusMoved()
+                } else if (e.nativeKeyEvent.repeatCount == 0) {
+                    Sounds.limit()
+                }
+                return true
+            }
+            else -> return false
+        }
     }
 
     var note by remember { mutableStateOf<String?>(null) }
@@ -1078,7 +1129,7 @@ private fun WallpaperRows(
     ) {
         itemsIndexed(list, key = { _, wp -> wp.id }) { index, wp ->
             val hint = wallpaperNote(wp)
-            WallpaperCard(wp, reqs.getOrNull(index), upTarget = barRequester, onFocused = {
+            WallpaperCard(wp, reqs.getOrNull(index), upTarget = barRequester, onKey = { onEdgeKey(index, it) }, onFocused = {
                 focusedId = wp.id; note = hint
                 DiagLog.i("壁纸面板: 卡片落焦 分类=$category idx=$index 预落目标=$targetIndex id=${wp.id} 标题=${wp.title}")
             })
@@ -1111,6 +1162,7 @@ private fun WallpaperCard(
     wp: Wallpaper,
     focusRequester: FocusRequester?,
     upTarget: FocusRequester? = null,
+    onKey: ((KeyEvent) -> Boolean)? = null,
     onFocused: () -> Unit,
 ) {
     val selected = Wallpapers.selectedId == wp.id
@@ -1132,6 +1184,7 @@ private fun WallpaperCard(
         onClick = { Wallpapers.select(wp.id) },
         modifier = Modifier.focusProperties { if (upTarget != null) up = upTarget },
         focusRequester = focusRequester, focusedScale = 1.08f,
+        onKey = onKey,
     ) { state ->
         LaunchedEffect(state.focused) { if (state.focused) onFocused() }
         Column(Modifier.width(168.dp)) {
