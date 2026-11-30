@@ -1288,8 +1288,10 @@ fun ChannelFocusPreview(
                 val pos = p.currentPosition
                 val buf = p.bufferedPosition
                 idle = p.playbackState == Player.STATE_IDLE
-                posDelta = if (hbLastPos < 0) 1000L else pos - hbLastPos
-                bufDelta = if (hbLastBuf < 0) 1000L else buf - hbLastBuf
+                // 首轮哨兵是 -1; 不能用 < 0 判断 —— 挂死负漂时位置/缓冲本身为负, < 0 恒真会把增量
+                // 错当成默认 1000, 负漂检测失效。
+                posDelta = if (hbLastPos == -1L) 1000L else pos - hbLastPos
+                bufDelta = if (hbLastBuf == -1L) 1000L else buf - hbLastBuf
                 rendDelta = if (hbLastRendered < 0) 0L else rendered - hbLastRendered
                 hbLastPos = pos
                 hbLastBuf = buf
@@ -1297,11 +1299,9 @@ fun ChannelFocusPreview(
             } catch (t: Throwable) { readOk = false }
             if (!readOk) continue
             // 位置/缓冲回退(换流对齐跳变)不是卡死。伴随新帧的回跳才算健康, 重置死计数;
-            // 零出帧却持续负漂是挂死形态, 不清零死计数, 继续累计交判死救场。
-            if (posDelta < 0L || bufDelta < 0L) {
-                if (rendDelta == 0L) { /* 保留 hbDeadTicks, 继续累计 */ } else hbDeadTicks = 0
-                continue
-            }
+            // 零出帧却持续负漂是挂死形态, 不清零死计数, 也不跳过, 继续落到下方 dead 判定累计。
+            val hbFallback = posDelta < 0L || bufDelta < 0L
+            if (hbFallback && rendDelta > 0L) hbDeadTicks = 0
             // 一直缓冲(isLoading)但位置不走、不出帧、缓冲不涨, 是"空缓冲干等"的静默挂死; 回 READY 吐的
             // 残留帧位置并没走, 不能用来解锁判死(与看门狗/累计兜底同口径)。位置在挂住时会半速假走,
             // 必须同时看到零出帧才算停滞。

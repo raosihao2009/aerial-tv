@@ -88,25 +88,24 @@ class PlaybackWatchdog(
                 val renderedDelta = if (lastRendered == 0L) 0L else renderedNow - lastRendered
                 lastDropped = droppedNow
                 lastRendered = renderedNow
-                val posDelta: Long = if (lastPos < 0) 1000L else pos - lastPos
-                val bufDelta: Long = if (lastBuffered < 0) 1000L else buf - lastBuffered
+                // 首轮哨兵是 -1; 注意不能用 < 0 判断 —— 挂死负漂时 currentPosition/bufferedPosition
+                // 本身就是负数, < 0 会恒真, 把后续每轮增量都错当成首轮默认值 1000, 负漂检测就废了。
+                val posDelta: Long = if (lastPos == -1L) 1000L else pos - lastPos
+                val bufDelta: Long = if (lastBuffered == -1L) 1000L else buf - lastBuffered
                 lastPos = pos
                 lastBuffered = buf
 
                 // 位置/缓冲回退分两种: 伴随新解码帧的是换流对齐回跳, 当健康回退, 重置卡死/挂死
                 // 计数; 零出帧却持续负漂, 是解码器挂死的典型形态, 不能把计数清零 —— 否则挂死时
                 // 位置缓冲一路往负走, 计数被反复放行, 永远凑不满判死阈值, 后面的重载/换源都不会启动。
-                if (posDelta < 0L || bufDelta < 0L) {
-                    if (renderedDelta > 0L) {
-                        if (stuckStreak > 0) onSuspect(false)
-                        stuckStreak = 0
-                        deadStreak = 0
-                        lastAliveAt = now
-                    }
-                    lastDropped = droppedNow
-                    lastRendered = renderedNow
-                    continue
+                val posFallback = posDelta < 0L || bufDelta < 0L
+                if (posFallback && renderedDelta > 0L) {
+                    if (stuckStreak > 0) onSuspect(false)
+                    stuckStreak = 0
+                    deadStreak = 0
+                    lastAliveAt = now
                 }
+                // 零帧负漂既不清零也不跳过: 继续落到下面的 frozen/dead 判定, 把卡死/挂死计数凑满。
 
                 // 进展分三类: 位置推进 / 解码器出帧 / 缓冲拉取。
                 // 存活只认前两类: 挂住的流 currentPosition 会半速假走, 单看位置会被骗过;
