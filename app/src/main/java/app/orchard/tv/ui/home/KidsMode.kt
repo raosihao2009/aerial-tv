@@ -137,18 +137,18 @@ fun KidsSetupSheet(visible: Boolean, candidates: List<AppEntry>, onStart: () -> 
         exit = fadeOut(tween(150, easing = Motion.EaseOut)) + scaleOut(tween(150, easing = Motion.EaseOut), targetScale = 0.97f),
         modifier = Modifier.fillMaxSize(),
     ) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize()) {
+            // 整屏磨砂壁纸直接铺底: 不再垫一张圆角大气泡, 选项内容排在磨砂之上。
+            Box(Modifier.fillMaxSize().liquidGlass(0.dp, bottomCorners = false, edge = false))
             // 迷你窗口和面板里那颗是同一块玻璃, 位置对准入口按钮。
             androidx.compose.runtime.CompositionLocalProvider(LocalMenuWindow provides menuWindow) {
-                    Column(
-                    Modifier
-                        .width(912.dp)
-                        .heightIn(max = 500.dp)
-                        .consumeTaps()
-                        .liquidGlass(28.dp)
-                        .padding(start = 28.dp, end = 20.dp, top = 24.dp, bottom = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
+                Column(
+                Modifier
+                    .fillMaxSize()
+                    .consumeTaps()
+                    .padding(start = 32.dp, end = 28.dp, top = 28.dp, bottom = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                     // 标题行: 笑脸图标 + 标题, 整行居中; 说明句同样居中贯通。
                     Row(
                         Modifier.fillMaxWidth(),

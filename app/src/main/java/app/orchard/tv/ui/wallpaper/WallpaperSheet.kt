@@ -447,13 +447,9 @@ private fun WallpaperSection(takeFocus: Boolean) {
     // 分类栏下键返回的当前卡片 requester; 页签快捷跳转函数由列表回填。
     var currentCardReq by remember { mutableStateOf<FocusRequester?>(null) }
     var jumpToCategory by remember { mutableStateOf<((String) -> Unit)?>(null) }
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        CategoryTitle(Glyph.Photo, R.string.wp_wallpaper_saver)
-        Spacer(Modifier.weight(1f))
+    CategoryTitle(Glyph.Photo, R.string.wp_wallpaper_saver)
+    // 分类分签排在标题正下方、居左, 不再跟标题挤同一行。
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         WallpaperCategoryBar(focusedCategory, barReq, currentCardReq) { cat ->
             // 被动落焦: 焦点留在页签, 不会再由卡片 onFocused 回写分类高亮; 这里必须先把新分类
             // 写回状态, 否则高亮与左右键相邻计算都停在初始值, 页签卡在两个分类来回移不动。
@@ -1029,8 +1025,10 @@ private fun WallpaperRows(
         }
     }
 
-    // 落点: 有已选壁纸落已选那张, 无已选落第二张。
+    // 落点: 优先上次停留的那张壁纸; 否则有已选落已选, 无已选落第二张。
     val targetIndex = remember(list, selected) {
+        val mem = list.indexOfFirst { it.id == Wallpapers.lastFocusedId }
+        if (mem >= 0) return@remember mem
         val i = list.indexOfFirst { it.id == selected }
         if (i >= 0) i else if (list.size > 1) 1 else 0
     }
@@ -1066,8 +1064,17 @@ private fun WallpaperRows(
             if (group.isEmpty()) return@onJumpReady
             val selIdx = list.indexOfFirst { it.id == selected }
             val selInGroup = selIdx >= 0 && catOf(list[selIdx].kind) == cat
-            val locate = if (selInGroup) selIdx else group.first()
-            val land = if (selInGroup) selIdx else (group.getOrNull(1) ?: group.first())
+            val memInGroup = group.firstOrNull { list[it].id == Wallpapers.lastFocusedId }
+            val locate = when {
+                selInGroup -> selIdx
+                memInGroup != null -> memInGroup
+                else -> group.first()
+            }
+            val land = when {
+                selInGroup -> selIdx
+                memInGroup != null -> memInGroup
+                else -> group.getOrNull(1) ?: group.first()
+            }
             scope.launch { runCatching { scroll.scrollToItem(locate) } }
             onTargetRequester(reqs.getOrNull(land))
             DiagLog.i("壁纸面板: 切分类=$cat 定位=$locate 落焦=$land")
@@ -1140,6 +1147,7 @@ private fun WallpaperRows(
             val hint = wallpaperNote(wp)
             WallpaperCard(wp, reqs.getOrNull(index), upTarget = barRequester, onKey = { onEdgeKey(index, it) }, onFocused = {
                 focusedId = wp.id; note = hint
+                Wallpapers.lastFocusedId = wp.id
                 onFocusCategory(catOf(wp.kind))
                 onTargetRequester(reqs.getOrNull(index))
                 DiagLog.i("壁纸面板: 卡片落焦 分类=${catOf(wp.kind)} idx=$index id=${wp.id} 标题=${wp.title}")

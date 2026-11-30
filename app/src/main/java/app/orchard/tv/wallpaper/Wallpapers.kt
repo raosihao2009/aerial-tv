@@ -124,6 +124,8 @@ object Wallpapers {
 
     var items by mutableStateOf<List<Wallpaper>>(emptyList()); private set
     var selectedId by mutableStateOf(LATEST_DAILY); private set
+    /** 最近在个性化面板里拿到焦点的壁纸: 再次回到壁纸区时落回这一张(进程内记忆, 不持久化)。 */
+    @Volatile var lastFocusedId: String? = null
     /** The screensaver the owner chose; null while it follows the wallpaper ([screensaver]). */
     private var chosenScreensaver by mutableStateOf<ScreensaverMode?>(ScreensaverMode.Aerial)
 
