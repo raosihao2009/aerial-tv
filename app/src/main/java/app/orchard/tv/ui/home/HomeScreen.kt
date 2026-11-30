@@ -449,9 +449,15 @@ fun HomeScreen(
 
     // 把一级菜单当前焦点停留的直播预览卡 id 同步给 ViewModel, 供手机端判断"正在看哪一路";
     // 浮层(菜单/控制中心/壁纸等)打开时焦点不在网格卡片上, 上报空串, 避免旧卡被误标在看。
-    LaunchedEffect(focusedKey, overlay) {
-        val liveId = focusedKey?.takeIf { it.startsWith(LIVE_KEY_PREFIX) }?.removePrefix(LIVE_KEY_PREFIX) ?: ""
+    // 兜底: 焦点已被播放器/浮层短暂接管、但预览仍在出流时, 回退到当前正在播的这一路,
+    // 免得手机端在看角标跟着焦点一起掉。
+    LaunchedEffect(focusedKey, overlay, vm.livePlaying, vm.currentLiveSourceId) {
+        var liveId = focusedKey?.takeIf { it.startsWith(LIVE_KEY_PREFIX) }?.removePrefix(LIVE_KEY_PREFIX) ?: ""
+        if (liveId.isEmpty() && overlay == Overlay.None && vm.livePlaying) {
+            liveId = vm.currentLiveSourceId
+        }
         vm.setFocusedLiveId(if (overlay == Overlay.None) liveId else "")
+        DiagLog.i("直播在看调试: focused=$focusedKey focusLive=${vm.focusedLiveId} current=${vm.currentLiveSourceId} playing=${vm.livePlaying} overlay=$overlay")
     }
 
     // 揭罩轮询: 不管网格里有没有标记的直播预览卡, 都按普通节奏撤——数据加载完、首卡真的拿到
