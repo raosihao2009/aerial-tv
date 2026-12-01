@@ -386,9 +386,11 @@
   .hero .cap small { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
   .hero .cap b { font-size: 20px; font-weight: 600; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
-  /* 壁纸卡片带: 一条全量横滑。行盒用负左右 margin 向屏幕两边出血, 盖住 main 左右内边距露出的底色条;
-     内容区再用左右 16px 内缩, 让首卡左缘、末卡右缘仍对齐大图 hero。不画两端渐隐遮罩。 */
-  .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 16px 6px; margin: 8px -16px 6px; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+  /* 壁纸卡片带: 一条全量横滑。外层 .wrow-wrap 用负左右 margin 出血到屏边盖住 main 内边距底色条,
+     并用自身左右 16px 内缩让首卡左缘、末卡右缘对齐大图 hero; 内缩放在普通块级 wrapper 上,
+     不放在横向滚动容器内(滚动容器首尾内边距会被滚动视口裁掉)。内层 .wrow 只负责横向滚动。 */
+  .wrow-wrap { margin: 8px -16px; padding: 0 16px; }
+  .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; margin: 8px 0 6px; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
   .wrow::-webkit-scrollbar { display: none; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
   .wrow .wp:last-child { margin-right: 0; }
@@ -2535,14 +2537,16 @@ function renderWallpapers() {
 
   const tabsBar = $('#wtabs');
 
+  const wrap = el('div', 'wrow-wrap');
   const strip = el('div', 'wrow');
+  wrap.appendChild(strip);
   let selEl = null;
   all.forEach(w => {
     const c = card(w);
     if (w.id === state.selected) selEl = c;
     strip.appendChild(c);
   });
-  root.appendChild(strip);
+  root.appendChild(wrap);
 
   // 只刷新页签高亮态, 不重建列表(重建会重置横滑位置并与定位滚动打架)。
   const syncWpTabs = () => {
