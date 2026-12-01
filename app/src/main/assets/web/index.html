@@ -386,13 +386,10 @@
   .hero .cap small { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
   .hero .cap b { font-size: 20px; font-weight: 600; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
-  /* 壁纸卡片带: 四个分类合并成一条左右翻的横滑流, 段首用窄标签分段;
-     行用负边距贯通到屏幕左右边缘, 不在两侧留白色缩进, 横滑卡片可贴边滑入滑出。 */
-  .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; padding: 8px 12px 6px; margin: 8px -16px 6px; }
+  /* 壁纸卡片带: 按顶部分类选项卡只展示当前分组; 左右内缩与大图 hero 对齐, 不贯通贴到屏幕边缘。 */
+  .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; padding: 8px 0 6px; margin: 8px 0 6px; }
   .wrow::-webkit-scrollbar { display: none; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
-  /* 段首分类标签: 横排小胶囊, 与卡片带垂直居中, 横滑时随流移动。 */
-  .wrow .wseg { flex: 0 0 auto; align-self: center; display: flex; align-items: center; justify-content: center; padding: 8px 10px; border-radius: 10px; background: var(--fill-solid); color: var(--secondary); font-size: 12px; font-weight: 600; white-space: nowrap; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 12px; align-items: start; }
   .wp { position: relative; display: block; border: 0; padding: 0; background: none; text-align: left; min-width: 0; }
   .wp .pic {
@@ -2497,8 +2494,6 @@ function post(path, data, cb) {
 function renderWallpapers() {
   $('#heroImg').src = `${base}thumb/${encodeURIComponent(state.selected)}`;
   $('#heroTitle').textContent = titleOf(state.selected);
-  // 四个分类合并进同一条左右翻的卡片带: 段首用窄标签标出分类, 整条连续横滑; 顶部小选项卡不再做筛选。
-  const tabsBar = $('#wtabs'); if (tabsBar) tabsBar.hidden = true;
   const root = $('#sections'); root.replaceChildren();
   const wp = state.wallpapers || [];
 
@@ -2515,18 +2510,35 @@ function renderWallpapers() {
   const built = wp.filter(w => w.kind === 'builtin' || w.kind === 'auto' || w.kind === 'gradient');
 
   const segments = [
-    ['g_photo', photos],
-    ['g_live', moving],
-    ['g_daily', daily],
-    ['g_builtin_more', built],
-  ].filter(([, items]) => items.length);
+    ['photo', 'g_photo', photos],
+    ['live', 'g_live', moving],
+    ['daily', 'g_daily', daily],
+    ['builtin', 'g_builtin_more', built],
+  ].filter(([, , items]) => items.length);
+
+  // 选项卡高亮始终以当前吸附壁纸所属分组为准; 点击选项卡只切换查看的分组, 不改变高亮基准。
+  const selSeg = segments.find(([, , items]) => items.some(w => w.id === state.selected));
+  const activeKey = selSeg ? selSeg[0] : (segments[0] ? segments[0][0] : '');
+  if (!wpTab || !segments.some(([k]) => k === wpTab)) wpTab = activeKey;
+
+  const tabsBar = $('#wtabs');
+  if (tabsBar) {
+    tabsBar.hidden = segments.length <= 1;
+    tabsBar.replaceChildren();
+    segments.forEach(([key, labelKey]) => {
+      const b = el('button', ''); b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-checked', key === activeKey ? 'true' : 'false');
+      b.appendChild(el('span', '', t(labelKey)));
+      b.onclick = () => { if (wpTab === key) return; wpTab = key; renderWallpapers(); };
+      tabsBar.appendChild(b);
+    });
+  }
 
   const strip = el('div', 'wrow');
   let selEl = null;
-  segments.forEach(([labelKey, items]) => {
-    const seg = el('div', 'wseg'); seg.textContent = t(labelKey); strip.appendChild(seg);
-    items.forEach(w => { const c = card(w); if (w.id === state.selected) selEl = c; strip.appendChild(c); });
-  });
+  const activeSeg = segments.find(([k]) => k === wpTab) || segments[0];
+  if (activeSeg) activeSeg[2].forEach(w => { const c = card(w); if (w.id === state.selected) selEl = c; strip.appendChild(c); });
   root.appendChild(strip);
 
   // 整条轮播重建后滚动条回到最左, 把当前选中那张拉回可视位置。
@@ -3028,6 +3040,8 @@ function applyPrefsTab() {
 /* 其他页的三颗选项卡: 关于 Aerial / 备份与恢复 / 反馈问题, 各配一个图标。 */
 const OTHER_PANES = ['about', 'backup', 'feedback'];
 let otherPane = 'about';
+// 壁纸分类筛选: 高亮跟随当前吸附壁纸所在分组, 不可见时回落第一组。
+let wpTab = '';
 function oticon(kind) {
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
