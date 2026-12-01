@@ -2135,6 +2135,7 @@ function titleOf(id) {
 }
 function card(w) {
   const b = el('button', 'wp');
+  b.dataset.cat = wpCatOf(w.kind);
   b.setAttribute('aria-selected', w.id === state.selected ? 'true' : 'false');
   b.innerHTML = `<div class="pic"><img loading="lazy" alt=""><span class="check">${ICON.check}</span></div><div class="t"></div>`;
   b.querySelector('img').src = `${base}thumb/${encodeURIComponent(w.id)}`;
@@ -2532,18 +2533,6 @@ function renderWallpapers() {
   if (!wpTab || !segments.some(([k]) => k === wpTab)) wpTab = homeKey;
 
   const tabsBar = $('#wtabs');
-  if (tabsBar) {
-    tabsBar.hidden = segments.length <= 1;
-    tabsBar.replaceChildren();
-    segments.forEach(([key, labelKey]) => {
-      const b = el('button', ''); b.type = 'button';
-      b.setAttribute('role', 'tab');
-      b.setAttribute('aria-checked', key === wpTab ? 'true' : 'false');
-      b.appendChild(el('span', '', t(labelKey)));
-      b.onclick = () => { if (wpTab === key) return; wpTab = key; renderWallpapers(); requestAnimationFrame(() => jumpToCategory(key)); };
-      tabsBar.appendChild(b);
-    });
-  }
 
   const strip = el('div', 'wrow');
   let selEl = null;
@@ -2554,18 +2543,64 @@ function renderWallpapers() {
   });
   root.appendChild(strip);
 
-  // 整条轮播重建后滚动条回到最左, 把当前选中那张拉回可视位置。
-  if (selEl) requestAnimationFrame(() => selEl.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'auto' }));
+  // 只刷新页签高亮态, 不重建列表(重建会重置横滑位置并与定位滚动打架)。
+  const syncWpTabs = () => {
+    if (!tabsBar) return;
+    [...tabsBar.children].forEach(b => b.setAttribute('aria-checked', b.dataset.key === wpTab ? 'true' : 'false'));
+  };
 
   // 定位到指定分组: 组内有已选就滚到已选, 否则滚到分组首卡(对齐电视端 locate 规则)。
-  function jumpToCategory(cat) {
+  let suppressSync = false;
+  const scrollToCategory = cat => {
     const groupIdx = all.map((w, i) => wpCatOf(w.kind) === cat ? i : -1).filter(i => i >= 0);
     if (!groupIdx.length) return;
     const selIdx = all.findIndex(w => w.id === state.selected);
     const selInGroup = selIdx >= 0 && wpCatOf(all[selIdx].kind) === cat;
     const target = strip.children[selInGroup ? selIdx : groupIdx[0]];
-    if (target) target.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    if (!target) return;
+    const left = target.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+    suppressSync = true;
+    // 直接写 scrollLeft 定位: options 版 scrollTo 在部分安卓 WebView 横向容器上不触发。
+    strip.scrollLeft = left;
+    clearTimeout(scrollToCategory._t);
+    scrollToCategory._t = setTimeout(() => { suppressSync = false; }, 420);
+  };
+
+  // 横滑时按当前最靠左露出的卡片分类回写高亮(同电视端卡片落焦 onFocusCategory 回写)。
+  let scrollTick = false;
+  const onStripScroll = () => {
+    if (suppressSync || scrollTick) return;
+    scrollTick = true;
+    requestAnimationFrame(() => {
+      scrollTick = false;
+      const stripRect = strip.getBoundingClientRect();
+      const probe = stripRect.left + Math.min(24, stripRect.width * 0.08);
+      let active = '';
+      for (const c of strip.children) {
+        if (c.getBoundingClientRect().left <= probe) active = c.dataset.cat || ''; else break;
+      }
+      if (active && active !== wpTab) { wpTab = active; syncWpTabs(); }
+    });
+  };
+  strip.addEventListener('scroll', onStripScroll, { passive: true });
+
+  if (tabsBar) {
+    tabsBar.hidden = segments.length <= 1;
+    tabsBar.replaceChildren();
+    segments.forEach(([key, labelKey]) => {
+      const b = el('button', ''); b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.dataset.key = key;
+      b.setAttribute('aria-checked', key === wpTab ? 'true' : 'false');
+      b.appendChild(el('span', '', t(labelKey)));
+      // 点页签: 只切高亮并把全量列表滚动定位到该分组, 不筛选、不重建列表(同电视端)。
+      b.onclick = () => { if (wpTab === key) return; wpTab = key; syncWpTabs(); scrollToCategory(key); };
+      tabsBar.appendChild(b);
+    });
   }
+
+  // 整条轮播重建后滚动条回到最左, 把当前选中那张拉回可视位置。
+  if (selEl) requestAnimationFrame(() => selEl.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'auto' }));
 
   // 说明只显示当前选中那张的, 固定在卡片带下方左侧, 不随横滑移动。
   const cur = all.find(w => w.id === state.selected);
