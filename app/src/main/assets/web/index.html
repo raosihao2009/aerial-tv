@@ -2353,16 +2353,19 @@ function liveSheet(s) {
     }
     body.appendChild(el('h3', '', s.name));
 
-    // 观看态按钮(按远端开播状态 + 本机是否在看, 不看焦点停留):
-    //  正在播放该源    → 「正在观看」置灰;
-    //  未开播          → 「未开播」置灰, 不可切入;
-    //  已开播/未知状态 → 「立即观看」可点。
+    // 观看态按钮(优先级: 正在看 > 全局未进场 > 单卡开播态):
+    //  正在播放该源              → 「正在观看」置灰;
+    //  没在看任意一路、焦点也不在任何直播卡(全局未进场) → 「未进入直播」置灰, 覆盖单卡状态;
+    //  已进场但该源未开播        → 「未开播」置灰;
+    //  已进场且已开播/未知       → 「立即观看」可点。
     const watchCard = el('div', 'list pcard');
     const watchBtn = el('button', 'pact soft', '');
     watchBtn.type = 'button';
     const paintWatch = () => {
       const playing = state && state.playingLiveId === s.id;
+      const entered = !!(state && (state.playingLiveId || state.focusLiveId));
       if (playing) { watchBtn.textContent = t('watch_watching'); watchBtn.disabled = true; }
+      else if (!entered) { watchBtn.textContent = t('watch_not_entered'); watchBtn.disabled = true; }
       else if (s.status === 2) { watchBtn.textContent = t('live_off'); watchBtn.disabled = true; }
       else { watchBtn.textContent = t('watch_enter'); watchBtn.disabled = false; }
     };
