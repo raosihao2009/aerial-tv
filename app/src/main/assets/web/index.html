@@ -386,8 +386,9 @@
   .hero .cap small { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
   .hero .cap b { font-size: 20px; font-weight: 600; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
-  /* 壁纸卡片带: 一条全量横滑; 首卡左缘对齐大图 hero, 两端不贯通贴边, 也不画两端渐隐遮罩压住卡片。 */
-  .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; margin: 8px 0 6px; }
+  /* 壁纸卡片带: 一条全量横滑; 首卡左缘对齐大图 hero, 两端不贯通贴边, 也不画两端渐隐遮罩压住卡片。
+     宽度锁死在父级内缩框内: 横滑子项(vw 宽卡片)不能把容器本身撑宽溢出, 否则两端会探出 main 的左右内边距。 */
+  .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; margin: 8px 0 6px; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
   .wrow::-webkit-scrollbar { display: none; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
   .wrow .wp:last-child { margin-right: 16px; }
