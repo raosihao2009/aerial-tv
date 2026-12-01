@@ -250,7 +250,7 @@
     flex: 1 1 0; width: auto; min-width: 0; padding: 0 6px; font-weight: 500;
     box-shadow: none; background: none; color: var(--secondary); font-size: 14px;
   }
-  .wtabs button[aria-checked="true"] { background: var(--card); color: var(--tint); font-weight: 600; }
+  .wtabs button[aria-checked="true"] { background: var(--card); color: var(--tint); font-weight: 600; flex: 1 1 0; width: auto; }
   .wtabs button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .wxlist { margin-top: 10px; }
   /* 天气位置气泡: 不画相邻条目分隔线, 也不画定位按钮上方那条通栏分隔线。 */
@@ -386,10 +386,11 @@
   .hero .cap small { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
   .hero .cap b { font-size: 20px; font-weight: 600; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
-  /* 壁纸卡片带: 按顶部分类选项卡只展示当前分组; 左右内缩与大图 hero 对齐, 不贯通贴到屏幕边缘。 */
-  .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; padding: 8px 0 6px; margin: 8px 0 6px; }
+  /* 壁纸卡片带: 一条全量横滑; 首卡左缘对齐大图 hero, 两端不贯通贴边, 也不画两端渐隐遮罩压住卡片。 */
+  .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; margin: 8px 0 6px; }
   .wrow::-webkit-scrollbar { display: none; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
+  .wrow .wp:last-child { margin-right: 16px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 12px; align-items: start; }
   .wp { position: relative; display: block; border: 0; padding: 0; background: none; text-align: left; min-width: 0; }
   .wp .pic {
@@ -2525,9 +2526,10 @@ function renderWallpapers() {
   // 一条全量连续横滑列表, 按 照片 → 动态 → 每日 → 更多 顺序排列, 组间不加分隔标题(同电视端)。
   const all = photos.concat(moving, daily, built);
 
-  // 高亮始终锚定当前吸附壁纸所属分组; 点选项卡只滚动定位, 不改变高亮基准。
+  // 当前停留分类: 进入时落在吸附壁纸所属组; 点页签切换后高亮跟随所选分类(同电视端焦点回写)。
   const selSeg = segments.find(([, , items]) => items.some(w => w.id === state.selected));
-  const activeKey = selSeg ? selSeg[0] : (segments[0] ? segments[0][0] : '');
+  const homeKey = selSeg ? selSeg[0] : (segments[0] ? segments[0][0] : '');
+  if (!wpTab || !segments.some(([k]) => k === wpTab)) wpTab = homeKey;
 
   const tabsBar = $('#wtabs');
   if (tabsBar) {
@@ -2536,10 +2538,9 @@ function renderWallpapers() {
     segments.forEach(([key, labelKey]) => {
       const b = el('button', ''); b.type = 'button';
       b.setAttribute('role', 'tab');
-      b.setAttribute('aria-checked', key === activeKey ? 'true' : 'false');
+      b.setAttribute('aria-checked', key === wpTab ? 'true' : 'false');
       b.appendChild(el('span', '', t(labelKey)));
-      // 点页签只把全量列表滚动定位到该分组, 不筛选、不重渲染。
-      b.onclick = () => jumpToCategory(key);
+      b.onclick = () => { if (wpTab === key) return; wpTab = key; renderWallpapers(); requestAnimationFrame(() => jumpToCategory(key)); };
       tabsBar.appendChild(b);
     });
   }
@@ -3062,6 +3063,8 @@ function applyPrefsTab() {
 /* 其他页的三颗选项卡: 关于 Aerial / 备份与恢复 / 反馈问题, 各配一个图标。 */
 const OTHER_PANES = ['about', 'backup', 'feedback'];
 let otherPane = 'about';
+// 壁纸当前停留的分类: 进入时落在吸附壁纸所属组, 之后点哪个页签就高亮哪个(同电视端焦点回写)。
+let wpTab = null;
 function oticon(kind) {
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
