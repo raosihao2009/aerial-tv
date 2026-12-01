@@ -2491,6 +2491,13 @@ function post(path, data, cb) {
     .then(s => { state = s; if (cb) cb(); else refresh(); });
 }
 
+// 壁纸卡片归类: 与电视端 catOf 同口径, 供选项卡高亮与定位使用。
+function wpCatOf(kind) {
+  if (kind === 'photo' || kind === 'photos') return 'photo';
+  if (kind === 'live' || kind === 'video') return 'live';
+  if (kind === 'daily') return 'daily';
+  return 'builtin';
+}
 function renderWallpapers() {
   $('#heroImg').src = `${base}thumb/${encodeURIComponent(state.selected)}`;
   $('#heroTitle').textContent = titleOf(state.selected);
@@ -2515,11 +2522,12 @@ function renderWallpapers() {
     ['daily', 'g_daily', daily],
     ['builtin', 'g_builtin_more', built],
   ].filter(([, , items]) => items.length);
+  // 一条全量连续横滑列表, 按 照片 → 动态 → 每日 → 更多 顺序排列, 组间不加分隔标题(同电视端)。
+  const all = photos.concat(moving, daily, built);
 
-  // 选项卡高亮始终以当前吸附壁纸所属分组为准; 点击选项卡只切换查看的分组, 不改变高亮基准。
+  // 高亮始终锚定当前吸附壁纸所属分组; 点选项卡只滚动定位, 不改变高亮基准。
   const selSeg = segments.find(([, , items]) => items.some(w => w.id === state.selected));
   const activeKey = selSeg ? selSeg[0] : (segments[0] ? segments[0][0] : '');
-  if (!wpTab || !segments.some(([k]) => k === wpTab)) wpTab = activeKey;
 
   const tabsBar = $('#wtabs');
   if (tabsBar) {
@@ -2530,22 +2538,36 @@ function renderWallpapers() {
       b.setAttribute('role', 'tab');
       b.setAttribute('aria-checked', key === activeKey ? 'true' : 'false');
       b.appendChild(el('span', '', t(labelKey)));
-      b.onclick = () => { if (wpTab === key) return; wpTab = key; renderWallpapers(); };
+      // 点页签只把全量列表滚动定位到该分组, 不筛选、不重渲染。
+      b.onclick = () => jumpToCategory(key);
       tabsBar.appendChild(b);
     });
   }
 
   const strip = el('div', 'wrow');
   let selEl = null;
-  const activeSeg = segments.find(([k]) => k === wpTab) || segments[0];
-  if (activeSeg) activeSeg[2].forEach(w => { const c = card(w); if (w.id === state.selected) selEl = c; strip.appendChild(c); });
+  all.forEach(w => {
+    const c = card(w);
+    if (w.id === state.selected) selEl = c;
+    strip.appendChild(c);
+  });
   root.appendChild(strip);
 
   // 整条轮播重建后滚动条回到最左, 把当前选中那张拉回可视位置。
   if (selEl) requestAnimationFrame(() => selEl.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'auto' }));
 
+  // 定位到指定分组: 组内有已选就滚到已选, 否则滚到分组首卡(对齐电视端 locate 规则)。
+  function jumpToCategory(cat) {
+    const groupIdx = all.map((w, i) => wpCatOf(w.kind) === cat ? i : -1).filter(i => i >= 0);
+    if (!groupIdx.length) return;
+    const selIdx = all.findIndex(w => w.id === state.selected);
+    const selInGroup = selIdx >= 0 && wpCatOf(all[selIdx].kind) === cat;
+    const target = strip.children[selInGroup ? selIdx : groupIdx[0]];
+    if (target) target.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+  }
+
   // 说明只显示当前选中那张的, 固定在卡片带下方左侧, 不随横滑移动。
-  const cur = photos.concat(moving, daily, built).find(w => w.id === state.selected);
+  const cur = all.find(w => w.id === state.selected);
   if (cur && cur.caption) { const cap = el('p', 'wcap'); cap.textContent = cur.caption; root.appendChild(cap); }
 
   if (!segments.length) root.appendChild(el('p', 'empty', t('empty_photos')));
@@ -3040,8 +3062,6 @@ function applyPrefsTab() {
 /* 其他页的三颗选项卡: 关于 Aerial / 备份与恢复 / 反馈问题, 各配一个图标。 */
 const OTHER_PANES = ['about', 'backup', 'feedback'];
 let otherPane = 'about';
-// 壁纸分类筛选: 高亮跟随当前吸附壁纸所在分组, 不可见时回落第一组。
-let wpTab = '';
 function oticon(kind) {
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
