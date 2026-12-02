@@ -155,6 +155,9 @@ fun ChannelFocusPreview(
     var currentPlayingName by remember { mutableStateOf<String?>(null) }
     // 上一个正在播放的源 id(切换失败时回退焦点)
     var playingSourceId by remember { mutableStateOf<String?>(null) }
+    // 本轮自动转移已试过、起不来的源: 就近顺延选源时排除, 避免在已死候选上反复打转;
+    // 新流真正出帧后清空(新一轮观看重新计数)。
+    val triedIds = remember { mutableStateOf<Set<String>>(emptySet()) }
 
     /**
      * 统一切换直播加载遮罩("直播正在加载中"卡片)并记诊断日志。
@@ -262,6 +265,30 @@ fun ChannelFocusPreview(
             .filter { (_, s) -> s.id !in exclude && s.liveStatus == 1 }
             .minByOrNull { (i, _) -> kotlin.math.abs(i - origin) }
             ?.value
+    }
+
+    /**
+     * 起流失败后的就近顺延: 确属下播([offline])时, 在本轮已试过的候选之外挑最近的开播源切过去;
+     * 挑不到说明所有可选直播源都已下播/起不来, 把焦点移出直播卡回桌面。非下播(网络抖动/解码
+     * 失败)仍走原有固定备用源兜底, 不在网络不稳时乱跳台。
+     *
+     * @param failedId 本轮起不来的源 id(记入排除集, 避免回头再试)
+     * @param offline 是否已查明下播
+     * @return 切过去的新源名(供提示文案); 回桌面返回 null, 非下播返回备用源名
+     */
+    fun pickNextLiveOrLeave(failedId: String?, offline: Boolean): String? {
+        if (offline) {
+            val next = nearestLive(exclude = triedIds.value + setOfNotNull(failedId))
+            if (next != null) {
+                if (failedId != null) triedIds.value = triedIds.value + failedId
+                onPickSource(next.id)
+                return next.name
+            }
+            onMoveOffLiveCard()
+            onGlobalToast("所有直播卡片均已下播，请欣赏壁纸")
+            return null
+        }
+        return onFallback()
     }
 
     /**
@@ -728,38 +755,30 @@ fun ChannelFocusPreview(
                 DiagLog.i("直播预览: ${stalled.id} 卡住, 正在检查是否仍在开播")
                 val offline = withContext(Dispatchers.IO) { checkIfOffline(stalled, context) }
                 onStatusRefresh()
-                val cctv = sourcesNow().firstOrNull { it.id == CCTV_ID }
-                val cctvName = cctv?.name ?: "央视网快看"
                 val sens = AerialSettings.jankSensitivity
                 // 每次救场(重载或换源)都记一笔, 30 秒窗口内的次数决定要不要升级成看门狗换源
                 val times = noteRecover()
                 when {
-                    // 下播: 本场换央视网快看
-                    offline && stalled.id != CCTV_ID && cctv != null && cctv.liveStatus != 2 -> {
-                        onPickSource(CCTV_ID)
-                        showToast("「${stalled.name}」已下播，请观看「$cctvName」")
-                        DiagLog.event("直播预览: ${stalled.id} 已下播, 已切到 $CCTV_ID")
-                    }
-                    // 下播且本场就是央视网快看, 或它也已下播: 换最近一个开播的源
+                    // 下播: 纯就近转移到当前卡附近的已开播源(不预设固定兜底台); 本轮已试过起不来的
+                    // 源排除掉, 顺延下一个就近开播源。所有可选直播源都下播/起不来, 才把焦点移出
+                    // 直播卡片回桌面看壁纸。
                     offline -> {
-                        val next = nearestLive(exclude = setOf(stalled.id, CCTV_ID))
+                        val next = nearestLive(exclude = setOf(stalled.id) + triedIds.value)
                         if (next != null) {
+                            triedIds.value = triedIds.value + stalled.id
                             onPickSource(next.id)
-                            // 本场就是央视网快看, 或它也已下播: 提示里说的是"央视网快看已下播";
-                            // 列表里根本没有央视网快看时, 说本场自己下播更准确。
-                            val offName = if (stalled.id != CCTV_ID && cctv == null) stalled.name else cctvName
-                            showToast("「$offName」已下播，请观看「${next.name}」")
-                            DiagLog.event("直播预览: $CCTV_ID 已下播, 已切到 ${next.id}")
+                            showToast("「${stalled.name}」已下播，请观看「${next.name}」")
+                            DiagLog.event("直播预览: ${stalled.id} 已下播, 就近切到 ${next.id}")
                         } else {
                             // 焦点一移出直播卡, 预览就 dispose, 挂在预览里的提示会立刻消失:
                             // 这条必须走全局胶囊。
                             onMoveOffLiveCard()
-                            onGlobalToast("所有直播卡片均未开播，请欣赏桌面壁纸")
+                            onGlobalToast("所有直播卡片均已下播，请欣赏壁纸")
                             DiagLog.event("直播预览: 没有剩余开播源, 焦点已离开直播卡片")
                         }
                     }
                     // 还在开播: 先重载; 看门狗开着且 30 秒内救场超过 3 次(第 4 次起),
-                    // 才升级成真正的看门狗换源。央视网快看没有可换的备用源, 只重载。
+                    // 才升级成真正的看门狗换源(非下播兜底, 优先挑仍开播的源)。
                     else -> {
                         val escalate = sens != AerialSettings.JankSensitivity.Off && times >= STALL_ESCALATE_TIMES
                         val target = if (escalate && stalled.id != CCTV_ID) {
@@ -887,10 +906,10 @@ fun ChannelFocusPreview(
                 }
                 onRevertFail()
             } else {
-                // 首次加载失败: 切换到备用源
-                DiagLog.event("直播预览: 首次加载失败, 切换到备用源")
-                val target = onFallback()
-                showToast(failureToast(offline = offline, hasOld = false, fallbackLabel = target))
+                // 首次加载失败: 下播则就近顺延下一个开播源, 非下播走备用源兜底
+                DiagLog.event("直播预览: 首次加载失败, 切换到下一个可用源")
+                val target = pickNextLiveOrLeave(source?.id, offline)
+                if (target != null) showToast(failureToast(offline = offline, hasOld = false, fallbackLabel = target))
             }
             // 失败路径没走到成功切换的 reset, 这里补回, 避免下次用户主动切源被 suppress
             suppressSwitchToast = false
@@ -935,11 +954,11 @@ fun ChannelFocusPreview(
             // 恢复中: 原地重载自己在管换地址与超时, 这里的独立兜底不要再触发一次切备用源/弹失效提示。
             if (recovering.get()) return@launch
             if (!ready) {
-                DiagLog.event("直播预览: 加载超时 ${loadTimeoutMs / 1000}s (${if (firstRun) "首次" else "切换"}), 切换到备用源")
+                DiagLog.event("直播预览: 加载超时 ${loadTimeoutMs / 1000}s (${if (firstRun) "首次" else "切换"}), 切换到下一个可用源")
                 setLoading(false, "起流超时")
                 val offline = withContext(Dispatchers.IO) { checkIfOffline(source, context) }
-                val target = onFallback()
-                showToast(failureToast(offline = offline, hasOld = player != null, fallbackLabel = target, oldLabel = currentPlayingName))
+                val target = pickNextLiveOrLeave(source?.id, offline)
+                if (target != null) showToast(failureToast(offline = offline, hasOld = player != null, fallbackLabel = target, oldLabel = currentPlayingName))
                 suppressSwitchToast = false
             }
         }
@@ -1119,11 +1138,11 @@ fun ChannelFocusPreview(
                             onRevertFail()
                             onStatusRefresh()
                         } else {
-                            // 当前源播不了: 切换到备用源
-                            setLoading(false, "错误换备用源")
-                            DiagLog.i("播放器错误: 当前源失败, 切换到备用源")
-                            val target = onFallback()
-                            showToast(failureToast(offline = offline, hasOld = false, fallbackLabel = target, decodeFail = fatalDecoder))
+                            // 当前源播不了: 下播则就近顺延下一个开播源, 非下播走备用源兜底
+                            setLoading(false, "错误换下一个可用源")
+                            DiagLog.i("播放器错误: 当前源失败, 切换到下一个可用源")
+                            val target = pickNextLiveOrLeave(source?.id, offline)
+                            if (target != null) showToast(failureToast(offline = offline, hasOld = false, fallbackLabel = target, decodeFail = fatalDecoder))
                         }
                         suppressSwitchToast = false
                         return@launch
@@ -1214,6 +1233,8 @@ fun ChannelFocusPreview(
             onActuallyPlayingChange(true)
             currentPlayingName = source.name
             playingSourceId = source.id
+            // 新源真正开播: 本轮转移成功, 清空已试候选, 下次再下播重新就近挑。
+            triedIds.value = emptySet()
             currentExpiresAt = parseExpires(streamUrl ?: "")
             onSwitched(source.id)
             // 切换成功提示(有旧源才提示; 看门狗触发的切换不弹这个, 只留"卡顿严重"那条)

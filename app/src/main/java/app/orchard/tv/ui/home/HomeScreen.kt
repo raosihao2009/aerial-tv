@@ -1222,7 +1222,9 @@ fun HomeScreen(
                     source = previewSource,
                     gateOpen = { vm.bootStable },
                     onFallback = {
-                        val fb = vm.liveSources.find { it.id == "preset_2" } ?: vm.liveSources.firstOrNull()
+                        // 非下播(网络抖动/解码失败/卡顿升级)的兜底: 优先挑一个仍开播的源, 列表里没有
+                        // 开播源再退到第一个; 不再固定死磕可能已下播的 preset_2。
+                        val fb = vm.liveSources.firstOrNull { it.liveStatus == 1 } ?: vm.liveSources.firstOrNull()
                         fb?.let { vm.pickLiveSource(it.id) }
                         fb?.name
                     },
