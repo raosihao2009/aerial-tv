@@ -1251,7 +1251,9 @@ fun HomeScreen(
                     // 所有直播源都下播: 焦点从直播卡移到同一排相邻的普通卡片(先右后左),
                     // 这一排全是直播卡就往下挪一排, 让用户回到普通桌面而不是停在黑屏的直播卡上。
                     onMoveOffLiveCard = {
-                        val liveKeys = apps.filter { it.key in AerialSettings.liveAppPackages }.map { it.key }
+                        val liveKeys = apps.filter {
+                            it.key in AerialSettings.liveAppPackages || it.key.startsWith(LIVE_KEY_PREFIX)
+                        }.map { it.key }
                         fun normalNear(i: Int): Int? {
                             val row = i / columns
                             val start = row * columns
@@ -1264,8 +1266,16 @@ fun HomeScreen(
                         val pick = normalNear(from)
                             ?: (from + columns until apps.size).firstOrNull { apps[it].key !in liveKeys }
                             ?: (0 until apps.size).firstOrNull { apps[it].key !in liveKeys }
-                        if (pick != null) focusApp(pick)
-                        else if (apps.isNotEmpty()) focusApp(0)
+                        if (pick != null) {
+                            focusApp(pick)
+                        } else {
+                            // 网格里没有任何可落的普通卡(儿童/长辈模式只配了直播源常见): 不能再退回
+                            // 0 号直播卡。彻底退出直播环境: 清空焦点与在播态、即时收起预览层, 回到纯
+                            // 壁纸背景; 上次源记忆一并清掉, 下次重新选源。
+                            vm.leaveLiveEnvironment()
+                            focusedKey = null
+                            previewLeaveNow = true
+                        }
                     },
                     onGlobalToast = { msg -> vm.showToast(msg) },
                 )
