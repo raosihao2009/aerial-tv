@@ -390,12 +390,14 @@
   .hero .cap small { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
   .hero .cap b { font-size: 20px; font-weight: 600; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
-  /* 壁纸卡片带: 横滑视口贯通到屏边(外层 wrap 负 margin 抵消 main 的 16px padding), 但首尾吸附时
-     卡片对齐上方壁纸 Tab 左右缘: 内层 .wrow 左右各留 16px padding, 首卡左吸附、末卡右吸附停靠在
-     Tab 缘位置; 中间滑动时卡片仍在贯通视口内露头硬切, padding 随内容滚走不挡露头。 */
+  /* 壁纸卡片带: 横滑视口贯通到屏边(外层 wrap 负 margin 抵消 main 的 16px padding)。
+     首尾内缩不用容器 padding(部分安卓 WebView 会把滚动容器首尾 padding 裁掉), 改在内容流
+     首尾各放一个 16px 占位 spacer: 首卡左吸附、末卡右吸附时停靠在上方壁纸 Tab 左右缘;
+     中间滑动阶段 spacer 随内容滚走, 卡片仍在贯通视口内露头硬切。 */
   .wrow-wrap { position: relative; margin: 8px -16px; padding: 0; width: calc(100% + 32px); max-width: none; box-sizing: border-box; }
-  .wrow { position: relative; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 16px 6px; width: 100%; margin: 8px 0; min-width: 0; box-sizing: border-box; }
+  .wrow { position: relative; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: 100%; margin: 8px 0; min-width: 0; box-sizing: border-box; }
   .wrow::-webkit-scrollbar { display: none; }
+  .wrow .wpad { flex: 0 0 16px; align-self: stretch; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
   /* 图片左右留 3px 外边距: 选中态外圈蓝环(2.5px)与圆角画在卡片项盒内, 露头到滚动条边缘时不被视口割掉。 */
   .wrow .wp .pic { margin: 0 3px; }
@@ -2446,36 +2448,43 @@ function liveSheet(s) {
       qc.appendChild(el('div', 'ptitle', '直播画质'));
       qc.appendChild(el('p', 'pdesc', '只调整这一台直播的清晰度，选「自动」跟随全局档。'));
       const qwrap = el('div', 'prows');
-      const qrow = el('div', 'prow cols-' + Math.min(3, s.qns.length));
+      // 每行颗数规则: 1 颗一行 1, 2 颗一行 2, 3 颗一行 3, 4 颗两行各 2, 5 颗 3+2, 6 颗两行各 3。
+      // 每行按实际颗数定列数, 第二排不满颗时撑满整行, 不再只占前几格右侧留空。
+      const qnPerRow = s.qns.length <= 2 ? s.qns.length : s.qns.length === 3 ? 3 : s.qns.length === 4 ? 2 : 3;
+      const qnLines = Array.from({ length: Math.ceil(s.qns.length / qnPerRow) }, (_, i) => s.qns.slice(i * qnPerRow, (i + 1) * qnPerRow));
       const paintQn = (qn) => {
-        qrow.querySelectorAll('button').forEach(b => {
+        qwrap.querySelectorAll('button').forEach(b => {
           b.setAttribute('aria-checked', Number(b.dataset.qn) === Number(qn) ? 'true' : 'false');
         });
       };
-      s.qns.forEach(o => {
-        const btn = el('button', 'pbtn', o.label);
-        btn.type = 'button';
-        btn.dataset.qn = o.value;
-        btn.setAttribute('aria-checked', Number(o.value) === Number(s.qn) ? 'true' : 'false');
-        btn.onclick = async () => {
-          if (Number(btn.dataset.qn) === Number(s.qn)) return;
-          btn.disabled = true;
-          try {
-            const next = await api('api/live-source/quality', { id: s.id, qn: o.value });
-            take(next);
-            const ns = (next.liveSources || []).find(x => x.id === s.id) || s;
-            paintQn(ns.qn);
-            // 回写主界面状态里的这一台, 下次再开气泡就是最新档。
-            if (state && Array.isArray(state.liveSources)) {
-              const ref = state.liveSources.find(x => x.id === s.id);
-              if (ref) { ref.qn = ns.qn; ref.qns = ns.qns; }
-            }
-          } catch (e) { toast(t('toast_set_fail')); }
-          btn.disabled = false;
-        };
-        qrow.appendChild(btn);
+      qnLines.forEach(line => {
+        const qrow = el('div', 'prow cols-' + (line.length <= 1 ? 1 : line.length === 2 ? 2 : 3));
+        line.forEach(o => {
+          const btn = el('button', 'pbtn', o.label);
+          btn.type = 'button';
+          btn.dataset.qn = o.value;
+          btn.setAttribute('aria-checked', Number(o.value) === Number(s.qn) ? 'true' : 'false');
+          btn.onclick = async () => {
+            if (Number(btn.dataset.qn) === Number(s.qn)) return;
+            btn.disabled = true;
+            try {
+              const next = await api('api/live-source/quality', { id: s.id, qn: o.value });
+              take(next);
+              const ns = (next.liveSources || []).find(x => x.id === s.id) || s;
+              paintQn(ns.qn);
+              // 回写主界面状态里的这一台, 下次再开气泡就是最新档。
+              if (state && Array.isArray(state.liveSources)) {
+                const ref = state.liveSources.find(x => x.id === s.id);
+                if (ref) { ref.qn = ns.qn; ref.qns = ns.qns; }
+              }
+            } catch (e) { toast(t('toast_set_fail')); }
+            btn.disabled = false;
+          };
+          qrow.appendChild(btn);
+        });
+        qwrap.appendChild(qrow);
       });
-      qwrap.appendChild(qrow); qc.appendChild(qwrap);
+      qc.appendChild(qwrap);
     }
 
     // 名称和地址一起提交, 和电视端一样是同一个接口。
@@ -2566,9 +2575,12 @@ function renderWallpapers() {
   const wrap = el('div', 'wrow-wrap');
   const strip = el('div', 'wrow');
   wrap.appendChild(strip);
+  const padL = el('div', 'wpad'); const padR = el('div', 'wpad');
+  strip.appendChild(padL);
   all.forEach(w => {
     strip.appendChild(card(w));
   });
+  strip.appendChild(padR);
   root.appendChild(wrap);
 
   // 只刷新页签高亮态, 不重建列表(重建会重置横滑位置并与定位滚动打架)。
@@ -2584,13 +2596,15 @@ function renderWallpapers() {
     if (!groupIdx.length) return;
     const selIdx = all.findIndex(w => w.id === state.selected);
     const selInGroup = selIdx >= 0 && wpCatOf(all[selIdx].kind) === cat;
-    const target = strip.children[selInGroup ? selIdx : groupIdx[0]];
+    const wpCards = strip.querySelectorAll('.wp');
+    const target = wpCards[selInGroup ? selIdx : groupIdx[0]];
     if (!target) return;
     // 用卡片 offsetLeft 直接定位: strip 已是定位父级, offsetLeft 即相对内容盒的左偏移;
     // 异常时回退视口差值算法, 两条路径兜底, 避免首帧布局未稳时算成 0。
-    let left = target.offsetLeft;
+    // 减去首尾 spacer 的 16px: 定位后首卡停靠在 Tab 左缘内缩位, 而非贴到屏边。
+    let left = target.offsetLeft - 16;
     if (!Number.isFinite(left) || left < 0) {
-      left = target.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+      left = target.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft - 16;
     }
     suppressSync = true;
     // 直接写 scrollLeft 定位: options 版 scrollTo 在部分安卓 WebView 横向容器上不触发。
@@ -2609,7 +2623,7 @@ function renderWallpapers() {
       const stripRect = strip.getBoundingClientRect();
       const probe = stripRect.left + Math.min(24, stripRect.width * 0.08);
       let active = '';
-      for (const c of strip.children) {
+      for (const c of strip.querySelectorAll('.wp')) {
         if (c.getBoundingClientRect().left <= probe) active = c.dataset.cat || ''; else break;
       }
       if (active && active !== wpTab) { wpTab = active; syncWpTabs(); }
