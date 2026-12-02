@@ -445,20 +445,6 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** 新源失败: 丢弃挂起, 选中态留在旧源 */
     fun cancelPendingLiveSource() { pendingLiveSourceId = null }
 
-    /**
-     * 所有可选直播源都已下播/起不来: 彻底退出直播环境。清空挂起源、上次源记忆、焦点在看态
-     * 与播放标记, 回壁纸重新选源; 落盘的上次源一并清空, 重启后不再回到已下播的旧源。
-     */
-    fun leaveLiveEnvironment() {
-        pendingLiveSourceId = null
-        currentLiveSourceId = ""
-        focusedLiveId = ""
-        livePlaying = false
-        liveActuallyPlaying = false
-        context.getSharedPreferences("live_sources", android.content.Context.MODE_PRIVATE)
-            .edit().putString("selected_id", "").apply()
-    }
-
     fun onLiveSourceDeleted(id: String) {
         if (currentLiveSourceId == id) currentLiveSourceId = "preset_2"
     }

@@ -410,6 +410,8 @@ fun HomeScreen(
     
     val liveReadyState = remember { mutableStateOf(false) }
     var liveLoadingState = remember { mutableStateOf(false) }
+    // 全灭待机壁纸态: 预览位退回壁纸、不起流; 轮询到开播源后由预览侧自动唤醒复位。
+    val liveIdleState = remember { mutableStateOf(false) }
     var liveMenuOpen by remember { mutableStateOf(false) }
     var liveMoving by remember { mutableStateOf(false) }
     // ccFromLiveMenu 已移到 ViewModel
@@ -455,6 +457,8 @@ fun HomeScreen(
         var liveId = focusedKey?.takeIf { it.startsWith(LIVE_KEY_PREFIX) }?.removePrefix(LIVE_KEY_PREFIX) ?: ""
         if (liveId.isEmpty() && vm.livePlaying) liveId = vm.currentLiveSourceId
         vm.setFocusedLiveId(liveId)
+        // 焦点落到新卡(手动切台)即退出待机壁纸态, 下一轮若仍全灭会重新进入。
+        if (focusedKey != null) liveIdleState.value = false
         DiagLog.i("直播在看调试: focused=$focusedKey focusLive=${vm.focusedLiveId} current=${vm.currentLiveSourceId} playing=${vm.livePlaying} overlay=$overlay")
     }
 
@@ -1182,7 +1186,7 @@ fun HomeScreen(
                 collapse = collapsePx,
                 // 只有壁纸本身是视频时, 直播预览才"接管"影片层(遮住壁纸的影片);
                 // 静态壁纸没有影片要接管: 永远 0, 既不遮壁纸, 底板也不会因为 cover 被算成看不见。
-                cover = { if (!Wallpapers.moves()) 0f else if (channelPreviewVisible) 1f else filmCover.value },
+                cover = { if (!Wallpapers.moves()) 0f else if (channelPreviewVisible && !liveIdleState.value) 1f else filmCover.value },
                 // An input's picture gets the shade a picture has; in the grid it gives way to the
                 // glass, as any wallpaper does (it cannot be blurred). Not a film, moving or not
                 // (the owner, 2026-10-29): since the aerial wallpaper keeps moving under keys
@@ -1210,8 +1214,8 @@ fun HomeScreen(
             // ===== 二创：直播预览，只在焦点选中第一排目标应用时组合 =====
             // 用 remember 缓存当前源的查找结果：HomeScreen 因 now 分钟 tick / 焦点变化等
             // 重组时，不必每次都重新遍历 liveSources 列表找 firstOrNull。
-            val previewSource = remember(channelPreviewVisible, vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
-                if (channelPreviewVisible) {
+            val previewSource = remember(channelPreviewVisible, liveIdleState.value, vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
+                if (channelPreviewVisible && !liveIdleState.value) {
                     vm.liveSources.firstOrNull {
                         it.id == (vm.pendingLiveSourceId ?: vm.currentLiveSourceId)
                     }
@@ -1248,35 +1252,9 @@ fun HomeScreen(
                     onPickSource = { id -> vm.pickLiveSource(id) },
                     sourcesNow = { vm.liveSources },
                     externalReload = vm.liveQualityReloadTick,
-                    // 所有直播源都下播: 焦点从直播卡移到同一排相邻的普通卡片(先右后左),
-                    // 这一排全是直播卡就往下挪一排, 让用户回到普通桌面而不是停在黑屏的直播卡上。
-                    onMoveOffLiveCard = {
-                        val liveKeys = apps.filter {
-                            it.key in AerialSettings.liveAppPackages || it.key.startsWith(LIVE_KEY_PREFIX)
-                        }.map { it.key }
-                        fun normalNear(i: Int): Int? {
-                            val row = i / columns
-                            val start = row * columns
-                            val end = minOf(start + columns, apps.size) - 1
-                            val right = (i + 1..end).firstOrNull { apps[it].key !in liveKeys }
-                            val left = (i - 1 downTo start).firstOrNull { apps[it].key !in liveKeys }
-                            return right ?: left
-                        }
-                        val from = apps.indexOfFirst { it.key == focusedKey }.takeIf { it >= 0 } ?: 0
-                        val pick = normalNear(from)
-                            ?: (from + columns until apps.size).firstOrNull { apps[it].key !in liveKeys }
-                            ?: (0 until apps.size).firstOrNull { apps[it].key !in liveKeys }
-                        if (pick != null) {
-                            focusApp(pick)
-                        } else {
-                            // 网格里没有任何可落的普通卡(儿童/长辈模式只配了直播源常见): 不能再退回
-                            // 0 号直播卡。彻底退出直播环境: 清空焦点与在播态、即时收起预览层, 回到纯
-                            // 壁纸背景; 上次源记忆一并清掉, 下次重新选源。
-                            vm.leaveLiveEnvironment()
-                            focusedKey = null
-                            previewLeaveNow = true
-                        }
-                    },
+                    // 全灭不再落到普通应用卡: 预览侧进入待机壁纸态(焦点仍留在直播卡), 轮询到开播源后就近唤醒。
+                    onMoveOffLiveCard = { },
+                    onIdleChange = { liveIdleState.value = it },
                     onGlobalToast = { msg -> vm.showToast(msg) },
                 )
             }
@@ -1333,7 +1311,7 @@ fun HomeScreen(
                         plate = plateRect,
                         scroll = { scroll.value },
                         collapse = collapsePx,
-                        cover = { if (!Wallpapers.moves()) 0f else if (channelPreviewVisible) 1f else filmCover.value },
+                        cover = { if (!Wallpapers.moves()) 0f else if (channelPreviewVisible && !liveIdleState.value) 1f else filmCover.value },
                         filmStopped = { filmStopped },
                         toSaver = { saverLike },
                         lift = { liftState.value },

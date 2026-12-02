@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -86,6 +87,8 @@ fun ChannelFocusPreview(
     onMoveOffLiveCard: () -> Unit = {},
     /** 全局玻璃胶囊提示: 预览被销毁后还要看的提示走这个(焦点一移出直播卡, 预览就 dispose 了)。 */
     onGlobalToast: (String) -> Unit = {},
+    /** 全灭待机壁纸态翻转通知: 待机=true(预览位退回壁纸), 唤醒=false(又在播直播)。 */
+    onIdleChange: (Boolean) -> Unit = {},
     /** 画质等偏好变更后自增的重载信号; 变化时即使源没变也重新取流。 */
     externalReload: Int = 0,
 ) {
@@ -158,6 +161,9 @@ fun ChannelFocusPreview(
     // 本轮自动转移已试过、起不来的源: 就近顺延选源时排除, 避免在已死候选上反复打转;
     // 新流真正出帧后清空(新一轮观看重新计数)。
     val triedIds = remember { mutableStateOf<Set<String>>(emptySet()) }
+    // 全灭待机壁纸态: 所有可选直播源都下播/起不来时, 预览位退回壁纸, 焦点仍留在直播卡上;
+    // 轮询到开播源后就近唤醒切过去。待机期间不起流、不挂遮罩。
+    var idleWallpaper by remember { mutableStateOf(false) }
 
     /**
      * 统一切换直播加载遮罩("直播正在加载中"卡片)并记诊断日志。
@@ -269,12 +275,12 @@ fun ChannelFocusPreview(
 
     /**
      * 起流失败后的就近顺延: 确属下播([offline])时, 在本轮已试过的候选之外挑最近的开播源切过去;
-     * 挑不到说明所有可选直播源都已下播/起不来, 把焦点移出直播卡回桌面。非下播(网络抖动/解码
-     * 失败)仍走原有固定备用源兜底, 不在网络不稳时乱跳台。
+     * 挑不到说明所有可选直播源都已下播/起不来, 进入全灭待机壁纸态(焦点仍留在直播卡, 等开播
+     * 自动唤醒), 不再移到普通应用卡或回桌面。非下播(网络抖动/解码失败)仍走原有备用源兜底。
      *
      * @param failedId 本轮起不来的源 id(记入排除集, 避免回头再试)
      * @param offline 是否已查明下播
-     * @return 切过去的新源名(供提示文案); 回桌面返回 null, 非下播返回备用源名
+     * @return 切过去的新源名(供提示文案); 待机返回 null, 非下播返回备用源名
      */
     fun pickNextLiveOrLeave(failedId: String?, offline: Boolean): String? {
         if (offline) {
@@ -284,11 +290,30 @@ fun ChannelFocusPreview(
                 onPickSource(next.id)
                 return next.name
             }
-            onMoveOffLiveCard()
-            onGlobalToast("所有直播卡片均已下播，请欣赏壁纸")
+            enterIdleWallpaper()
             return null
         }
         return onFallback()
+    }
+
+    /** 全灭待机: 释放直播播放器、把预览位退回壁纸; 焦点仍留在直播卡, 等轮询到开播源自动唤醒。 */
+    fun enterIdleWallpaper() {
+        player?.release(); player = null
+        st.ready = false
+        st.loading = false
+        if (!idleWallpaper) {
+            idleWallpaper = true
+            onIdleChange(true)
+        }
+        onGlobalToast("所有直播卡片均已下播，请欣赏壁纸")
+    }
+
+    /** 待机唤醒: 退出待机态、清空本轮死候选, 就近切到刚开播的源。 */
+    fun wakeFromIdle(next: LiveSource) {
+        triedIds.value = emptySet()
+        onPickSource(next.id)
+        idleWallpaper = false
+        onIdleChange(false)
     }
 
     /**
@@ -760,8 +785,7 @@ fun ChannelFocusPreview(
                 val times = noteRecover()
                 when {
                     // 下播: 纯就近转移到当前卡附近的已开播源(不预设固定兜底台); 本轮已试过起不来的
-                    // 源排除掉, 顺延下一个就近开播源。所有可选直播源都下播/起不来, 才把焦点移出
-                    // 直播卡片回桌面看壁纸。
+                    // 源排除掉, 顺延下一个就近开播源。所有可选直播源都下播/起不来, 进入待机壁纸态。
                     offline -> {
                         val next = nearestLive(exclude = setOf(stalled.id) + triedIds.value)
                         if (next != null) {
@@ -770,11 +794,9 @@ fun ChannelFocusPreview(
                             showToast("「${stalled.name}」已下播，请观看「${next.name}」")
                             DiagLog.event("直播预览: ${stalled.id} 已下播, 就近切到 ${next.id}")
                         } else {
-                            // 焦点一移出直播卡, 预览就 dispose, 挂在预览里的提示会立刻消失:
-                            // 这条必须走全局胶囊。
-                            onMoveOffLiveCard()
-                            onGlobalToast("所有直播卡片均已下播，请欣赏壁纸")
-                            DiagLog.event("直播预览: 没有剩余开播源, 焦点已离开直播卡片")
+                            // 焦点仍留在直播卡上, 预览位退回壁纸; 提示走全局胶囊(待机后预览不销毁)。
+                            enterIdleWallpaper()
+                            DiagLog.event("直播预览: 没有剩余开播源, 进入待机壁纸态")
                         }
                     }
                     // 还在开播: 先重载; 看门狗开着且 30 秒内救场超过 3 次(第 4 次起),
@@ -1233,7 +1255,8 @@ fun ChannelFocusPreview(
             onActuallyPlayingChange(true)
             currentPlayingName = source.name
             playingSourceId = source.id
-            // 新源真正开播: 本轮转移成功, 清空已试候选, 下次再下播重新就近挑。
+            // 新源真正开播: 退出待机态, 清空已试候选, 下次再下播重新就近挑。
+            if (idleWallpaper) { idleWallpaper = false; onIdleChange(false) }
             triedIds.value = emptySet()
             currentExpiresAt = parseExpires(streamUrl ?: "")
             onSwitched(source.id)
@@ -1313,14 +1336,27 @@ fun ChannelFocusPreview(
         }
     }
 
+    // 待机唤醒: 轮询把开播状态刷进列表后, 就近挑一路刚开播的源自动切过去; 仍全灭就继续待机。
+    val sourcesSnapshot = sourcesNow().joinToString(",") { "${it.id}=${it.liveStatus}" }
+    LaunchedEffect(idleWallpaper, sourcesSnapshot) {
+        if (!idleWallpaper) return@LaunchedEffect
+        // 待机期间重新评估全部源: 上一轮死候选重新开播也应能被选中, 不沿用旧排除集。
+        val next = nearestLive(exclude = emptySet())
+        if (next != null) {
+            DiagLog.event("直播预览: 待机唤醒, 就近切到 ${next.id}")
+            wakeFromIdle(next)
+            showToast("「${next.name}」已开播")
+        }
+    }
+
     // 兜底: 冷/热启动后偶尔出现"焦点就在直播卡上、预览却不起播", 非要按一下方向键让焦点重落
     // 才加载(#49)。这里每 3 秒自己看一眼: 人在前台、该播、却没有播放器, 就自己重来一次,
-    // 不等焦点变化。正在加载、正在重载、已暂停三种状态都跳过, 不和正常流程抢。
+    // 不等焦点变化。正在加载、正在重载、已暂停、全灭待机四种状态都跳过, 不和正常流程抢。
     LaunchedEffect(source?.id) {
         while (true) {
             kotlinx.coroutines.delay(3_000)
             val s = source ?: continue
-            if (st.disposed || st.paused || st.loading || reloadBusy.get()) continue
+            if (st.disposed || st.paused || st.loading || reloadBusy.get() || idleWallpaper) continue
             if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) continue
             if (player == null && BootVeil.revealed) {
                 DiagLog.i("预览兜底: ${s.id} 无播放器, 自动重来")
@@ -1468,7 +1504,8 @@ fun ChannelFocusPreview(
 
     Box(modifier = modifier.fillMaxSize()) {
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            // 全灭待机时把视频层透明掉, 让下层壁纸透出来; 旧直播末帧也就不会挡在壁纸上。
+            modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper) 0f else 1f),
             factory = { ctx -> TextureView(ctx).also {
                 // 必须是 TextureView 而不是 SurfaceView: 切源时旧 player release 后,
                 // TextureView 会把最后渲染的那一帧纹理留在原地, 新流首帧上来直接替换 ->
