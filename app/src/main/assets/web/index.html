@@ -2587,18 +2587,20 @@ function renderWallpapers() {
   };
 
   // 定位到指定分组: 组内有已选就滚到已选, 否则滚到分组首卡(对齐电视端 locate 规则)。
-  // 按露头情况切换两侧遮罩: 只有确实有卡片被左缘裁掉才显示左遮罩, 被右缘裁掉才显示右遮罩;
-  // 卡片吸附对齐到边缘(完整可见)时对应侧不画, 避免在完整卡片上盖一层渐隐。
+  // 按露头情况切换两侧遮罩: 物理上还能朝该侧滚动, 且确实有卡片被对应边缘裁掉, 才画遮罩;
+  // 卡片吸附对齐到边缘(完整可见)或已到滚动尽头时, 对应侧不画, 避免在完整卡片上盖一层渐隐。
   const updateEdgeFade = () => {
     const sr = strip.getBoundingClientRect();
+    const atLeft = strip.scrollLeft <= 2;
+    const atRight = strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 2;
     let peekLeft = false, peekRight = false;
     for (const c of strip.children) {
       const r = c.getBoundingClientRect();
-      if (r.left < sr.left - 2) peekLeft = true;
-      if (r.right > sr.right + 2) peekRight = true;
+      if (r.left < sr.left - 8) peekLeft = true;
+      if (r.right > sr.right + 8) peekRight = true;
     }
-    wrap.classList.toggle('can-left', peekLeft);
-    wrap.classList.toggle('can-right', peekRight);
+    wrap.classList.toggle('can-left', !atLeft && peekLeft);
+    wrap.classList.toggle('can-right', !atRight && peekRight);
   };
   let suppressSync = false;
   const scrollToCategory = cat => {
