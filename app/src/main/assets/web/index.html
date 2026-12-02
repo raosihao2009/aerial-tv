@@ -403,7 +403,7 @@
   .wrow-wrap::after { right: 16px; background: linear-gradient(to left, var(--bg) 0%, transparent 100%); }
   .wrow-wrap.can-left::before { display: block; }
   .wrow-wrap.can-right::after { display: block; }
-  .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: calc(100% - 32px); margin: 8px 16px; min-width: 0; box-sizing: border-box; }
+  .wrow { position: relative; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: calc(100% - 32px); margin: 8px 16px; min-width: 0; box-sizing: border-box; }
   .wrow::-webkit-scrollbar { display: none; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
   /* 图片左右留 3px 外边距: 选中态外圈蓝环(2.5px)与圆角画在卡片项盒内, 露头到滚动条边缘时不被视口割掉。 */
@@ -2561,10 +2561,11 @@ function renderWallpapers() {
   // 一条全量连续横滑列表, 按 照片 → 动态 → 每日 → 更多 顺序排列, 组间不加分隔标题(同电视端)。
   const all = photos.concat(moving, daily, built);
 
-  // 当前停留分类: 进入时落在吸附壁纸所属组; 点页签切换后高亮跟随所选分类(同电视端焦点回写)。
+  // 当前停留分类: 进入时一律落在当前选中壁纸所属组(不沿用上一次横滑停留的组),
+  // 点页签切换或横滑后才跟随所选分类; 这样 Tab 高亮与初始列表定位同据一组, 不会脱节。
   const selSeg = segments.find(([, , items]) => items.some(w => w.id === state.selected));
   const homeKey = selSeg ? selSeg[0] : (segments[0] ? segments[0][0] : '');
-  if (!wpTab || !segments.some(([k]) => k === wpTab)) wpTab = homeKey;
+  wpTab = homeKey;
 
   const tabsBar = $('#wtabs');
 
@@ -2583,12 +2584,18 @@ function renderWallpapers() {
   };
 
   // 定位到指定分组: 组内有已选就滚到已选, 否则滚到分组首卡(对齐电视端 locate 规则)。
-  // 按滚动位置切换两侧遮罩: 还能向左滚才显示左遮罩, 还能向右滚才显示右遮罩; 到边缘吸附时对应侧隐藏。
+  // 按露头情况切换两侧遮罩: 只有确实有卡片被左缘裁掉才显示左遮罩, 被右缘裁掉才显示右遮罩;
+  // 卡片吸附对齐到边缘(完整可见)时对应侧不画, 避免在完整卡片上盖一层渐隐。
   const updateEdgeFade = () => {
-    const atLeft = strip.scrollLeft <= 2;
-    const atRight = strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 2;
-    wrap.classList.toggle('can-left', !atLeft);
-    wrap.classList.toggle('can-right', !atRight);
+    const sr = strip.getBoundingClientRect();
+    let peekLeft = false, peekRight = false;
+    for (const c of strip.children) {
+      const r = c.getBoundingClientRect();
+      if (r.left < sr.left - 2) peekLeft = true;
+      if (r.right > sr.right + 2) peekRight = true;
+    }
+    wrap.classList.toggle('can-left', peekLeft);
+    wrap.classList.toggle('can-right', peekRight);
   };
   let suppressSync = false;
   const scrollToCategory = cat => {
@@ -2598,7 +2605,9 @@ function renderWallpapers() {
     const selInGroup = selIdx >= 0 && wpCatOf(all[selIdx].kind) === cat;
     const target = strip.children[selInGroup ? selIdx : groupIdx[0]];
     if (!target) return;
-    const left = target.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+    // 用卡片 offsetLeft 直接定位: strip 已是定位父级, offsetLeft 即相对内容盒的左偏移,
+    // 不依赖 getBoundingClientRect 视口差值(部分安卓 WebView 首帧布局未稳时差值算成 0)。
+    const left = target.offsetLeft;
     suppressSync = true;
     // 直接写 scrollLeft 定位: options 版 scrollTo 在部分安卓 WebView 横向容器上不触发。
     strip.scrollLeft = left;
