@@ -386,11 +386,15 @@
   .hero .cap small { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
   .hero .cap b { font-size: 20px; font-weight: 600; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
-  /* 壁纸卡片带: 一条全量横滑。外层 .wrow-wrap 用负左右 margin 出血到屏边盖住 main 内边距底色条,
-     并用自身左右 16px 内缩让首卡左缘、末卡右缘对齐大图 hero; 内缩放在普通块级 wrapper 上,
-     不放在横向滚动容器内(滚动容器首尾内边距会被滚动视口裁掉)。内层 .wrow 只负责横向滚动。 */
-  .wrow-wrap { margin: 8px -16px; padding: 0 16px; }
-  .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; margin: 8px 0 6px; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+  /* 壁纸卡片带: 一条全量横滑, 与顶部大图 hero 同宽内缩对齐。外层 .wrow-wrap 负左右 margin 把盒宽
+     撑到 main 内边距盒边缘, 自身左右 16px 内缩让首末卡左右缘对齐 hero、圆角完整; 内缩放在普通块级
+     wrapper 上(横滑容器首尾内边距会被滚动视口裁掉)。内层 .wrow 只负责滚动, 两端 mask 渐隐柔化露头卡片。 */
+  .wrow-wrap { margin: 8px -16px; padding: 0 16px; width: calc(100% + 32px); max-width: none; box-sizing: border-box; }
+  .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; margin: 8px 0 6px; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; -webkit-mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 calc(100% - 20px), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 calc(100% - 20px), transparent 100%); }
+  /* 到首张不画左侧渐隐、到末张不画右侧渐隐(同电视端): 露头侧才柔化, 首尾卡完整露出。 */
+  .wrow.at-start { -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 20px), transparent 100%); mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 20px), transparent 100%); }
+  .wrow.at-end { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 100%); mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 100%); }
+  .wrow.at-start.at-end { -webkit-mask-image: none; mask-image: none; }
   .wrow::-webkit-scrollbar { display: none; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
   .wrow .wp:last-child { margin-right: 0; }
@@ -2573,11 +2577,18 @@ function renderWallpapers() {
 
   // 横滑时按当前最靠左露出的卡片分类回写高亮(同电视端卡片落焦 onFocusCategory 回写)。
   let scrollTick = false;
+  const updateEdge = () => {
+    const atStart = strip.scrollLeft <= 2;
+    const atEnd = strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 2;
+    strip.classList.toggle('at-start', atStart);
+    strip.classList.toggle('at-end', atEnd);
+  };
   const onStripScroll = () => {
     if (suppressSync || scrollTick) return;
     scrollTick = true;
     requestAnimationFrame(() => {
       scrollTick = false;
+      updateEdge();
       const stripRect = strip.getBoundingClientRect();
       const probe = stripRect.left + Math.min(24, stripRect.width * 0.08);
       let active = '';
@@ -2606,6 +2617,8 @@ function renderWallpapers() {
 
   // 整条轮播重建后滚动条回到最左, 把当前选中那张拉回可视位置。
   if (selEl) requestAnimationFrame(() => selEl.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'auto' }));
+  requestAnimationFrame(updateEdge);
+  setTimeout(updateEdge, 260);
 
   // 说明只显示当前选中那张的, 固定在卡片带下方左侧, 不随横滑移动。
   const cur = all.find(w => w.id === state.selected);
