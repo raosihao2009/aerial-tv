@@ -2596,8 +2596,10 @@ function renderWallpapers() {
     let peekLeft = false, peekRight = false;
     for (const c of strip.children) {
       const r = c.getBoundingClientRect();
-      if (r.left < sr.left - 8) peekLeft = true;
-      if (r.right > sr.right + 8) peekRight = true;
+      // 只统计部分可见且被边缘裁切的卡片: 已完全滚出视口左/右外的前序、后序卡片不计,
+      // 否则吸附到下一组时前序组仍留在视口外的负偏移会被误判成左侧露头。
+      if (r.right > sr.left && r.left < sr.left - 8) peekLeft = true;
+      if (r.left < sr.right && r.right > sr.right + 8) peekRight = true;
     }
     wrap.classList.toggle('can-left', !atLeft && peekLeft);
     wrap.classList.toggle('can-right', !atRight && peekRight);
