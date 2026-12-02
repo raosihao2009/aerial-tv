@@ -393,13 +393,7 @@
      内层 .wrow 滚动条左右各留 16px margin, 使首尾卡片吸附对齐大图 hero 左右缘, 而不是贴到屏幕边缘。
      内缩放在内层窄滚动条的左右 margin 上(横滑容器首尾 padding/首项 margin 会被滚动视口裁掉)。 */
   .wrow-wrap { position: relative; margin: 8px -16px; padding: 0; width: calc(100% + 32px); max-width: none; box-sizing: border-box; }
-  /* 两侧过渡图层: 挂在不滚动的外层 wrap 上(滚动容器 .wrow 内的绝对定位元素会被纳入滚动坐标系,
-     right:0 锚到内容末尾而非视口裁切边, 露头处盖不到)。遮罩从 wrap 屏边起铺 34px, 覆盖屏边到
-     卡片裁切内缘整段, 露头硬边无论落在哪一侧都进渐变区间; 位置固定不随横滑移动, 常驻渐隐,
-     z-index:3 压住卡片, pointer-events:none 不挡横滑与点击。 */
-  .wrow-wrap::before, .wrow-wrap::after { content: ""; position: absolute; top: 0; bottom: 0; width: 34px; pointer-events: none; z-index: 3; }
-  .wrow-wrap::before { left: 0; background: linear-gradient(to right, var(--bg) 0%, transparent 100%); }
-  .wrow-wrap::after { right: 0; background: linear-gradient(to left, var(--bg) 0%, transparent 100%); }
+  /* 不再使用两侧渐隐过渡图层: 卡片行对齐大图 hero 左右缘、首卡左吸附, 露头卡片直接在边缘硬切即可。 */
   .wrow { position: relative; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: calc(100% - 32px); margin: 8px 16px; min-width: 0; box-sizing: border-box; }
   .wrow::-webkit-scrollbar { display: none; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
