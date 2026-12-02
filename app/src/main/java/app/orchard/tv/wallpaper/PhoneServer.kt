@@ -251,7 +251,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                         "screensaverCaption" -> { onMain { AerialSettings.chooseScreensaverCaption(on) }; true }
                         "photoMinutes" -> {
                             val m = f["value"]?.toIntOrNull()
-                            if (m == null || m !in AerialSettings.PHOTO_MINUTES) false
+                            if (m == null || m !in 1..AerialSettings.DAY_MINUTES) false
                             else { onMain { AerialSettings.choosePhotoMinutes(m); Wallpapers.rotateIfDue() }; true }
                         }
                         else -> false
@@ -673,6 +673,10 @@ class PhoneServer private constructor(private val context: Context, private val 
             .put("playingLiveId", if (HomeViewModel.instance?.livePlaying == true) HomeViewModel.instance?.currentLiveSourceId ?: "" else "")
     }
 
+    /** 自定义直播图标的文件修改时间: 换图后时间戳变, 前端图标 URL 带新 stamp 破缓存; 无上传图为 0。 */
+    private fun liveIconStamp(id: String): Long =
+        java.io.File(context.filesDir, "live_icon_$id.jpg").takeIf { it.exists() }?.lastModified() ?: 0L
+
     private fun buildLiveSources(): JSONArray {
         // 单台直播画质: 当前生效档(高亮用) + 候选档。档位只取本次运行接口解析到的真实 accept_qn,
         // 没取到就不下发档位(前端不画画质卡), 不再用兜底三档凑成固定的四档。
@@ -727,6 +731,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                 val qb = qualityBlock(o.getString("id"), o.getString("url"))
                 all.add(JSONObject().put("id", o.getString("id")).put("name", o.getString("name"))
                     .put("url", o.getString("url")).put("preset", false)
+                    .put("iconStamp", liveIconStamp(o.getString("id")))
                     .put("hidden", o.getString("id") in hidden)
                     .put("qn", qb["qn"]).put("qns", qb["qns"]).put("bili", qb["bili"]).put("status", qb["status"]))
             }
@@ -923,8 +928,10 @@ class PhoneServer private constructor(private val context: Context, private val 
         val uploadFile = java.io.File(context.filesDir, "live_icon_$id.jpg")
         if (uploadFile.exists()) {
             val bytes = uploadFile.readBytes()
+            // 与内置图标一样可缓存: 之前 no-store 会让手机端每次重建网格都重新取图解码,
+            // 自定义卡片图标反复闪烁。换图后文件时间戳变, 前端 URL 带新 stamp 自动破缓存。
             return newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(bytes), bytes.size.toLong()).apply {
-                addHeader("Cache-Control", "no-cache, no-store, must-revalidate")
+                addHeader("Cache-Control", "public, max-age=86400")
             }
         }
         val resName = when (id) {

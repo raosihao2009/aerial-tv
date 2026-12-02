@@ -1263,6 +1263,7 @@ fun HomeScreen(
                             ?: (from + columns until apps.size).firstOrNull { apps[it].key !in liveKeys }
                             ?: (0 until apps.size).firstOrNull { apps[it].key !in liveKeys }
                         if (pick != null) focusApp(pick)
+                        else if (apps.isNotEmpty()) focusApp(0)
                     },
                     onGlobalToast = { msg -> vm.showToast(msg) },
                 )

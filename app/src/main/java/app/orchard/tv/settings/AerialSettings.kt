@@ -284,7 +284,7 @@ object AerialSettings {
         largeClock = false
         clockHours = ClockHours.of(prefs.getString("clock_hours", null))
         homeLocked = prefs.getBoolean("home_locked", false)
-        photoMinutes = prefs.getInt("photo_minutes", DAY_MINUTES).takeIf { it in PHOTO_MINUTES } ?: DAY_MINUTES
+        photoMinutes = prefs.getInt("photo_minutes", DAY_MINUTES).takeIf { it in 1..DAY_MINUTES } ?: DAY_MINUTES
         homePlate = prefs.getBoolean("home_plate", true)
         chosenAllNames = prefs.getBoolean("show_all_names", false)
         wallpaperAlwaysMoves = prefs.getBoolean("wallpaper_always_moves", false)
@@ -414,9 +414,9 @@ object AerialSettings {
     }
 
     fun choosePhotoMinutes(minutes: Int) {
-        if (minutes !in PHOTO_MINUTES) return
-        photoMinutes = minutes
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putInt("photo_minutes", minutes) }
+        // 预设档之外允许手机端填自定义分钟, 仍夹在 1 天以内; 电视面板只显示不可改。
+        photoMinutes = minutes.coerceIn(1, DAY_MINUTES)
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putInt("photo_minutes", photoMinutes) }
     }
 
     fun chooseHomeLocked(on: Boolean) {

@@ -477,9 +477,12 @@ private fun WallpaperSection(takeFocus: Boolean) {
     // 上游 #1314: 只有"我的照片, 轮流"才需要问多久换一张, 别的壁纸没有下一张
     if (Wallpapers.selectedId == Wallpapers.ROTATE_PHOTOS) {
         Row2({
+            // 手机端填的自定义分钟不在预设档里时, 追加到末尾一并显示(只读, 电视上不改)。
+            val photoChoices = AerialSettings.PHOTO_MINUTES +
+                if (AerialSettings.photoMinutes !in AerialSettings.PHOTO_MINUTES) listOf(AerialSettings.photoMinutes) else emptyList()
             ChoiceCell(
                 R.string.st_photo_every, stringResource(R.string.st_photo_every_hint),
-                AerialSettings.PHOTO_MINUTES.map { m ->
+                photoChoices.map { m ->
                     m to when {
                         m >= AerialSettings.DAY_MINUTES -> stringResource(R.string.st_photo_every_day)
                         m >= 60 -> stringResource(R.string.kids_h, m / 60)
@@ -723,9 +726,11 @@ private fun ScreensaverSection(onStartScreensaver: () -> Unit) {
                         ChipButton(shown, on = true, check = false, onClick = {}, onFocus = onFocus)
                     }
                 } else {
+                    val delayChoices = AerialSettings.screensaverChoices +
+                        if (AerialSettings.screensaverMinutes !in AerialSettings.screensaverChoices) listOf(AerialSettings.screensaverMinutes) else emptyList()
                     MenuCell(
                         R.string.ss_delay, stringResource(R.string.ss_delay_hint),
-                        AerialSettings.screensaverChoices.map {
+                        delayChoices.map {
                             it to if (it == AerialSettings.NEVER) stringResource(R.string.ss_never) else stringResource(R.string.ss_minutes, it)
                         },
                         AerialSettings.screensaverMinutes, AerialSettings::chooseScreensaverMinutes,
@@ -1223,7 +1228,7 @@ private fun WallpaperCard(
         onKey = onKey,
     ) { state ->
         LaunchedEffect(state.focused) { if (state.focused) onFocused() }
-        Column(Modifier.width(168.dp)) {
+        Column(Modifier.width(168.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 Modifier
                     .size(168.dp, 94.dp)
@@ -1261,7 +1266,7 @@ private fun WallpaperCard(
             Spacer(Modifier.height(6.dp))
             BasicText(
                 wp.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = Type.Caption.copy(color = if (state.focused) Palette.Label else Palette.SecondaryLabel),
+                style = Type.Caption.copy(color = if (state.focused) Palette.Label else Palette.SecondaryLabel, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
             )
         }
     }

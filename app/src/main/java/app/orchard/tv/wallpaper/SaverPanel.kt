@@ -32,9 +32,13 @@ object SaverPanel {
     private fun item(
         key: String, label: String, hint: String?, value: String,
         options: List<Pair<String, String>>,
+        custom: Boolean = false, min: Int? = null, max: Int? = null,
     ): JSONObject {
         val o = JSONObject().put("key", key).put("kind", "seg").put("label", label).put("value", value)
         if (!hint.isNullOrBlank()) o.put("hint", hint)
+        if (custom) o.put("custom", true)
+        if (min != null) o.put("min", min)
+        if (max != null) o.put("max", max)
         o.put("options", JSONArray().apply { options.forEach { (v, l) -> put(JSONObject().put("value", v).put("label", l)) } })
         return o
     }
@@ -97,7 +101,8 @@ object SaverPanel {
                     AerialSettings.screensaverMinutes.toString(),
                     AerialSettings.screensaverChoices.map { m ->
                         m.toString() to if (m == AerialSettings.NEVER) s(R.string.ss_never) else s(R.string.ss_minutes, m)
-                    }),
+                    },
+                    custom = true, min = 0, max = 120),
             )
         }
         items.put(
@@ -152,9 +157,8 @@ object SaverPanel {
         "saverMinutes" -> {
             val minutes = value.toIntOrNull() ?: -1
             if (minutes < 0) false else {
-                val pick = AerialSettings.screensaverChoices.firstOrNull { it == minutes }
-                    ?: AerialSettings.screensaverChoices.minByOrNull { kotlin.math.abs(it - minutes) } ?: minutes
-                AerialSettings.chooseScreensaverMinutes(pick); true
+                // 预设档之外允许自定义分钟(0=从不), 夹在 0..120 分钟, 不再就近映射回预设。
+                AerialSettings.chooseScreensaverMinutes(minutes.coerceIn(0, 120)); true
             }
         }
         "backStartsScreensaver" -> {

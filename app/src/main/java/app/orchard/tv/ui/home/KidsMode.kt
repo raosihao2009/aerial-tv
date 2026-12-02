@@ -146,7 +146,7 @@ fun KidsSetupSheet(visible: Boolean, candidates: List<AppEntry>, onStart: () -> 
                 Modifier
                     .fillMaxSize()
                     .consumeTaps()
-                    .padding(start = 32.dp, end = 28.dp, top = 28.dp, bottom = 16.dp),
+                    .padding(start = 32.dp, end = 28.dp, top = 28.dp, bottom = 0.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                     // 标题行: 笑脸图标 + 标题, 整行居中; 说明句同样居中贯通。
@@ -189,7 +189,7 @@ private fun SetupSettings(hasApps: Boolean, onStart: () -> Unit, first: FocusReq
     val rules = Restricted.rules
     val guard = HomeGuardService.isRunning
     Column(modifier.fillMaxHeight()) {
-        Column(Modifier.fillMaxHeight().fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxHeight().fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
         Group {
             Box(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Cell(

@@ -157,7 +157,7 @@
     <string name="st_hidden">隐藏的卡片</string>
     <string name="st_hidden_apps_title">隐藏的卡片·应用</string>
     <string name="st_hidden_live_title">隐藏的卡片·直播</string>
-    <string name="st_hidden_hint">从主屏幕或直播菜单隐藏的卡片都收在这里，随时可以放回；设了家长密码要先输入。</string>
+    <string name="st_hidden_hint">从主屏幕或直播菜单隐藏的卡片都收在这里，随时可以放回。</string>
     <string name="st_hidden_app_none">应用·没有</string>
     <string name="st_hidden_app_count">应用·%1$d个</string>
     <string name="st_hidden_live_none">直播·没有</string>

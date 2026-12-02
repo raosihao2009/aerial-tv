@@ -39,6 +39,9 @@
     font: 17px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", system-ui, sans-serif;
   }
   button { font: inherit; color: inherit; }
+  /* 首帧纯白遮罩: fixed 全屏置顶, 就绪后加 .gone 淡出并移除。 */
+  #bootVeil { position: fixed; inset: 0; background: #fff; z-index: 9999; pointer-events: none; transition: opacity .15s ease; }
+  #bootVeil.gone { opacity: 0; }
   /* A display rule would otherwise show what is hidden. */
   [hidden] { display: none !important; }
 
@@ -389,7 +392,12 @@
   /* 壁纸卡片带: 一条全量横滑。外层 .wrow-wrap 用负左右 margin 把盒宽撑到屏边(列表贯通);
      内层 .wrow 滚动条左右各留 16px margin, 使首尾卡片吸附对齐大图 hero 左右缘, 而不是贴到屏幕边缘。
      内缩放在内层窄滚动条的左右 margin 上(横滑容器首尾 padding/首项 margin 会被滚动视口裁掉)。 */
-  .wrow-wrap { margin: 8px -16px; padding: 0; width: calc(100% + 32px); max-width: none; box-sizing: border-box; }
+  .wrow-wrap { position: relative; margin: 8px -16px; padding: 0; width: calc(100% + 32px); max-width: none; box-sizing: border-box; }
+  /* 两侧过渡图层: 绝对定位叠加在边缘, 不占卡片现有布局空间; 从屏边背景色渐隐到透明, 把露头卡片柔化,
+     pointer-events:none 不挡横滑与点击。 */
+  .wrow-wrap::before, .wrow-wrap::after { content: ""; position: absolute; top: 0; bottom: 0; width: 16px; pointer-events: none; z-index: 2; }
+  .wrow-wrap::before { left: 0; background: linear-gradient(to right, var(--bg) 0%, transparent 100%); }
+  .wrow-wrap::after { right: 0; background: linear-gradient(to left, var(--bg) 0%, transparent 100%); }
   .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: calc(100% - 32px); margin: 8px 16px; min-width: 0; box-sizing: border-box; }
   .wrow::-webkit-scrollbar { display: none; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
@@ -405,7 +413,7 @@
   .wp .pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .wp:active .pic { transform: scale(.97); }
   .wp[aria-selected="true"] .pic { box-shadow: 0 0 0 2.5px var(--tint); }
-  .wp .t { font-size: 14px; font-weight: 500; margin: 7px 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wp .t { font-size: 14px; font-weight: 500; margin: 7px 2px 0; width: 100%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* 当前选中壁纸的说明: 固定在轮播条下方左侧, 不跟着卡片横滑移动。 */
   .wcap { font-size: 12px; color: var(--secondary); margin: 6px 2px 0; text-align: left; white-space: normal; overflow: visible; word-break: break-word; line-height: 1.45; }
   .check {
@@ -705,6 +713,8 @@
 </style>
 </head>
 <body>
+<!-- 首帧纯白遮罩: 不区分儿童/长辈模式, 内容与设置首次就绪前整屏盖白, 避免未布局的页签/标题一闪; 就绪后移除。 -->
+<div id="bootVeil" aria-hidden="true"></div>
 <main>
 <header>
   <div class="hrow">
@@ -862,6 +872,20 @@ const setScrollY = y => { const m = scrollerEl(); if (m) m.scrollTop = Math.max(
 let state = null, stateJson = '';
 /* 本次会话已核对通过的家长密码: 守护开启后, 后端闸门要求每次改动都带这个头。 */
 let sessionPin = '';
+
+/* 首帧纯白遮罩撤除: state 与 prefs 首次就绪各打一个标志, 都齐了再下一帧淡出移除; 另有超时兜底强撤。 */
+let bootStateReady = false, bootPrefsReady = false, bootVeilGone = false;
+function maybeLiftBootVeil() {
+  if (bootVeilGone) return;
+  if (!bootStateReady || !bootPrefsReady) return;
+  bootVeilGone = true;
+  requestAnimationFrame(() => {
+    const v = document.getElementById('bootVeil');
+    if (!v) return;
+    v.classList.add('gone');
+    setTimeout(() => v.remove(), 180);
+  });
+}
 
 // The language: ?lang=ru in the address, else the one picked under More (kept on the phone), else the
 // first of the phone's preferred languages that has a table, else English. Keys are in KEYS, one array of texts per language.
@@ -1906,7 +1930,7 @@ async function kidsSavePin(action, pin) {
     return false;
   } catch (e) { return false; }
 }
-function take(next) { state = next; stateJson = ''; render(); if (typeof paintTrigger === 'function') paintTrigger(); }
+function take(next) { state = next; stateJson = ''; render(); if (typeof paintTrigger === 'function') paintTrigger(); bootStateReady = true; maybeLiftBootVeil(); }
 
 /* Tabs. The tab is kept in the address (#home) and on the phone, and each tab keeps its own scroll. */
 const TABS = ['home', 'live', 'more'];
@@ -2198,7 +2222,7 @@ function renderLive() {
   const watchingId = state.focusLiveId || '';
   // 先把这一排所有图标 URL 一次性预取进缓存, 渲染时浏览器并行从缓存取, 不再一张张先后冒出来。
   // URL 只按直播源 id, 不用时间戳; 预热和下面的 img.src 必须是同一串, 否则预热不命中。
-  const liveUrls = visible.map(s => `${base}live-icon/${encodeURIComponent(s.id)}`);
+  const liveUrls = visible.map(s => liveIconUrl(s));
   liveUrls.forEach(u => warmIcon(u));
   visible.forEach((s, i) => {
     const tile = el('div', 'atile'); tile.dataset.key = s.id; tile.setAttribute('role', 'button'); tile.tabIndex = 0;
@@ -2299,7 +2323,7 @@ function liveThumb(s) {
   const thumb = el('div', 'thumb');
   if (s.preset || s.id.startsWith('custom_')) {
     const img = el('img');
-    img.src = `${base}live-icon/${encodeURIComponent(s.id)}`;
+    img.src = liveIconUrl(s);
     img.style.width = '100%'; img.style.height = '100%'; img.style.objectFit = 'cover';
     img.onerror = () => { img.remove(); playFallback(); };
     thumb.appendChild(img);
@@ -2336,7 +2360,7 @@ function liveSheet(s) {
   openSheet(body => {
     const pic = el('div', 'pic');
     {
-      const img = el('img'); img.src = `${base}live-icon/${encodeURIComponent(s.id)}`;
+      const img = el('img'); img.src = liveIconUrl(s);
       img.onerror = () => { pic.style.background='linear-gradient(135deg,#667eea,#764ba2)'; pic.style.display='grid'; pic.style.placeItems='center'; pic.style.color='#fff'; pic.innerHTML='<svg width="48" height="48" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>'; img.remove(); };
       pic.appendChild(img);
     }
@@ -2778,6 +2802,7 @@ function renderMore() {
 /* ---- 个性化设置: 服务端发来的那一份(和电视面板一一对应) ---- */
 let prefs = null, prefsJson = '', prefsTimer = 0;
 async function loadPrefs() {
+  bootPrefsReady = true; maybeLiftBootVeil();
   try {
     const r = await fetch(base + 'api/prefs?lang=' + LANG);
     if (!r.ok) return;
@@ -2950,8 +2975,9 @@ function photoEveryCard() {
   txt.appendChild(el('span', 'sub', t('photo_every_hint')));
   head.appendChild(txt);
   card.appendChild(head);
-  const wrap = el('div', 'prows'); const row = el('div', 'prow');
-  (state.photoChoices || []).forEach(m => {
+  const wrap = el('div', 'prows');
+  const choices = state.photoChoices || [];
+  const mkBtn = m => {
     const label = m >= 1440 ? t('photo_day') : m >= 60 ? t('photo_hour') : t('photo_min', { n: m });
     const b = el('button', 'pbtn', label); b.type = 'button';
     b.setAttribute('aria-checked', state.photoMinutes === m ? 'true' : 'false');
@@ -2964,9 +2990,21 @@ function photoEveryCard() {
       } catch (e) { toast(t('toast_set_fail')); }
       b.disabled = false;
     };
-    row.appendChild(b);
-  });
-  wrap.appendChild(row); card.appendChild(wrap);
+    return b;
+  };
+  // 两排: 第一排三颗, 第二排两颗。
+  const row1 = el('div', 'prow cols-3');
+  const row2 = el('div', 'prow cols-2');
+  choices.slice(0, 3).forEach(m => row1.appendChild(mkBtn(m)));
+  choices.slice(3).forEach(m => row2.appendChild(mkBtn(m)));
+  wrap.append(row1, row2); card.appendChild(wrap);
+  // 自定义分钟: 预设档之外直接填分钟数, 范围 1~1440; 电视端只把这个值展示出来不可改。
+  const customIt = { key: 'photoMinutes', value: String(state.photoMinutes), min: 1, max: 1440 };
+  const customChanged = (k, v) => {
+    fetch(base + 'api/setting', { method: 'POST', body: new URLSearchParams({ key: k, value: v }) })
+      .then(r => r.json()).then(s => take(s)).catch(() => toast(t('toast_set_fail')));
+  };
+  card.appendChild(customRow(customIt, customChanged));
   return card;
 }
 
@@ -4024,6 +4062,8 @@ function tileImg(e) { const i = el('img', 'thumb'); i.alt = ''; i.src = `${base}
    缓存命中后 DOM 里的 <img> 直接走内存缓存, 整排并行出现, 不一张张先后冒。 */
 const iconWarm = [];
 function warmIcon(url) { const p = new Image(); p.src = url; iconWarm.push(p); }
+// 直播图标地址: 带图标版本戳, 换图后戳变自动破缓存; 没戳的内置图走默认缓存。
+function liveIconUrl(s) { return `${base}live-icon/${encodeURIComponent(s.id)}?v=${s.iconStamp || 0}`; }
 
 async function lay(params, done) {
   try {
@@ -4495,6 +4535,8 @@ refresh();
 loadPrefs();
 loadSaver();
 setInterval(() => { if (!document.hidden && sheet.hidden && !arrDragging) refresh(); }, 2000);
+// 兜底: 任一接口长时间未回, 也不能让纯白首帧一直盖着。
+setTimeout(() => { bootStateReady = true; bootPrefsReady = true; maybeLiftBootVeil(); }, 1500);
 </script>
 </body>
 </html>
