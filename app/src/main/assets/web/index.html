@@ -1995,7 +1995,10 @@ function show(next, keepScroll) {
   if (tab === 'live') renderLive();
   if (prefsTimer) { clearInterval(prefsTimer); prefsTimer = 0; }
   // 这一页要跟着电视走: 电视面板上改了, 手机上三秒内就该看到。
-  if (tab === 'more') { loadPrefs(); wireUpdate(); prefsTimer = setInterval(loadPrefs, 3000); }
+  if (tab === 'more') { loadPrefs(); wireUpdate(); prefsTimer = setInterval(loadPrefs, 3000);
+    // 列表可能在隐藏页签里建好、定位被浏览器忽略; 个性化可见后再按当前分组重定位一次,
+    // 避免 Tab 高亮在动态组、列表却停在照片首部。
+    if (wpLocate) { requestAnimationFrame(() => requestAnimationFrame(wpLocate)); setTimeout(wpLocate, 120); } }
   setScrollY(scrolls[tab] || 0);
   try { localStorage.setItem('aerial-tab', tab); } catch (e) {}
   history.replaceState(null, '', '#' + tab);
@@ -2605,9 +2608,12 @@ function renderWallpapers() {
     const selInGroup = selIdx >= 0 && wpCatOf(all[selIdx].kind) === cat;
     const target = strip.children[selInGroup ? selIdx : groupIdx[0]];
     if (!target) return;
-    // 用卡片 offsetLeft 直接定位: strip 已是定位父级, offsetLeft 即相对内容盒的左偏移,
-    // 不依赖 getBoundingClientRect 视口差值(部分安卓 WebView 首帧布局未稳时差值算成 0)。
-    const left = target.offsetLeft;
+    // 用卡片 offsetLeft 直接定位: strip 已是定位父级, offsetLeft 即相对内容盒的左偏移;
+    // 异常时回退视口差值算法, 两条路径兜底, 避免首帧布局未稳时算成 0。
+    let left = target.offsetLeft;
+    if (!Number.isFinite(left) || left < 0) {
+      left = target.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+    }
     suppressSync = true;
     // 直接写 scrollLeft 定位: options 版 scrollTo 在部分安卓 WebView 横向容器上不触发。
     strip.scrollLeft = left;
@@ -2653,8 +2659,10 @@ function renderWallpapers() {
   // inline 居中在部分安卓 WebView 横向不生效), 与页签高亮同一依据, 避免高亮落在别的组、列表却停在首部。
   // 首帧卡片宽度可能还没布局稳, 单帧 rAF 算出的 left 偏 0; 双帧 + 一次延时兜底, 确保布局稳定后再定位。
   const locate = () => { scrollToCategory(wpTab); updateEdgeFade(); };
+  wpLocate = locate;
   requestAnimationFrame(() => requestAnimationFrame(locate));
   setTimeout(locate, 120);
+  setTimeout(locate, 300);
 
   // 说明只显示当前选中那张的, 固定在卡片带下方左侧, 不随横滑移动。
   const cur = all.find(w => w.id === state.selected);
@@ -3168,6 +3176,8 @@ const OTHER_PANES = ['about', 'backup', 'feedback'];
 let otherPane = 'about';
 // 壁纸当前停留的分类: 进入时落在吸附壁纸所属组, 之后点哪个页签就高亮哪个(同电视端焦点回写)。
 let wpTab = null;
+// 壁纸列表重定位钩子: 列表在隐藏页签里建好时定位会被忽略, 切回个性化可见后由 show() 再调一次。
+let wpLocate = null;
 function oticon(kind) {
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
