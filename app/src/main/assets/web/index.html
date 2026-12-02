@@ -390,10 +390,11 @@
   .hero .cap small { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
   .hero .cap b { font-size: 20px; font-weight: 600; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
-  /* 壁纸卡片带: 一条全量横滑并贯通到屏边。外层 .wrow-wrap 用负左右 margin 抵消 main 的 16px padding,
-     盒宽撑到 main 内容盒缘; 内层 .wrow 不再左右内缩, 首末卡片贴到贯通边缘, 首卡左吸附, 露头卡片直接硬切。 */
+  /* 壁纸卡片带: 横滑视口贯通到屏边(外层 wrap 负 margin 抵消 main 的 16px padding), 但首尾吸附时
+     卡片对齐上方壁纸 Tab 左右缘: 内层 .wrow 左右各留 16px padding, 首卡左吸附、末卡右吸附停靠在
+     Tab 缘位置; 中间滑动时卡片仍在贯通视口内露头硬切, padding 随内容滚走不挡露头。 */
   .wrow-wrap { position: relative; margin: 8px -16px; padding: 0; width: calc(100% + 32px); max-width: none; box-sizing: border-box; }
-  .wrow { position: relative; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: 100%; margin: 8px 0; min-width: 0; box-sizing: border-box; }
+  .wrow { position: relative; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 16px 6px; width: 100%; margin: 8px 0; min-width: 0; box-sizing: border-box; }
   .wrow::-webkit-scrollbar { display: none; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
   /* 图片左右留 3px 外边距: 选中态外圈蓝环(2.5px)与圆角画在卡片项盒内, 露头到滚动条边缘时不被视口割掉。 */
