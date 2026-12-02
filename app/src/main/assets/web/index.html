@@ -398,11 +398,11 @@
      注意: 遮罩要对齐内层 .wrow 的左右 16px margin, 而不是 wrap 屏边 —— 贴屏边会落在
      .wrow 留出的底色空白条上, 压不到露头卡片, 等于没过渡。
      边缘吸附时不显示对应侧: 已到最左不画左遮罩, 已到最右不画右遮罩(由 .can-left/.can-right 控制)。 */
-  .wrow-wrap::before, .wrow-wrap::after { content: ""; position: absolute; top: 0; bottom: 0; width: 28px; pointer-events: none; z-index: 2; display: none; }
+  .wrow-wrap::before, .wrow-wrap::after { content: ""; position: absolute; top: 0; bottom: 0; width: 28px; pointer-events: none; z-index: 2; opacity: 0; transition: opacity .22s ease; }
   .wrow-wrap::before { left: 16px; background: linear-gradient(to right, var(--bg) 0%, transparent 100%); }
   .wrow-wrap::after { right: 16px; background: linear-gradient(to left, var(--bg) 0%, transparent 100%); }
-  .wrow-wrap.can-left::before { display: block; }
-  .wrow-wrap.can-right::after { display: block; }
+  .wrow-wrap.can-left::before { opacity: 1; }
+  .wrow-wrap.can-right::after { opacity: 1; }
   .wrow { position: relative; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: calc(100% - 32px); margin: 8px 16px; min-width: 0; box-sizing: border-box; }
   .wrow::-webkit-scrollbar { display: none; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
