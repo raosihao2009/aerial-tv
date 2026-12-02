@@ -102,9 +102,10 @@
   /* 守护未开启时, 除总开关外的细则卡整体置灰, 里面选项与自定义输入都不可操作。 */
   .pcard.locked { opacity: .55; }
   /* 每行个数: cols-2 一行两颗, cols-3 一行三颗; 用 grid 固定列数, 超出自动换行, 不会挤成一排。 */
+  .pcard .prow.cols-1 { display: grid; grid-template-columns: 1fr; gap: 8px; }
   .pcard .prow.cols-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
   .pcard .prow.cols-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .pcard .prow.cols-2 .pbtn, .pcard .prow.cols-3 .pbtn { width: 100%; }
+  .pcard .prow.cols-1 .pbtn, .pcard .prow.cols-2 .pbtn, .pcard .prow.cols-3 .pbtn { width: 100%; }
   /* 不出选项、只有一颗按钮的(扫码登录、打开登录页、立即开始): 与上面那排选项同一个形状, 只占一排一颗。
      以前这些是纯文字链接, 看着不像按钮, 也不好按。 */
   .pact {
@@ -389,12 +390,10 @@
   .hero .cap small { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
   .hero .cap b { font-size: 20px; font-weight: 600; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
-  /* 壁纸卡片带: 一条全量横滑。外层 .wrow-wrap 用负左右 margin 把盒宽撑到屏边(列表贯通);
-     内层 .wrow 滚动条左右各留 16px margin, 使首尾卡片吸附对齐大图 hero 左右缘, 而不是贴到屏幕边缘。
-     内缩放在内层窄滚动条的左右 margin 上(横滑容器首尾 padding/首项 margin 会被滚动视口裁掉)。 */
+  /* 壁纸卡片带: 一条全量横滑并贯通到屏边。外层 .wrow-wrap 用负左右 margin 抵消 main 的 16px padding,
+     盒宽撑到 main 内容盒缘; 内层 .wrow 不再左右内缩, 首末卡片贴到贯通边缘, 首卡左吸附, 露头卡片直接硬切。 */
   .wrow-wrap { position: relative; margin: 8px -16px; padding: 0; width: calc(100% + 32px); max-width: none; box-sizing: border-box; }
-  /* 不再使用两侧渐隐过渡图层: 卡片行对齐大图 hero 左右缘、首卡左吸附, 露头卡片直接在边缘硬切即可。 */
-  .wrow { position: relative; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: calc(100% - 32px); margin: 8px 16px; min-width: 0; box-sizing: border-box; }
+  .wrow { position: relative; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: 100%; margin: 8px 0; min-width: 0; box-sizing: border-box; }
   .wrow::-webkit-scrollbar { display: none; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
   /* 图片左右留 3px 外边距: 选中态外圈蓝环(2.5px)与圆角画在卡片项盒内, 露头到滚动条边缘时不被视口割掉。 */
@@ -3045,13 +3044,18 @@ function prefCard(it, after, save, startAction) {
     const opts = it.options || [];
     // 每行最多几颗: 2 颗一行 2, 3 颗一行 3, 4 颗一行 2(两行), 5/6 颗一行 3。
     const perRow = opts.length <= 2 ? opts.length : opts.length === 3 ? 3 : opts.length === 4 ? 2 : 3;
-    const lines = it.rows && it.rows.length ? it.rows : [null];
+    // 分行: 优先后端 rows; 否则按 perRow 自动拆行。每行按本行实际按钮数定列数,
+    // 避免 5 颗塞进一个 3 列网格, 第二排两颗只占前两格、右侧留空。
+    const lines = it.rows && it.rows.length
+      ? it.rows
+      : Array.from({ length: Math.ceil(opts.length / perRow) }, (_, i) => opts.slice(i * perRow, (i + 1) * perRow).map(o => o.value));
     const wrap = el('div', 'prows');
     for (const line of lines) {
+      const lineOpts = opts.filter(o => !line || line.includes(o.value));
       const r = row.cloneNode(false);
-      if (!it.rows) r.classList.add('cols-' + perRow);
-      for (const o of opts) {
-        if (line && !line.includes(o.value)) continue;
+      const n = lineOpts.length;
+      r.classList.add('cols-' + (n <= 1 ? 1 : n === 2 ? 2 : 3));
+      for (const o of lineOpts) {
         const btn = el('button', 'pbtn', o.label);
         btn.type = 'button';
         btn.disabled = !!it.disabled;
