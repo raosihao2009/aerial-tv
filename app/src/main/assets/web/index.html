@@ -393,11 +393,13 @@
      内层 .wrow 滚动条左右各留 16px margin, 使首尾卡片吸附对齐大图 hero 左右缘, 而不是贴到屏幕边缘。
      内缩放在内层窄滚动条的左右 margin 上(横滑容器首尾 padding/首项 margin 会被滚动视口裁掉)。 */
   .wrow-wrap { position: relative; margin: 8px -16px; padding: 0; width: calc(100% + 32px); max-width: none; box-sizing: border-box; }
-  /* 两侧过渡图层: 绝对定位叠加在边缘, 不占卡片现有布局空间; 从屏边背景色渐隐到透明, 把露头卡片柔化,
-     pointer-events:none 不挡横滑与点击。 */
-  .wrow-wrap::before, .wrow-wrap::after { content: ""; position: absolute; top: 0; bottom: 0; width: 16px; pointer-events: none; z-index: 2; }
-  .wrow-wrap::before { left: 0; background: linear-gradient(to right, var(--bg) 0%, transparent 100%); }
-  .wrow-wrap::after { right: 0; background: linear-gradient(to left, var(--bg) 0%, transparent 100%); }
+  /* 两侧过渡图层: 压在 .wrow 左右内边缘(卡片露头被裁切处), 不占卡片现有布局空间;
+     从屏边背景色渐隐到透明, 把露头卡片柔化; pointer-events:none 不挡横滑与点击。
+     注意: 遮罩要对齐内层 .wrow 的左右 16px margin, 而不是 wrap 屏边 —— 贴屏边会落在
+     .wrow 留出的底色空白条上, 压不到露头卡片, 等于没过渡。 */
+  .wrow-wrap::before, .wrow-wrap::after { content: ""; position: absolute; top: 0; bottom: 0; width: 28px; pointer-events: none; z-index: 2; }
+  .wrow-wrap::before { left: 16px; background: linear-gradient(to right, var(--bg) 0%, transparent 100%); }
+  .wrow-wrap::after { right: 16px; background: linear-gradient(to left, var(--bg) 0%, transparent 100%); }
   .wrow { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: calc(100% - 32px); margin: 8px 16px; min-width: 0; box-sizing: border-box; }
   .wrow::-webkit-scrollbar { display: none; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
@@ -405,7 +407,7 @@
   .wrow .wp .pic { margin: 0 3px; }
   .wrow .wp:last-child { margin-right: 0; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 12px; align-items: start; }
-  .wp { position: relative; display: block; border: 0; padding: 0; background: none; text-align: left; min-width: 0; }
+  .wp { position: relative; display: block; border: 0; padding: 0; background: none; text-align: center; min-width: 0; }
   .wp .pic {
     position: relative; border-radius: 12px; overflow: hidden; background: var(--fill); aspect-ratio: 16 / 9;
     transition: transform .16s var(--ease-out), box-shadow .2s ease;
@@ -2566,11 +2568,8 @@ function renderWallpapers() {
   const wrap = el('div', 'wrow-wrap');
   const strip = el('div', 'wrow');
   wrap.appendChild(strip);
-  let selEl = null;
   all.forEach(w => {
-    const c = card(w);
-    if (w.id === state.selected) selEl = c;
-    strip.appendChild(c);
+    strip.appendChild(card(w));
   });
   root.appendChild(wrap);
 
@@ -2630,8 +2629,9 @@ function renderWallpapers() {
     });
   }
 
-  // 整条轮播重建后滚动条回到最左, 把当前选中那张拉回可视位置。
-  if (selEl) requestAnimationFrame(() => selEl.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'auto' }));
+  // 整条轮播重建后滚动条回到最左: 按当前 Tab 分组直接写 scrollLeft 定位(scrollIntoView 的
+  // inline 居中在部分安卓 WebView 横向不生效), 与页签高亮同一依据, 避免高亮落在别的组、列表却停在首部。
+  requestAnimationFrame(() => scrollToCategory(wpTab));
 
   // 说明只显示当前选中那张的, 固定在卡片带下方左侧, 不随横滑移动。
   const cur = all.find(w => w.id === state.selected);
