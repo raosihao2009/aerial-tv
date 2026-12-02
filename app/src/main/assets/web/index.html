@@ -393,16 +393,12 @@
      内层 .wrow 滚动条左右各留 16px margin, 使首尾卡片吸附对齐大图 hero 左右缘, 而不是贴到屏幕边缘。
      内缩放在内层窄滚动条的左右 margin 上(横滑容器首尾 padding/首项 margin 会被滚动视口裁掉)。 */
   .wrow-wrap { position: relative; margin: 8px -16px; padding: 0; width: calc(100% + 32px); max-width: none; box-sizing: border-box; }
-  /* 两侧过渡图层: 压在 .wrow 左右内边缘(卡片露头被裁切处), 不占卡片现有布局空间;
-     从屏边背景色渐隐到透明, 把露头卡片柔化; pointer-events:none 不挡横滑与点击。
-     注意: 遮罩要对齐内层 .wrow 的左右 16px margin, 而不是 wrap 屏边 —— 贴屏边会落在
-     .wrow 留出的底色空白条上, 压不到露头卡片, 等于没过渡。
-     边缘吸附时不显示对应侧: 已到最左不画左遮罩, 已到最右不画右遮罩(由 .can-left/.can-right 控制)。 */
-  .wrow-wrap::before, .wrow-wrap::after { content: ""; position: absolute; top: 0; bottom: 0; width: 28px; pointer-events: none; z-index: 2; opacity: 0; transition: opacity .22s ease; }
-  .wrow-wrap::before { left: 16px; background: linear-gradient(to right, var(--bg) 0%, transparent 100%); }
-  .wrow-wrap::after { right: 16px; background: linear-gradient(to left, var(--bg) 0%, transparent 100%); }
-  .wrow-wrap.can-left::before { opacity: 1; }
-  .wrow-wrap.can-right::after { opacity: 1; }
+  /* 两侧过渡图层: 常驻贴在屏边(左遮罩贴最左、右遮罩贴最右), 落在卡片行外侧的留白带上,
+     不压吸附后的完整卡片, 因此无需按露头/边缘做显隐切换; 从屏边背景色渐隐到透明,
+     柔化露头卡片被裁切的边缘; pointer-events:none 不挡横滑与点击。 */
+  .wrow-wrap::before, .wrow-wrap::after { content: ""; position: absolute; top: 0; bottom: 0; width: 18px; pointer-events: none; z-index: 2; }
+  .wrow-wrap::before { left: 0; background: linear-gradient(to right, var(--bg) 0%, transparent 100%); }
+  .wrow-wrap::after { right: 0; background: linear-gradient(to left, var(--bg) 0%, transparent 100%); }
   .wrow { position: relative; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: calc(100% - 32px); margin: 8px 16px; min-width: 0; box-sizing: border-box; }
   .wrow::-webkit-scrollbar { display: none; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
@@ -2587,23 +2583,6 @@ function renderWallpapers() {
   };
 
   // 定位到指定分组: 组内有已选就滚到已选, 否则滚到分组首卡(对齐电视端 locate 规则)。
-  // 按露头情况切换两侧遮罩: 物理上还能朝该侧滚动, 且确实有卡片被对应边缘裁掉, 才画遮罩;
-  // 卡片吸附对齐到边缘(完整可见)或已到滚动尽头时, 对应侧不画, 避免在完整卡片上盖一层渐隐。
-  const updateEdgeFade = () => {
-    const sr = strip.getBoundingClientRect();
-    const atLeft = strip.scrollLeft <= 2;
-    const atRight = strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 2;
-    let peekLeft = false, peekRight = false;
-    for (const c of strip.children) {
-      const r = c.getBoundingClientRect();
-      // 只统计部分可见且被边缘裁切的卡片: 已完全滚出视口左/右外的前序、后序卡片不计,
-      // 否则吸附到下一组时前序组仍留在视口外的负偏移会被误判成左侧露头。
-      if (r.right > sr.left && r.left < sr.left - 8) peekLeft = true;
-      if (r.left < sr.right && r.right > sr.right + 8) peekRight = true;
-    }
-    wrap.classList.toggle('can-left', !atLeft && peekLeft);
-    wrap.classList.toggle('can-right', !atRight && peekRight);
-  };
   let suppressSync = false;
   const scrollToCategory = cat => {
     const groupIdx = all.map((w, i) => wpCatOf(w.kind) === cat ? i : -1).filter(i => i >= 0);
@@ -2628,7 +2607,6 @@ function renderWallpapers() {
   // 横滑时按当前最靠左露出的卡片分类回写高亮(同电视端卡片落焦 onFocusCategory 回写)。
   let scrollTick = false;
   const onStripScroll = () => {
-    updateEdgeFade();
     if (suppressSync || scrollTick) return;
     scrollTick = true;
     requestAnimationFrame(() => {
@@ -2654,7 +2632,7 @@ function renderWallpapers() {
       b.setAttribute('aria-checked', key === wpTab ? 'true' : 'false');
       b.appendChild(el('span', '', t(labelKey)));
       // 点页签: 只切高亮并把全量列表滚动定位到该分组, 不筛选、不重建列表(同电视端)。
-      b.onclick = () => { if (wpTab === key) return; wpTab = key; syncWpTabs(); scrollToCategory(key); updateEdgeFade(); };
+      b.onclick = () => { if (wpTab === key) return; wpTab = key; syncWpTabs(); scrollToCategory(key); };
       tabsBar.appendChild(b);
     });
   }
@@ -2662,7 +2640,7 @@ function renderWallpapers() {
   // 整条轮播重建后滚动条回到最左: 按当前 Tab 分组直接写 scrollLeft 定位(scrollIntoView 的
   // inline 居中在部分安卓 WebView 横向不生效), 与页签高亮同一依据, 避免高亮落在别的组、列表却停在首部。
   // 首帧卡片宽度可能还没布局稳, 单帧 rAF 算出的 left 偏 0; 双帧 + 一次延时兜底, 确保布局稳定后再定位。
-  const locate = () => { scrollToCategory(wpTab); updateEdgeFade(); };
+  const locate = () => { scrollToCategory(wpTab); };
   wpLocate = locate;
   requestAnimationFrame(() => requestAnimationFrame(locate));
   setTimeout(locate, 120);
