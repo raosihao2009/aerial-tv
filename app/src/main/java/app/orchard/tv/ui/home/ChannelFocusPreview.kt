@@ -1711,7 +1711,7 @@ private fun requestQn(sourceId: String): Int {
     return if (q == LiveQualityOptions.AUTO_QN) 0 else q
 }
 
-/** 设备是否具备 HEVC(H.265) 解码器(硬解或软解均可); 探测失败保守按支持处理, 不误剔能解的设备。 */
+/** 设备是否具备 HEVC(H.265) 解码器(硬解或软解均可); 仅用于过滤 HLS 里的 HEVC 行。探测失败保守按支持处理, 不误剔能解的设备。直连 FLV 的 HEVC 受容器限制单独剔除, 不走这里。 */
 private val hevcDecoderSupported: Boolean by lazy {
     runCatching {
         val list = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS)
@@ -1749,8 +1749,13 @@ private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<Str
             for (k in 0 until codecs.length()) {
                 val codec = codecs.getJSONObject(k)
                 val codecName = codec.optString("codec_name", "avc")
-                // 设备解不了 HEVC 时, 选流阶段直接剔除所有 hevc 行, 避免起播才撞 3003 白耗一轮。
-                if (codecName == "hevc" && !hevcDecoderSupported) continue
+                val isHevc = codecName == "hevc"
+                // 直连(FLV)里的 HEVC: media3 FlvExtractor 不识别 FLV 内 HEVC(codec id 12), 起播必撞 3003
+                // "Video format not supported: 12"; 实测同一路 HEVC 走 HLS(ts) 可正常解码。故直连 HEVC
+                // 一律剔除, 不再让它占直连坑位; HEVC 只保留 HLS 兜底。
+                if (isDirect && isHevc) continue
+                // HLS 行: 仅当设备完全没有 HEVC 解码器时才剔除(容器解复用没问题, 卡在硬解/软解)。
+                if (isHls && isHevc && !hevcDecoderSupported) continue
                 val uiArr = codec.getJSONArray("url_info")
                 val baseUrl = codec.getString("base_url")
                 val qn = codec.optInt("current_qn", 0)
