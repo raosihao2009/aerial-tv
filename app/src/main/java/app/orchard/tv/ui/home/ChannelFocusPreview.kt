@@ -264,6 +264,12 @@ fun ChannelFocusPreview(
         return p.playbackState == Player.STATE_READY && !st.paused
     }
 
+    /** 旧源(切换前本来在播的那一路)是否已被后台轮询确认下播(liveStatus==2)。 */
+    fun oldSourceOffline(): Boolean {
+        val oldId = playingSourceId ?: return false
+        return sourcesNow().firstOrNull { it.id == oldId }?.liveStatus == 2
+    }
+
     /** 离 [origin] 最近的开播源(排除 [exclude]); liveStatus==1 才算开播。 */
     fun nearestLive(exclude: Set<String>): LiveSource? {
         val list = sourcesNow()
@@ -919,7 +925,7 @@ fun ChannelFocusPreview(
             DiagLog.i("直播预览: 取流地址解析失败")
             setLoading(false, "取流失败")
             val offline = withContext(Dispatchers.IO) { checkIfOffline(source, context) }
-            if (player != null) {
+            if (player != null && !oldSourceOffline()) {
                 // 切换源失败：回退到旧源(本来就在播), 把刚才停下的声音放回来
                 player?.playWhenReady = true
                 playingSourceId?.let { onRevert(it) }
@@ -929,10 +935,11 @@ fun ChannelFocusPreview(
                 }
                 onRevertFail()
             } else {
-                // 首次加载失败: 下播则就近顺延下一个开播源, 非下播走备用源兜底
-                DiagLog.event("直播预览: 首次加载失败, 切换到下一个可用源")
-                val target = pickNextLiveOrLeave(source?.id, offline)
-                if (target != null) showToast(failureToast(offline = offline, hasOld = false, fallbackLabel = target))
+                // 首次加载失败, 或旧源也已下播: 下播则就近顺延下一个开播源, 非下播走备用源兜底。
+                // 旧源已下播时不能退回死路——退回后 player 绑死路, effect 走"已在播放"跳过不再重试。
+                DiagLog.event("直播预览: 加载失败, 切换到下一个可用源")
+                val target = pickNextLiveOrLeave(source?.id, offline || oldSourceOffline())
+                if (target != null) showToast(failureToast(offline = offline || oldSourceOffline(), hasOld = false, fallbackLabel = target))
             }
             // 失败路径没走到成功切换的 reset, 这里补回, 避免下次用户主动切源被 suppress
             suppressSwitchToast = false
@@ -1161,7 +1168,7 @@ fun ChannelFocusPreview(
                         ready = true
                         // 失败回退/换源是状态交接: 清掉旧的看门狗嫌疑持有, 别让它挡住新一路的遮罩撤销。
                         suspectHeld.set(false)
-                        if (hasOld) {
+                        if (hasOld && !oldSourceOffline()) {
                             // 切换源失败: 回退到旧源(本来就在播)
                             setLoading(false, "错误回退旧源")
                             playingSourceId?.let { onRevert(it) }
@@ -1172,11 +1179,12 @@ fun ChannelFocusPreview(
                             onRevertFail()
                             onStatusRefresh()
                         } else {
-                            // 当前源播不了: 下播则就近顺延下一个开播源, 非下播走备用源兜底
+                            // 当前源播不了, 或旧源也已下播: 下播则就近顺延下一个开播源, 非下播走备用源兜底。
+                            // 旧源已下播时不能退回死路——退回后 player 绑死路, effect 走"已在播放"跳过不再重试。
                             setLoading(false, "错误换下一个可用源")
-                            DiagLog.i("播放器错误: 当前源失败, 切换到下一个可用源")
-                            val target = pickNextLiveOrLeave(source?.id, offline)
-                            if (target != null) showToast(failureToast(offline = offline, hasOld = false, fallbackLabel = target, decodeFail = fatalDecoder))
+                            DiagLog.i("播放器错误: 当前源失败, 切换到下一个可用源(旧源已下播=${oldSourceOffline()})")
+                            val target = pickNextLiveOrLeave(source?.id, offline || oldSourceOffline())
+                            if (target != null) showToast(failureToast(offline = offline || oldSourceOffline(), hasOld = false, fallbackLabel = target, decodeFail = fatalDecoder))
                         }
                         suppressSwitchToast = false
                         return@launch

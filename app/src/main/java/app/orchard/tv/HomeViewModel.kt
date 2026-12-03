@@ -258,6 +258,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** 刚选中、还在等新流加载的源; 成功开播才提交为 currentLiveSourceId, 失败则丢弃 */
     var pendingLiveSourceId by mutableStateOf<String?>(null); private set
 
+    /** 当前记忆路连续被判下播的轮次: 防抖, 避开单轮网络抖动/API限流误报后静默换源。 */
+    private var offlineStreakId: String? = null
+    private var offlineStreakCount = 0
+    /** 连续多少轮轮询确认下播才就近校正; 每轮约 30s, 两轮即约 1 分钟。 */
+    private val offlineStreakRounds = 2
+
     /**
      * 一级菜单当前焦点停留的直播预览卡 source id; 焦点不在直播卡(或浮层打开)时为空串。
      * 与 currentLiveSourceId(上次成功起流的记忆)区分: 手机端判断"正在看哪一路"以焦点为准,
@@ -408,9 +414,25 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     app.orchard.tv.system.DiagLog.i("直播状态: 一批完成 $results")
                 }
             }
-            // 注意: 这里不再因为 liveStatus==2 就自动切 currentLiveSourceId。
-            // 后台轮询可能因网络抖动/API限流误报下播, 静默切走会让用户回来发现源被换了。
-            // 真正下播由 ChannelFocusPreview 加载失败时的 onFallback 处理。
+            // 防抖就近校正: 当前记忆路连续 N 轮确认下播, 且正在前台预览、没有正在起流的新源时,
+            // 就近挑一路仍开播的源切过去。全灭就不动, 留给预览侧进待机壁纸; 不在前台预览也不静默换。
+            val cur = liveSources.firstOrNull { it.id == currentLiveSourceId }
+            if (cur != null) {
+                val offlineNow = cur.liveStatus == 2
+                when {
+                    offlineNow && offlineStreakId == cur.id -> offlineStreakCount++
+                    offlineNow -> { offlineStreakId = cur.id; offlineStreakCount = 1 }
+                    else -> { offlineStreakId = null; offlineStreakCount = 0 }
+                }
+                if (offlineNow && offlineStreakCount >= offlineStreakRounds && livePlaying && pendingLiveSourceId == null) {
+                    val next = nearestLiveFromCurrent(cur.id)
+                    if (next != null) {
+                        app.orchard.tv.system.DiagLog.i("直播状态: ${cur.id} 连续 $offlineStreakCount 轮下播, 就近切到 ${next.id}")
+                        pickLiveSource(next.id)
+                        offlineStreakId = null; offlineStreakCount = 0
+                    }
+                }
+            }
         } finally {
             statusCheckBusy.set(false)
         }
@@ -431,6 +453,15 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun pickLiveSource(id: String) {
         if (liveSources.none { it.id == id }) return
         pendingLiveSourceId = id
+    }
+
+    /** 从当前记忆路出发, 挑列表索引距离最近的一路仍开播源; 全灭返回 null。 */
+    private fun nearestLiveFromCurrent(excludeId: String?): LiveSource? {
+        val list = liveSources
+        val origin = list.indexOfFirst { it.id == currentLiveSourceId }.let { if (it < 0) 0 else it }
+        return list.withIndex()
+            .filter { (_, s) -> s.id != excludeId && s.liveStatus == 1 }
+            .minByOrNull { (i, _) -> kotlin.math.abs(i - origin) }?.value
     }
 
     /** 新流开播成功: 提交选中态并落盘 */
