@@ -1222,7 +1222,8 @@ fun ChannelFocusPreview(
             st.ready = true
             DiagLog.i(
                 "直播预览: 就绪 id=${source.id} 耗时=${System.currentTimeMillis() - waitStart}ms " +
-                    "state=${exo.playbackState}",
+                    "state=${exo.playbackState} pos=${exo.currentPosition} buf=${exo.bufferedPosition} " +
+                    "span=${exo.bufferedPosition - exo.currentPosition}",
             )
             // 加载完了人却已经不在前台(去了别的应用): 不开播, 直接丢弃。以前这里照常
             // playWhenReady=true, 后果就是"直播从零加载时进了别的 app, 声音还在响"。
@@ -1433,14 +1434,19 @@ fun ChannelFocusPreview(
                     val lo = p.currentLiveOffset
                     val loText = if (lo == androidx.media3.common.C.TIME_UNSET) "n/a" else "${lo}ms"
                     val span = p.bufferedPosition - p.currentPosition
-                    val uri = p.currentMediaItem?.localConfiguration?.uri?.toString() ?: ""
+                    val rawUri = p.currentMediaItem?.localConfiguration?.uri?.toString() ?: ""
+                    // 只取 host+path 末段, 截断签名 query, 便于核对真实协议与节点
+                    val shortUri = rawUri.substringBefore("?").substringAfterLast("/")
                     val proto = when {
-                        uri.contains("m3u8", true) -> "hls"
-                        uri.contains("flv", true) -> "flv"
-                        uri.contains("mp4", true) -> "fmp4"
+                        shortUri.contains("m3u8", true) -> "hls"
+                        shortUri.contains("flv", true) -> "flv"
+                        shortUri.contains("mp4", true) -> "fmp4"
                         else -> "?"
                     }
-                    DiagLog.i("直播预览: 心跳快照 id=${s.id} liveOffset=$loText span=${span}ms live=${p.isCurrentMediaItemLive} proto=$proto")
+                    val rendered = try {
+                        (p.videoDecoderCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0L).toLong()
+                    } catch (t: Throwable) { 0L }
+                    DiagLog.i("直播预览: 心跳快照 id=${s.id} liveOffset=$loText span=${span}ms live=${p.isCurrentMediaItemLive} proto=$proto file=$shortUri rendered=$rendered")
                 } catch (t: Throwable) { }
                 // 残留兜底: 本轮已有实质进展(位置在走/解码器在出帧), 遮罩却还挂着, 多半是撤销回调
                 // 被守卫条件漏掉的残留。非重载/恢复/嫌疑持有态下主动撤下, 别让加载卡片一直盖在画面上。
