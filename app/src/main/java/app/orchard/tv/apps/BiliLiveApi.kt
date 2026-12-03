@@ -28,7 +28,7 @@ object BiliLiveApi {
     /** 请求 play info, 返回响应的 data 节点; 失败为 null。qn=0 表示不指定档。 */
     fun playInfo(roomId: Long, qn: Int = 0): JSONObject? = runCatching {
         val api = "https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo?room_id=$roomId" +
-            "&protocol=0,1&format=0,1&codec=0,1&qn=$qn&platform=web"
+            "&protocol=0,1&format=0,1,2&codec=0,1&qn=$qn&platform=web"
         val c = URL(api).openConnection() as HttpURLConnection
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
         c.setRequestProperty("Referer", "https://live.bilibili.com/")

@@ -34,11 +34,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.orchard.tv.LiveSource
 import app.orchard.tv.R
 import app.orchard.tv.ui.BootVeil
@@ -407,7 +408,7 @@ fun ChannelFocusPreview(
             try {
                 val nextUrl = streamCache[cur?.url ?: ""]?.cycleNext()
                 DiagLog.event("直播预览: 短窗口反复缓冲, 主动换下一路候选 id=$sid")
-                val nextHls = nextUrl?.let { buildHlsMediaSource(it, cur?.isBilibiliStream ?: false, context) }
+                val nextHls = nextUrl?.let { buildLiveMediaSource(it, cur?.isBilibiliStream ?: false, context) }
                 if (nextHls != null) {
                     currentExpiresAt = parseExpires(nextUrl ?: "")
                     runCatching { p.setMediaSource(nextHls); p.prepare() }
@@ -568,7 +569,7 @@ fun ChannelFocusPreview(
                         url = cands.pollNext()!!
                     }
                     DiagLog.event("直播预览: ${stalled.id} 原地重载, 第 $rounds 轮 ${cands?.index ?: 0}/${cands?.urls?.size ?: 0} 路候选")
-                    val hls = buildHlsMediaSource(url, stalled.isBilibiliStream, context)
+                    val hls = buildLiveMediaSource(url, stalled.isBilibiliStream, context)
                     // 不 release、不暂停: 上一轮最后一帧留在转圈图下面, 新流就绪后直接续播
                     val prepareAt = System.currentTimeMillis()
                     lastFirstFrameAt = 0L
@@ -704,7 +705,7 @@ fun ChannelFocusPreview(
                 val next = fresh.firstOrNull() ?: return@launch
                 // 新签名候选入缓存, 供后续原地重载轮换, 不消耗旧的那批快过期地址。
                 streamCache[s.url ?: ""] = StreamCandidates(fresh)
-                val hls = buildHlsMediaSource(next, s.isBilibiliStream, context)
+                val hls = buildLiveMediaSource(next, s.isBilibiliStream, context)
                 val prepareAt = System.currentTimeMillis()
                 lastFirstFrameAt = 0L
                 val renderBase = try {
@@ -965,7 +966,7 @@ fun ChannelFocusPreview(
         var readyListener: Player.Listener? = null
         try {
         lastFirstFrameAt = 0L
-        val hls = buildHlsMediaSource(streamUrl, source.isBilibiliStream, context)
+        val hls = buildLiveMediaSource(streamUrl, source.isBilibiliStream, context)
 
         // 等待新流READY且缓冲足够(至少3秒)再切换，避免开播后卡缓冲
         var ready = false
@@ -1175,7 +1176,7 @@ fun ChannelFocusPreview(
                     val attempt = retryCount
                     kotlinx.coroutines.delay(1500L * attempt)
                     val nextUrl = streamCache[source.url ?: ""]?.cycleNext()
-                    val nextHls = nextUrl?.let { buildHlsMediaSource(it, source.isBilibiliStream, context) } ?: hls
+                    val nextHls = nextUrl?.let { buildLiveMediaSource(it, source.isBilibiliStream, context) } ?: hls
                     currentExpiresAt = parseExpires(nextUrl ?: "")
                     runCatching {
                         p.setMediaSource(nextHls)
@@ -1635,13 +1636,20 @@ private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<Str
         return@runCatching emptyList()
     }
     val streams = bodyData.getJSONObject("playurl_info").getJSONObject("playurl").getJSONArray("stream")
-    data class StreamItem(val qn: Int, val url: String)
+    data class StreamItem(val qn: Int, val url: String, val direct: Boolean)
     val all = mutableListOf<StreamItem>()
     for (i in 0 until streams.length()) {
-        val s = streams.getJSONObject(i); if (s.optString("protocol_name") != "http_hls") continue
+        val s = streams.getJSONObject(i)
+        val protocol = s.optString("protocol_name", "")
+        // http_stream 为直连流(FLV/fmp4, 低延迟); http_hls 为 HLS(ts) 兜底。两种协议都收。
+        val isDirect = protocol == "http_stream"
+        val isHls = protocol == "http_hls"
+        if (!isDirect && !isHls) continue
         val fmts = s.getJSONArray("format")
         for (j in 0 until fmts.length()) {
-            val f = fmts.getJSONObject(j); if (f.optString("format_name") != "ts") continue
+            val f = fmts.getJSONObject(j)
+            // HLS 只收 ts; 直连流不过滤 format(flv/fmp4 都保留)。
+            if (isHls && f.optString("format_name") != "ts") continue
             val codecs = f.getJSONArray("codec")
             for (k in 0 until codecs.length()) {
                 val codec = codecs.getJSONObject(k)
@@ -1651,7 +1659,7 @@ private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<Str
                 // 同一 codec 下的每个 CDN host 都是一条独立候选, 重载时先换备用节点
                 for (u in 0 until uiArr.length()) {
                     val ui = uiArr.getJSONObject(u)
-                    all.add(StreamItem(qn, ui.getString("host") + baseUrl + ui.getString("extra")))
+                    all.add(StreamItem(qn, ui.getString("host") + baseUrl + ui.getString("extra"), isDirect))
                 }
             }
         }
@@ -1665,9 +1673,9 @@ private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<Str
         else -> all.filter { it.qn <= targetQn }.maxByOrNull { it.qn } ?: all.maxByOrNull { it.qn }
     }
     val selectedQn = selected?.qn ?: -1
-    // 候选顺序: 选中档的各 CDN host 在前(先换备用节点, 不降压画质), 其它档按 qn 降序在后兜底。
-    val head = all.filter { it.qn == selectedQn }
-    val tail = all.filter { it.qn != selectedQn }.sortedByDescending { it.qn }
+    // 候选顺序: 选中档在前(先换备用节点, 不降压画质), 其它档按 qn 降序兜底; 同组内直连(FLV/fmp4)优先于 HLS。
+    val head = all.filter { it.qn == selectedQn }.sortedByDescending { it.direct }
+    val tail = all.filter { it.qn != selectedQn }.sortedByDescending { it.qn }.sortedByDescending { it.direct }
     val ordered = head + tail
     LiveQualityOptions.setActiveQn(sourceId, ordered.first().qn)
     ordered.map { it.url }
@@ -1769,8 +1777,8 @@ private fun playerStateName(state: Int): String = when (state) {
     else -> "STATE_$state"
 }
 
-/** 共用的 HLS 媒体源构造: 初始起播和原地重载走同一套请求头/超时, 避免两处各写一份漂移。 */
-private fun buildHlsMediaSource(url: String, isBili: Boolean, context: android.content.Context): HlsMediaSource {
+/** 共用的直播媒体源构造: 初始起播和原地重载走同一套请求头/超时, 避免两处各写一份漂移。 */
+private fun buildLiveMediaSource(url: String, isBili: Boolean, context: android.content.Context): MediaSource {
     val factory = DefaultHttpDataSource.Factory()
         .setUserAgent("Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36")
         // 单片连接/读取超时 10s->5s: 某片卡住时别把缓冲拖空, 快速失败交给换路/重试。
@@ -1781,7 +1789,8 @@ private fun buildHlsMediaSource(url: String, isBili: Boolean, context: android.c
             "Cookie" to BiliLiveApi.cookieHeader()
         ))
     }
-    return HlsMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(Uri.parse(url)))
+    // 默认工厂按 URL/内容识别: .flv/.fmp4 走 extractor 直连, .m3u8 走 HLS; 直连流延迟更低。
+    return DefaultMediaSourceFactory(factory).createMediaSource(MediaItem.fromUri(Uri.parse(url)))
 }
 
 /**
