@@ -70,12 +70,14 @@ object Sounds {
     private fun ownPool(): SoundPool? {
         pool?.let { return it }
         val context = app ?: return null
+        // TCL dumpsys audio 实测: 我们的 SoundPool(piid 对应本 App)attr 仍是
+        // USAGE_ASSISTANCE_SONIFICATION, setLegacyStreamType 不改变服务端记录的 usage, 路由只认 usage;
+        // 该 ROM 把 sonification 并进了媒体流, 按键音随媒体滑块走。改用 USAGE_NOTIFICATION 走独立通知流
+        // (标准映射 STREAM_NOTIFICATION), 与媒体音量解耦; legacyStreamType 同步指通知流作兼容兜底。
         val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            // 显式绑死系统音效流: TCL ROM 把 sonification 用法并进了 STREAM_MUSIC, 按键音跟着媒体滑块走;
-            // 当贝把它映射到独立音效流所以不复现。legacyStreamType=STREAM_SYSTEM 强制脱离媒体流, 与媒体音量解耦。
-            .setLegacyStreamType(AudioManager.STREAM_SYSTEM)
+            .setLegacyStreamType(AudioManager.STREAM_NOTIFICATION)
             .build()
         return SoundPool.Builder().setMaxStreams(3).setAudioAttributes(attrs).build().also {
             move = it.load(context, R.raw.ui_move, 1)
