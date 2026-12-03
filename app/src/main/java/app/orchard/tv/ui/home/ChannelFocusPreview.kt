@@ -954,10 +954,11 @@ fun ChannelFocusPreview(
             .setLoadControl(
                 androidx.media3.exoplayer.DefaultLoadControl.Builder()
                     // 低延迟取向: 缓冲余量收窄, 不囤积长缓冲, 压低端到端直播延迟。
-                    // - minBuffer 2s / maxBuffer 10s: 够吸收短暂抖动即可, 不再囤 30s;
+                    // - minBuffer 1.5s / maxBuffer 6s: 实测稳态囤积峰值近 12s、liveOffset 钉在 9.9s,
+                    //   压到 6s(约 1.5 个 4s 分片)吸收短暂抖动即可, 不再囤满 10s;
                     // - bufferForPlayback 1s: 起播/切源尽量快;
                     // - bufferForPlaybackAfterRebuffer 1.5s: 卡缓冲后较快回到播放。
-                    .setBufferDurationsMs(2000, 10000, 1000, 1500)
+                    .setBufferDurationsMs(1500, 6000, 1000, 1500)
                     // 不保留回放 back-buffer，省内存(直播不需要回看)
                     .setBackBuffer(0, false)
                     .build()
@@ -1081,7 +1082,7 @@ fun ChannelFocusPreview(
                 val segment404 = httpProbe != null && httpProbe.responseCode == 404 && !httpProbe.isManifest
                 lastErrorIsBadHttp = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && !segment404
                 val cause = error.cause?.let { " cause=${it.javaClass.simpleName}: ${it.message}" } ?: ""
-                DiagLog.i("播放器错误: ${error.errorCodeName}(${error.errorCode}) ${error.message ?: ""}$cause, 第 $retryCount 次重试")
+                DiagLog.i("播放器错误: ${error.errorCodeName}(${error.errorCode}) ${error.message ?: ""}$cause, 第 $retryCount 次重试 url=${uriTail(httpProbe?.url)}")
                 if (segment404) DiagLog.i("播放器错误: 切片 404(清单仍在), 按瞬时抖动换候选, 不判整路失效 url=${httpProbe?.url}")
                 // 恢复中(正在转圈换地址): 这一路的失败只交回重载循环换下一路,
                 // 不在这里弹提示、不在这里升格切源, 免得一轮几路地址各弹一次"失效"。
@@ -1176,6 +1177,7 @@ fun ChannelFocusPreview(
                     val attempt = retryCount
                     kotlinx.coroutines.delay(1500L * attempt)
                     val nextUrl = streamCache[source.url ?: ""]?.cycleNext()
+                    DiagLog.i("直播预览: 错误重试换候选 id=${source.id} file=${uriTail(nextUrl)}")
                     val nextHls = nextUrl?.let { buildLiveMediaSource(it, source.isBilibiliStream, context) } ?: hls
                     currentExpiresAt = parseExpires(nextUrl ?: "")
                     runCatching {
@@ -1185,7 +1187,7 @@ fun ChannelFocusPreview(
                 }
             }
         }
-        DiagLog.i("直播预览: 开始起流 id=${source.id}")
+        DiagLog.i("直播预览: 开始起流 id=${source.id} file=${uriTail(streamUrl)}")
         exo.addListener(readyListener!!)
         exo.setMediaSource(hls)
         exo.prepare()
@@ -1436,7 +1438,7 @@ fun ChannelFocusPreview(
                     val span = p.bufferedPosition - p.currentPosition
                     val rawUri = p.currentMediaItem?.localConfiguration?.uri?.toString() ?: ""
                     // 只取 host+path 末段, 截断签名 query, 便于核对真实协议与节点
-                    val shortUri = rawUri.substringBefore("?").substringAfterLast("/")
+                    val shortUri = uriTail(rawUri)
                     val proto = when {
                         shortUri.contains("m3u8", true) -> "hls"
                         shortUri.contains("flv", true) -> "flv"
@@ -1787,6 +1789,10 @@ private fun extractHttpError(error: PlaybackException): HttpErrorProbe? {
 /** 从取流地址解析 B 站签名过期时间(秒级 epoch); 无 expires 参数返回 -1。 */
 private fun parseExpires(url: String): Long =
     Regex("[?&]expires=(\\d+)").find(url)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: -1L
+
+/** 取 URL 的 host+path 末段文件名(截断签名 query), 供日志核对实际协议/节点; 空则返回 ?。 */
+private fun uriTail(url: String?): String =
+    url?.substringBefore("?")?.substringAfterLast("/")?.ifBlank { "?" } ?: "?"
 
 /** 播放器状态码转中文短名, 诊断日志用; 未知状态回退原始数字。 */
 private fun playerStateName(state: Int): String = when (state) {
