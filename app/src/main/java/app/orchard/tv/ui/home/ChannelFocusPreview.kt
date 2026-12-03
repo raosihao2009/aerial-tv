@@ -273,6 +273,18 @@ fun ChannelFocusPreview(
             ?.value
     }
 
+    /** 全灭待机: 释放直播播放器、把预览位退回壁纸; 焦点仍留在直播卡, 等轮询到开播源自动唤醒。 */
+    fun enterIdleWallpaper() {
+        player?.release(); player = null
+        st.ready = false
+        st.loading = false
+        if (!idleWallpaper) {
+            idleWallpaper = true
+            onIdleChange(true)
+        }
+        onGlobalToast("所有直播卡片均已下播，请欣赏壁纸")
+    }
+
     /**
      * 起流失败后的就近顺延: 确属下播([offline])时, 在本轮已试过的候选之外挑最近的开播源切过去;
      * 挑不到说明所有可选直播源都已下播/起不来, 进入全灭待机壁纸态(焦点仍留在直播卡, 等开播
@@ -294,18 +306,6 @@ fun ChannelFocusPreview(
             return null
         }
         return onFallback()
-    }
-
-    /** 全灭待机: 释放直播播放器、把预览位退回壁纸; 焦点仍留在直播卡, 等轮询到开播源自动唤醒。 */
-    fun enterIdleWallpaper() {
-        player?.release(); player = null
-        st.ready = false
-        st.loading = false
-        if (!idleWallpaper) {
-            idleWallpaper = true
-            onIdleChange(true)
-        }
-        onGlobalToast("所有直播卡片均已下播，请欣赏壁纸")
     }
 
     /** 待机唤醒: 退出待机态、清空本轮死候选, 就近切到刚开播的源。 */
