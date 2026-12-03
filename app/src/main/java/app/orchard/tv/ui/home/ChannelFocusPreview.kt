@@ -990,9 +990,12 @@ fun ChannelFocusPreview(
             override fun onRenderedFirstFrame() {
                 lastFirstFrameAt = System.currentTimeMillis()
                 DiagLog.i("直播预览: 首帧 id=${source.id} player=${if (player === exo) "已绑定" else "未绑定"}")
-                // 出帧兜底: 真出画面后遮罩若仍残留(非起流等待/重载恢复/嫌疑持有态), 主动撤下, 不把加载卡片盖在画面上。
-                if (!st.disposed && st.ready && !recovering.get() && !reloadBusy.get() && !suspectHeld.get()) {
+                // 出帧兜底: 真出画面后遮罩若仍残留, 主动撤下。重载/恢复真忙态保留; 嫌疑持有在出帧后解除。
+                if (!st.disposed && st.ready && !recovering.get() && !reloadBusy.get()) {
+                    if (suspectHeld.get()) suspectHeld.set(false)
                     setLoading(false, "首帧出帧兜底")
+                } else if (st.loading) {
+                    DiagLog.i("直播预览: 首帧出帧但遮罩保留 ready=${st.ready} recovering=${recovering.get()} reload=${reloadBusy.get()} suspect=${suspectHeld.get()} id=${source.id}")
                 }
             }
             override fun onIsLoadingChanged(isLoading: Boolean) {
@@ -1156,6 +1159,8 @@ fun ChannelFocusPreview(
                         }
                         // 下播或重试耗尽: 标记ready=true取消15s超时协程, 避免超时再触发一次onFallback
                         ready = true
+                        // 失败回退/换源是状态交接: 清掉旧的看门狗嫌疑持有, 别让它挡住新一路的遮罩撤销。
+                        suspectHeld.set(false)
                         if (hasOld) {
                             // 切换源失败: 回退到旧源(本来就在播)
                             setLoading(false, "错误回退旧源")
@@ -1304,6 +1309,7 @@ fun ChannelFocusPreview(
             if (player != null) {
                 // 切换源失败: 回退到旧源(本来就在播), 把刚才停下的声音放回来
                 player?.playWhenReady = true
+                suspectHeld.set(false)
                 setLoading(false, "未就绪回退旧源")
                 val offline = withContext(Dispatchers.IO) { checkIfOffline(source, context) }
                 playingSourceId?.let { onRevert(it) }
@@ -1453,11 +1459,18 @@ fun ChannelFocusPreview(
                     val rendered = try {
                         (p.videoDecoderCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0L).toLong()
                     } catch (t: Throwable) { 0L }
-                    DiagLog.i("直播预览: 心跳快照 id=${s.id} liveOffset=$loText span=${span}ms live=${p.isCurrentMediaItemLive} proto=$proto file=$shortUri rendered=$rendered")
+                    DiagLog.i("直播预览: 心跳快照 id=${s.id} liveOffset=$loText span=${span}ms live=${p.isCurrentMediaItemLive} proto=$proto file=$shortUri rendered=$rendered " +
+                        "loading=${st.loading} suspect=${suspectHeld.get()} reload=${reloadBusy.get()} recovering=${recovering.get()} " +
+                        "stall=${stallBusy.get()} netWait=${netWaitBusy.get()} isLoading=${p.isLoading}")
                 } catch (t: Throwable) { }
                 // 残留兜底: 本轮已有实质进展(位置在走/解码器在出帧), 遮罩却还挂着, 多半是撤销回调
-                // 被守卫条件漏掉的残留。非重载/恢复/嫌疑持有态下主动撤下, 别让加载卡片一直盖在画面上。
-                if (st.loading && !recovering.get() && !reloadBusy.get() && !suspectHeld.get()) {
+                // 被守卫条件漏掉的残留。重载/恢复/救场/等网络等真忙态在心跳入口就已跳过; 能走到
+                // 这里说明流是健康的, 看门狗嫌疑只是临时标记, 连续出帧足以解除, 不再让它顶住撤图。
+                if (st.loading) {
+                    if (suspectHeld.get()) {
+                        DiagLog.i("直播预览: 健康出帧解除嫌疑持有, 撤残留遮罩 id=${s.id}")
+                        suspectHeld.set(false)
+                    }
                     setLoading(false, "心跳出帧残留兜底")
                 }
             }

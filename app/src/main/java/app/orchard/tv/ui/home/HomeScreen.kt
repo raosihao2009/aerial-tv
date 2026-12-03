@@ -449,7 +449,12 @@ fun HomeScreen(
             else -> 1f
         },
         animationSpec = androidx.compose.animation.core.tween(UI_FADE_MS, easing = Motion.EaseInOut), label = "uiAlpha")
-    LaunchedEffect(channelPreviewVisible) { vm.livePlaying = channelPreviewVisible; liveReadyState.value = false }
+    LaunchedEffect(channelPreviewVisible) {
+        vm.livePlaying = channelPreviewVisible
+        liveReadyState.value = false
+        // 预览收起时外层加载态一并复位: 双保险, 防止预览组件回调没送达导致胶囊残留在屏上。
+        if (!channelPreviewVisible) liveLoadingState.value = false
+    }
 
     // 把一级菜单当前焦点停留的直播预览卡 id 同步给 ViewModel, 供手机端判断"正在看哪一路"。
     // 兜底: 焦点被播放器/浮层短暂接管、但预览仍在出流时, 回退当前正在播的这一路; 浮层打开也
