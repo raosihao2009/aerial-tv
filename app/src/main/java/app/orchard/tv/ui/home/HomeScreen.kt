@@ -109,6 +109,7 @@ import app.orchard.tv.ui.components.diagLayer
 import androidx.compose.runtime.snapshotFlow
 import app.orchard.tv.system.DiagLog
 import app.orchard.tv.system.LaunchFallback
+import app.orchard.tv.system.NetKind
 import app.orchard.tv.system.SystemProbe
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -498,6 +499,18 @@ fun HomeScreen(
     // 焦点在IPTV卡片时立即检测一次直播状态, 然后每30秒刷新; 其他场景刷新后重置计时
     // 抽到独立 composable 里读 liveStatusTickState，tick 变化只重组这个小节点，不带动整棵树。
     LiveStatusPollingEffect(channelPreviewVisible, liveStatusTickState, vm)
+    // 网络恢复事件: 离线回到在线时立即补刷一轮直播状态, 不必干等下一个 30s 轮询。
+    // 复用 vm.network(由 MainActivity 的 ConnectivityManager 回调回写), 不另注册系统回调。
+    var prevOffline by remember { mutableStateOf(vm.network.kind == NetKind.Offline) }
+    LaunchedEffect(vm.network.kind) {
+        val offline = vm.network.kind == NetKind.Offline
+        if (prevOffline && !offline && channelPreviewVisible) {
+            DiagLog.i("直播状态: 网络恢复, 立即刷新一轮")
+            vm.checkLiveStatuses()
+            liveStatusTickState.value++
+        }
+        prevOffline = offline
+    }
     // 二级菜单打开时如果有未知状态的源, 也触发一次检测
     LaunchedEffect(overlay is Overlay.LiveSourceMenu) {
         if (overlay is Overlay.LiveSourceMenu) {
