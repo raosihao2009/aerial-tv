@@ -1583,11 +1583,25 @@ private suspend fun resolveCandidates(source: LiveSource, context: android.conte
     probeAndOrder(raw, source.isBilibiliStream)
 }
 
+/** 单路探速结果: reachable 是否可达, latency 延迟ms(不可达=MAX), code HTTP响应码(-1=握手回退/无码)。 */
+private data class Probe(val reachable: Boolean, val latency: Long, val code: Int)
+
+/** URL 协议归类: m3u8=hls, flv/fmp4 为直连。 */
+private fun urlProto(u: String): String = when {
+    u.contains("m3u8", true) -> "hls"
+    u.contains("flv", true) -> "flv"
+    u.contains("mp4", true) -> "fmp4"
+    else -> "?"
+}
+
+/** URL 编码归类: 文件名带 hevc/h265 记 hevc, 其余按 avc。 */
+private fun urlCodec(u: String): String =
+    if (u.contains("hevc", true) || u.contains("h265", true)) "hevc" else "avc"
+
 /**
- * 起流前轻量探速: 并发对各候选节点发一次 HEAD 读响应码, [PROBE_BUDGET_MS] 内按可达性+延迟排序。
- * 2xx/3xx 判可达; 403/404/5xx 判不可达沉底(对齐 BT 起播前 HEAD 探活)。
- * 首路原本置顶守住已选画质档; 但首路若探测不可达, 让位给可达节点, 不再把坏节点钉在第一路硬撞 403。
- * 预算内无一路应答, 直接回退原序。
+ * 起流前轻量探速: 并发对各候选发一次 HEAD 读响应码, [PROBE_BUDGET_MS] 内排序。
+ * 直连(flv/fmp4)优先于 HLS, 同协议组内按可达性+延迟; 403/404/5xx 沉底。
+ * 首路原本置顶守住已选画质档; 首路不可达时让位可达节点。预算内无应答回退原序。
  */
 private suspend fun probeAndOrder(urls: List<String>, isBili: Boolean): List<String> {
     if (urls.size <= 1) return urls
@@ -1595,27 +1609,38 @@ private suspend fun probeAndOrder(urls: List<String>, isBili: Boolean): List<Str
         withContext(Dispatchers.IO) {
             coroutineScope {
                 urls.mapIndexed { i, u ->
-                    async { i to runCatching { connectProbe(u, isBili) }.getOrDefault(Long.MAX_VALUE) }
+                    async { i to runCatching { connectProbe(u, isBili) }.getOrDefault(Probe(false, Long.MAX_VALUE, -1)) }
                 }.awaitAll()
             }
         }
     } ?: return urls
-    val reachable = probed.filter { it.second != Long.MAX_VALUE }
-    if (reachable.isEmpty()) return urls
-    val orderedReachable = reachable.sortedWith(compareBy({ it.second }, { it.first }))
-        .map { urls[it.first] }
-    val unreachable = probed.filter { it.second == Long.MAX_VALUE }.map { urls[it.first] }
+    val reachable = probed.filter { it.second.reachable }
+    if (reachable.isEmpty()) {
+        DiagLog.event("直播预览: 探速 0/${urls.size} 路可达")
+        return urls
+    }
+    // 排序: 直连优先于 HLS; 同协议组内按延迟升序; 保留下标次序作兜底。
+    val ordered = reachable.sortedWith(
+        compareBy({ if (urlProto(urls[it.first]) == "hls") 1 else 0 }, { it.second.latency }, { it.first })
+    ).map { urls[it.first] }
+    val unreachable = probed.filter { !it.second.reachable }.map { urls[it.first] }
+    // 逐路打点: 协议/编码/host末段/响应码/延迟, 便于离线核对 FLV 各路是被拒还是解不了。
+    for ((i, p) in probed) {
+        val u = urls[i]
+        DiagLog.i("直播预览: 探速 ${urlProto(u)}/${urlCodec(u)} ${uriTail(u)} code=${p.code} " +
+            (if (p.reachable) "${p.latency}ms" else "不可达"))
+    }
     DiagLog.event("直播预览: 探速完成 ${reachable.size}/${urls.size} 路可达")
-    val firstReachable = probed.first().second != Long.MAX_VALUE
+    val firstReachable = probed.first().second.reachable
     return if (firstReachable) {
-        listOf(urls.first()) + orderedReachable.filter { it != urls.first() } + unreachable
+        listOf(urls.first()) + ordered.filter { it != urls.first() } + unreachable
     } else {
-        orderedReachable + unreachable
+        ordered + unreachable
     }
 }
 
-/** 单次探测: HEAD 请求读响应码, 返回耗时(ms); 不可达/被拒返回 [Long.MAX_VALUE]。 */
-private fun connectProbe(url: String, isBili: Boolean): Long {
+/** 单次探测: HEAD 请求读响应码; 不可达/被拒返回不可达 [Probe]。 */
+private fun connectProbe(url: String, isBili: Boolean): Probe {
     val c = (java.net.URL(url).openConnection() as java.net.HttpURLConnection)
     return try {
         c.instanceFollowRedirects = false
@@ -1630,7 +1655,7 @@ private fun connectProbe(url: String, isBili: Boolean): Long {
         val t0 = System.nanoTime()
         val code = c.responseCode
         val dt = (System.nanoTime() - t0) / 1_000_000L
-        if (code in 200..399) dt else Long.MAX_VALUE
+        if (code in 200..399) Probe(true, dt, code) else Probe(false, Long.MAX_VALUE, code)
     } catch (e: Exception) {
         // HEAD 不被允许/网络异常: 回退 TCP 握手判定可达, 避免误杀只支持 GET 的直连流。
         fallbackConnect(url)
@@ -1639,8 +1664,8 @@ private fun connectProbe(url: String, isBili: Boolean): Long {
     }
 }
 
-/** 回退探测: 只建 TCP/TLS 连接, 不读 body; 失败返回 [Long.MAX_VALUE]。 */
-private fun fallbackConnect(url: String): Long {
+/** 回退探测: 只建 TCP/TLS 连接, 不读 body; 失败返回不可达 [Probe]。 */
+private fun fallbackConnect(url: String): Probe {
     val c = (java.net.URL(url).openConnection() as java.net.HttpURLConnection)
     return try {
         c.instanceFollowRedirects = false
@@ -1648,9 +1673,9 @@ private fun fallbackConnect(url: String): Long {
         c.readTimeout = PROBE_CONNECT_MS
         val t0 = System.nanoTime()
         c.connect()
-        (System.nanoTime() - t0) / 1_000_000L
+        Probe(true, (System.nanoTime() - t0) / 1_000_000L, -1)
     } catch (e: Exception) {
-        Long.MAX_VALUE
+        Probe(false, Long.MAX_VALUE, -1)
     } finally {
         runCatching { c.disconnect() }
     }
@@ -1686,6 +1711,16 @@ private fun requestQn(sourceId: String): Int {
     return if (q == LiveQualityOptions.AUTO_QN) 0 else q
 }
 
+/** 设备是否具备 HEVC(H.265) 解码器(硬解或软解均可); 探测失败保守按支持处理, 不误剔能解的设备。 */
+private val hevcDecoderSupported: Boolean by lazy {
+    runCatching {
+        val list = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS)
+        list.codecInfos.any { info ->
+            !info.isEncoder && runCatching { info.getCapabilitiesForType("video/hevc") != null }.getOrDefault(false)
+        }
+    }.getOrDefault(true)
+}
+
 private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<String> = runCatching {
     val targetQn = bilibiliQn(sourceId)
     val bodyData = BiliLiveApi.playInfo(roomId, requestQn(sourceId)) ?: return@runCatching emptyList()
@@ -1713,6 +1748,9 @@ private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<Str
             val codecs = f.getJSONArray("codec")
             for (k in 0 until codecs.length()) {
                 val codec = codecs.getJSONObject(k)
+                val codecName = codec.optString("codec_name", "avc")
+                // 设备解不了 HEVC 时, 选流阶段直接剔除所有 hevc 行, 避免起播才撞 3003 白耗一轮。
+                if (codecName == "hevc" && !hevcDecoderSupported) continue
                 val uiArr = codec.getJSONArray("url_info")
                 val baseUrl = codec.getString("base_url")
                 val qn = codec.optInt("current_qn", 0)
