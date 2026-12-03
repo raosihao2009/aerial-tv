@@ -1133,11 +1133,16 @@ fun ChannelFocusPreview(
                     val offline = withContext(Dispatchers.IO) { checkIfOffline(source, context) }
                     // 是否有旧源在播(player 还不是当前 exo)
                     val hasOld = player != null && player !== exo
-                    // 解码器初始化失败/运行时检查失败: 硬解起不来, 同一路流重试和看门狗重载都不会
-                    // 恢复(日志实测反复 DECODER_INIT_FAILED, rendered=0/buf=0 无限循环)。直接按
-                    // 耗尽处理: 回退旧源或换备用源, 不再在这个源上重试。
+                    // 解码器初始化失败/运行时检查失败/容器编码不被支持: 硬解起不来, 同一路流重试和
+                    // 看门狗重载都不会恢复(日志实测反复 DECODER_INIT_FAILED, rendered=0/buf=0 无限循环)。
+                    // 直接按耗尽处理: 回退旧源或换备用源, 不再在这个源上重试。
                     val fatalDecoder = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
-                        error.errorCode == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK
+                        error.errorCode == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK ||
+                        error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+                    if (fatalDecoder) {
+                        // 容器/编码这台设备解不了: 把该 URL 记入冷却, 轮换/下次取流直接跳过, 不再白撞一轮。
+                        StreamHealth.markBad(httpProbe?.url)
+                    }
                     if (offline || retryCount >= 3 || fatalDecoder) {
                         // 重试耗尽的这一路如果正是当前在播的那一路, 不要直接判"地址可能失效":
                         // 路由器把盒子拉黑这类网络黑洞不会让系统掉 VALIDATED 位, 走不到断网分支,
@@ -1575,36 +1580,67 @@ private suspend fun resolveCandidates(source: LiveSource, context: android.conte
         }
     } catch (e: Exception) { emptyList() }
     // 起流前轻量探速: 同批候选里优先可达/低延迟节点; 探测无应答回退原序, 不阻塞起播。
-    probeAndOrder(raw)
+    probeAndOrder(raw, source.isBilibiliStream)
 }
 
 /**
- * 起流前轻量探速: 并发对各候选 CDN 节点测一次连接延迟, [PROBE_BUDGET_MS] 内按可达性+延迟排序。
- * 原首选(首路)始终置顶 —— 守住已选画质档不被探速降压; 其余可达节点按延迟升序, 不可达沉底。
- * 预算内无一路应答或全部失败, 直接回退原序(对齐 BT "1200ms 未答按原序起流")。
+ * 起流前轻量探速: 并发对各候选节点发一次 HEAD 读响应码, [PROBE_BUDGET_MS] 内按可达性+延迟排序。
+ * 2xx/3xx 判可达; 403/404/5xx 判不可达沉底(对齐 BT 起播前 HEAD 探活)。
+ * 首路原本置顶守住已选画质档; 但首路若探测不可达, 让位给可达节点, 不再把坏节点钉在第一路硬撞 403。
+ * 预算内无一路应答, 直接回退原序。
  */
-private suspend fun probeAndOrder(urls: List<String>): List<String> {
+private suspend fun probeAndOrder(urls: List<String>, isBili: Boolean): List<String> {
     if (urls.size <= 1) return urls
     val probed = withTimeoutOrNull(PROBE_BUDGET_MS) {
         withContext(Dispatchers.IO) {
             coroutineScope {
                 urls.mapIndexed { i, u ->
-                    async { i to runCatching { connectProbe(u) }.getOrDefault(Long.MAX_VALUE) }
+                    async { i to runCatching { connectProbe(u, isBili) }.getOrDefault(Long.MAX_VALUE) }
                 }.awaitAll()
             }
         }
     } ?: return urls
-    if (probed.all { it.second == Long.MAX_VALUE }) return urls
-    val first = urls.first()
-    val rest = probed.drop(1)
-        .sortedWith(compareBy({ it.second }, { it.first }))
+    val reachable = probed.filter { it.second != Long.MAX_VALUE }
+    if (reachable.isEmpty()) return urls
+    val orderedReachable = reachable.sortedWith(compareBy({ it.second }, { it.first }))
         .map { urls[it.first] }
-    DiagLog.event("直播预览: 探速完成 ${probed.count { it.second != Long.MAX_VALUE }}/${urls.size} 路可达")
-    return listOf(first) + rest
+    val unreachable = probed.filter { it.second == Long.MAX_VALUE }.map { urls[it.first] }
+    DiagLog.event("直播预览: 探速完成 ${reachable.size}/${urls.size} 路可达")
+    val firstReachable = probed.first().second != Long.MAX_VALUE
+    return if (firstReachable) {
+        listOf(urls.first()) + orderedReachable.filter { it != urls.first() } + unreachable
+    } else {
+        orderedReachable + unreachable
+    }
 }
 
-/** 单次连接探测: 只建 TCP/TLS 连接, 不读分片 body; 返回连接耗时(ms), 失败返回 [Long.MAX_VALUE]。 */
-private fun connectProbe(url: String): Long {
+/** 单次探测: HEAD 请求读响应码, 返回耗时(ms); 不可达/被拒返回 [Long.MAX_VALUE]。 */
+private fun connectProbe(url: String, isBili: Boolean): Long {
+    val c = (java.net.URL(url).openConnection() as java.net.HttpURLConnection)
+    return try {
+        c.instanceFollowRedirects = false
+        c.connectTimeout = PROBE_CONNECT_MS
+        c.readTimeout = PROBE_CONNECT_MS
+        c.requestMethod = "HEAD"
+        if (isBili) {
+            c.setRequestProperty("User-Agent", PROBE_UA)
+            c.setRequestProperty("Referer", "https://live.bilibili.com/")
+            c.setRequestProperty("Cookie", BiliLiveApi.cookieHeader())
+        }
+        val t0 = System.nanoTime()
+        val code = c.responseCode
+        val dt = (System.nanoTime() - t0) / 1_000_000L
+        if (code in 200..399) dt else Long.MAX_VALUE
+    } catch (e: Exception) {
+        // HEAD 不被允许/网络异常: 回退 TCP 握手判定可达, 避免误杀只支持 GET 的直连流。
+        fallbackConnect(url)
+    } finally {
+        runCatching { c.disconnect() }
+    }
+}
+
+/** 回退探测: 只建 TCP/TLS 连接, 不读 body; 失败返回 [Long.MAX_VALUE]。 */
+private fun fallbackConnect(url: String): Long {
     val c = (java.net.URL(url).openConnection() as java.net.HttpURLConnection)
     return try {
         c.instanceFollowRedirects = false
@@ -1613,6 +1649,8 @@ private fun connectProbe(url: String): Long {
         val t0 = System.nanoTime()
         c.connect()
         (System.nanoTime() - t0) / 1_000_000L
+    } catch (e: Exception) {
+        Long.MAX_VALUE
     } finally {
         runCatching { c.disconnect() }
     }
@@ -1758,9 +1796,17 @@ private class StreamCandidates(raw: List<String>) {
         return null
     }
     fun cycleNext(): String {
-        val u = items[cycleIndex % items.size].url
-        cycleIndex++
-        return u
+        val nowSec = System.currentTimeMillis() / 1000L
+        var guard = 0
+        while (guard < items.size) {
+            val it = items[cycleIndex % items.size]
+            cycleIndex++
+            guard++
+            // 冷却中(刚 403/解不了)或签名已过期的先跳过, 优先轮到健康候选。
+            if (!StreamHealth.cooling(it.url) && !it.expired(nowSec)) return it.url
+        }
+        // 一轮全在冷却: 不认冷却, 从头取一路兜底, 总比没有候选直接判死强。
+        return items[(cycleIndex++ % items.size)].url
     }
 }
 
@@ -1901,6 +1947,9 @@ private const val PROBE_BUDGET_MS = 1_200L
 
 /** 探速单路连接超时。 */
 private const val PROBE_CONNECT_MS = 600
+
+/** 探速请求 UA, 与起播媒体源请求头保持一致, 避免探测身份和起播身份不同导致可达性误判。 */
+private const val PROBE_UA = "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
 /** 心跳判定位置不动的阈值, 与看门狗一致。 */
 private const val HEARTBEAT_POS_MIN_MS = 100L
