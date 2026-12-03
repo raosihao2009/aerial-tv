@@ -1905,7 +1905,21 @@ private fun buildLiveMediaSource(url: String, isBili: Boolean, context: android.
         ))
     }
     // 默认工厂按 URL/内容识别: .flv/.fmp4 走 extractor 直连, .m3u8 走 HLS; 直连流延迟更低。
-    return DefaultMediaSourceFactory(factory).createMediaSource(MediaItem.fromUri(Uri.parse(url)))
+    val item = MediaItem.Builder().setUri(Uri.parse(url)).apply {
+        // HLS 兜底路: 清单默认按约 3 个分片对齐直播边缘(实测 2500 路 liveOffset 钉在 10.5s),
+        // 主动把目标偏移压到 5s 档, 砍低端到端延迟; 上下限留出抗抖动空间, 不至于追边太狠频繁 rebuffer。
+        // FLV/fmp4 直连是非清单流, 不设直播配置, 保持普通缓冲策略。
+        if (url.substringBefore('?').endsWith(".m3u8")) {
+            setLiveConfiguration(
+                MediaItem.LiveConfiguration.Builder()
+                    .setTargetOffsetMs(5_000)
+                    .setMinOffsetMs(3_000)
+                    .setMaxOffsetMs(9_000)
+                    .build()
+            )
+        }
+    }.build()
+    return DefaultMediaSourceFactory(factory).createMediaSource(item)
 }
 
 /**
