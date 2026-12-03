@@ -1428,6 +1428,20 @@ fun ChannelFocusPreview(
                 }
             } else {
                 hbDeadTicks = 0
+                // 健康轮周期性快照: 距直播边缘偏移/缓冲余量/协议, 供离线量化端到端滞后构成(只打点, 不参与判死)。
+                try {
+                    val lo = p.currentLiveOffset
+                    val loText = if (lo == androidx.media3.common.C.TIME_UNSET) "n/a" else "${lo}ms"
+                    val span = p.bufferedPosition - p.currentPosition
+                    val uri = p.currentMediaItem?.localConfiguration?.uri?.toString() ?: ""
+                    val proto = when {
+                        uri.contains("m3u8", true) -> "hls"
+                        uri.contains("flv", true) -> "flv"
+                        uri.contains("mp4", true) -> "fmp4"
+                        else -> "?"
+                    }
+                    DiagLog.i("直播预览: 心跳快照 id=${s.id} liveOffset=$loText span=${span}ms live=${p.isCurrentMediaItemLive} proto=$proto")
+                } catch (t: Throwable) { }
                 // 残留兜底: 本轮已有实质进展(位置在走/解码器在出帧), 遮罩却还挂着, 多半是撤销回调
                 // 被守卫条件漏掉的残留。非重载/恢复/嫌疑持有态下主动撤下, 别让加载卡片一直盖在画面上。
                 if (st.loading && !recovering.get() && !reloadBusy.get() && !suspectHeld.get()) {
