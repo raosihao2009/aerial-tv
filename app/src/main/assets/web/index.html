@@ -395,13 +395,6 @@
      横向容器首项之前的前导空间, 触摸重排后才恢复; 内缩改挂到首/末卡片封面图自身外边距(孙级),
      首卡封面左、末卡封面右各 16px, 吸附时对齐上方 hero/Tab 左右缘; 中间滑动露头硬切。 */
   .wrow-wrap { position: relative; margin: 8px -16px; padding: 0; width: calc(100% + 32px); max-width: none; box-sizing: border-box; }
-  /* 两侧过渡图层: 挂在不滚动的外层 wrap 上(滚动容器 .wrow 内的绝对定位元素会被纳入滚动坐标系,
-     right:0 锚到内容末尾而非视口裁切边, 露头处盖不到)。遮罩从 wrap 屏边起铺 34px, 覆盖屏边到
-     卡片裁切内缘整段, 露头硬边无论落在哪一侧都进渐变区间; 位置固定不随横滑移动, 常驻渐隐,
-     z-index:3 压住卡片, pointer-events:none 不挡横滑与点击。 */
-  .wrow-wrap::before, .wrow-wrap::after { content: ""; position: absolute; top: 0; bottom: 0; width: 34px; pointer-events: none; z-index: 3; }
-  .wrow-wrap::before { left: 0; background: linear-gradient(to right, var(--bg) 0%, transparent 100%); }
-  .wrow-wrap::after { right: 0; background: linear-gradient(to left, var(--bg) 0%, transparent 100%); }
   /* scroll-padding 是 snap 吸附的视口内偏移(不占前导布局空间, 不走被裁的前导路径): 手势停住后
      被吸附的主卡 start 对齐到距左缘 16px、末卡对齐距右缘 16px, 与上方 hero/Tab 左右缘齐平。 */
   .wrow { position: relative; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; scroll-padding-left: 16px; scroll-padding-right: 16px; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: 100%; margin: 8px 0; min-width: 0; box-sizing: border-box; }
@@ -606,7 +599,7 @@
   .kids-scroll .ptabs-wrap {
     position: sticky; top: 0; z-index: 10;
     background: transparent;
-    margin: 0 -16px; padding: 10px 16px 11px;
+    margin: 0 -16px; padding: 10px 16px 4px;
   }
   /* 吸顶后才铺不透底色盖住从下方滚过的卡片; 初始未吸顶时不留那条白横条。 */
   .kids-scroll .ptabs-wrap.pinned { background: var(--sheet); }
@@ -708,9 +701,6 @@
     -webkit-mask-image: linear-gradient(180deg, #000 0, #000 50%, transparent); mask-image: linear-gradient(180deg, #000 0, #000 50%, transparent);
     pointer-events: none;
   }
-  /* 个性化(更多)页首卡紧贴导航排: 这条下缘渐隐层会在导航排与首卡之间压出一条横贯浅色横带,
-     该页隐藏; 首页/直播页仍保留滚动时的下缘渐隐过渡。 */
-  header.no-fade::after { display: none; }
   header .ticon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: 0; flex: none; color: var(--secondary); }
   header h1 { display: block; margin: 0; }
   header .ticon[hidden] { display: none; }
@@ -1997,8 +1987,6 @@ function show(next, keepScroll) {
   // 切页签不再播放左右滑入动画: 低端电视 WebView 上动画期间整页重绘, 会把底部导航带得一闪一闪。
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.go === tab ? 'true' : 'false'));
   setTitle();
-  // 个性化页隐藏标题下缘渐隐过渡层(避免导航排与首卡之间压出横贯浅色横带)。
-  document.querySelector('header').classList.toggle('no-fade', tab === 'more');
   if (tab === 'home') placeShelves();   // measured while the tab shows
   if (tab === 'live') renderLive();
   if (prefsTimer) { clearInterval(prefsTimer); prefsTimer = 0; }
