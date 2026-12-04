@@ -391,16 +391,17 @@
   .hero .cap b { font-size: 20px; font-weight: 600; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
   /* 壁纸卡片带: 横滑视口贯通到屏边(外层 wrap 负 margin 抵消 main 的 16px padding)。
-     首尾内缩不用容器 padding(部分安卓 WebView 会把滚动容器首尾 padding 裁掉), 改在内容流
-     首尾各放一个 16px 占位 spacer: 首卡左吸附、末卡右吸附时停靠在上方壁纸 Tab 左右缘;
-     中间滑动阶段 spacer 随内容滚走, 卡片仍在贯通视口内露头硬切。 */
+     首尾内缩不放在容器 padding / 前置 spacer / 首项 margin 上——该 WebView 初始布局会裁掉
+     横向容器首项之前的前导空间, 触摸重排后才恢复; 内缩改挂到首/末卡片封面图自身外边距(孙级),
+     首卡封面左、末卡封面右各 16px, 吸附时对齐上方 hero/Tab 左右缘; 中间滑动露头硬切。 */
   .wrow-wrap { position: relative; margin: 8px -16px; padding: 0; width: calc(100% + 32px); max-width: none; box-sizing: border-box; }
   .wrow { position: relative; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: 100%; margin: 8px 0; min-width: 0; box-sizing: border-box; }
   .wrow::-webkit-scrollbar { display: none; }
-  /* 首尾内缩挂在卡片项外边距上(空 spacer 在该 WebView 塌陷、容器首尾 padding 被裁):
-     首卡左外边距、末卡右外边距各 16px, 吸附时对齐上方 hero/Tab 左右缘; 中间滑动露头硬切。 */
-  .wrow .wp:first-child { margin-left: 16px; }
-  .wrow .wp:last-child { margin-right: 16px; }
+  /* 首尾内缩挂到封面图自身外边距(孙级, 不经过横向容器首项前导空间): 该 WebView 初始布局会
+     裁掉容器首尾 padding / 前置 spacer / 首项 margin-left, 触摸重排后才恢复; 末卡尾随空间不受
+     影响。首卡封面左外边距、末卡封面右外边距各 16px, 吸附时对齐上方 hero/Tab 左右缘; 中间露头硬切。 */
+  .wrow .wp:first-child .pic { margin-left: 16px; }
+  .wrow .wp:last-child .pic { margin-right: 16px; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
   /* 图片左右留 3px 外边距: 选中态外圈蓝环(2.5px)与圆角画在卡片项盒内, 露头到滚动条边缘时不被视口割掉。 */
   .wrow .wp .pic { margin: 0 3px; }
