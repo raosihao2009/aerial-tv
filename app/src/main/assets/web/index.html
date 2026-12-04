@@ -395,16 +395,19 @@
      横向容器首项之前的前导空间, 触摸重排后才恢复; 内缩改挂到首/末卡片封面图自身外边距(孙级),
      首卡封面左、末卡封面右各 16px, 吸附时对齐上方 hero/Tab 左右缘; 中间滑动露头硬切。 */
   .wrow-wrap { position: relative; margin: 8px -16px; padding: 0; width: calc(100% + 32px); max-width: none; box-sizing: border-box; }
-  .wrow { position: relative; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: 100%; margin: 8px 0; min-width: 0; box-sizing: border-box; }
+  /* scroll-padding 是 snap 吸附的视口内偏移(不占前导布局空间, 不走被裁的前导路径): 手势停住后
+     被吸附的主卡 start 对齐到距左缘 16px、末卡对齐距右缘 16px, 与上方 hero/Tab 左右缘齐平。 */
+  .wrow { position: relative; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; scroll-padding-left: 16px; scroll-padding-right: 16px; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: 100%; margin: 8px 0; min-width: 0; box-sizing: border-box; }
   .wrow::-webkit-scrollbar { display: none; }
   /* 首尾内缩挂到封面图自身外边距(孙级, 不经过横向容器首项前导空间): 该 WebView 初始布局会
      裁掉容器首尾 padding / 前置 spacer / 首项 margin-left, 触摸重排后才恢复; 末卡尾随空间不受
-     影响。首卡封面左外边距、末卡封面右外边距各 16px, 吸附时对齐上方 hero/Tab 左右缘; 中间露头硬切。 */
+     影响。首卡封面左外边距、末卡封面右外边距各 16px, 与 scroll-padding 共同保证首尾内缩; 中间露头硬切。 */
   .wrow .wp:first-child .pic { margin-left: 16px; }
   .wrow .wp:last-child .pic { margin-right: 16px; }
-  .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
+  /* 显式定宽 + shrink 0: 所有卡片等宽, 不被标题长短或图片内容弹性收缩; 封面填满卡片盒。 */
+  .wrow .wp { flex: 0 0 38vw; width: 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
   /* 图片左右留 3px 外边距: 选中态外圈蓝环(2.5px)与圆角画在卡片项盒内, 露头到滚动条边缘时不被视口割掉。 */
-  .wrow .wp .pic { margin: 0 3px; }
+  .wrow .wp .pic { margin: 0 3px; width: 100%; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 12px; align-items: start; }
   .wp { position: relative; display: block; border: 0; padding: 0; background: none; text-align: center; min-width: 0; }
   .wp .pic {
