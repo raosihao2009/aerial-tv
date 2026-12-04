@@ -397,11 +397,13 @@
   .wrow-wrap { position: relative; margin: 8px -16px; padding: 0; width: calc(100% + 32px); max-width: none; box-sizing: border-box; }
   .wrow { position: relative; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: 100%; margin: 8px 0; min-width: 0; box-sizing: border-box; }
   .wrow::-webkit-scrollbar { display: none; }
-  .wrow .wpad { flex: 0 0 16px; align-self: stretch; }
+  /* 首尾内缩挂在卡片项外边距上(空 spacer 在该 WebView 塌陷、容器首尾 padding 被裁):
+     首卡左外边距、末卡右外边距各 16px, 吸附时对齐上方 hero/Tab 左右缘; 中间滑动露头硬切。 */
+  .wrow .wp:first-child { margin-left: 16px; }
+  .wrow .wp:last-child { margin-right: 16px; }
   .wrow .wp { flex: 0 0 38vw; max-width: 180px; scroll-snap-align: start; align-self: flex-start; }
   /* 图片左右留 3px 外边距: 选中态外圈蓝环(2.5px)与圆角画在卡片项盒内, 露头到滚动条边缘时不被视口割掉。 */
   .wrow .wp .pic { margin: 0 3px; }
-  .wrow .wp:last-child { margin-right: 0; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 12px; align-items: start; }
   .wp { position: relative; display: block; border: 0; padding: 0; background: none; text-align: center; min-width: 0; }
   .wp .pic {
@@ -2575,12 +2577,9 @@ function renderWallpapers() {
   const wrap = el('div', 'wrow-wrap');
   const strip = el('div', 'wrow');
   wrap.appendChild(strip);
-  const padL = el('div', 'wpad'); const padR = el('div', 'wpad');
-  strip.appendChild(padL);
   all.forEach(w => {
     strip.appendChild(card(w));
   });
-  strip.appendChild(padR);
   root.appendChild(wrap);
 
   // 只刷新页签高亮态, 不重建列表(重建会重置横滑位置并与定位滚动打架)。
@@ -2599,13 +2598,17 @@ function renderWallpapers() {
     const wpCards = strip.querySelectorAll('.wp');
     const target = wpCards[selInGroup ? selIdx : groupIdx[0]];
     if (!target) return;
-    // 用卡片 offsetLeft 直接定位: strip 已是定位父级, offsetLeft 即相对内容盒的左偏移;
-    // 异常时回退视口差值算法, 两条路径兜底, 避免首帧布局未稳时算成 0。
-    // 减去首尾 spacer 的 16px: 定位后首卡停靠在 Tab 左缘内缩位, 而非贴到屏边。
-    let left = target.offsetLeft - 16;
-    if (!Number.isFinite(left) || left < 0) {
-      left = target.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft - 16;
-    }
+    // 先按实测视口矩形反推内容坐标(首帧布局未稳时比 offsetLeft 可靠), offsetLeft 兜底;
+    // 减去首尾内缩的 16px: 定位后首卡停靠在 Tab/hero 左缘内缩位, 而非贴到屏边。
+    const rect = target.getBoundingClientRect();
+    const stripRect = strip.getBoundingClientRect();
+    const byRect = rect.left - stripRect.left + strip.scrollLeft - 16;
+    const byOffset = target.offsetLeft - 16;
+    let left = Number.isFinite(byRect) ? byRect : byOffset;
+    if (!Number.isFinite(left) || left < 0) left = 0;
+    // 夹到合法滚动区间: 不允许滚过头把首卡推出左缘, 也不允许越过末尾。
+    const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth);
+    left = Math.min(left, maxScroll);
     suppressSync = true;
     // 直接写 scrollLeft 定位: options 版 scrollTo 在部分安卓 WebView 横向容器上不触发。
     strip.scrollLeft = left;
