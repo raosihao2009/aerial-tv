@@ -605,7 +605,7 @@
   .kids-scroll .ptabs-wrap {
     position: sticky; top: 0; z-index: 10;
     background: transparent;
-    margin: 0 -16px; padding: 10px 16px 3px;
+    margin: 0 -16px; padding: 10px 16px 5px;
   }
   /* 吸顶后才铺不透底色盖住从下方滚过的卡片; 初始未吸顶时不留那条白横条。 */
   .kids-scroll .ptabs-wrap.pinned { background: var(--sheet); }
@@ -700,13 +700,16 @@
   }
   /* 第一行: 返回箭头 / 图标 / 大标题。分类选项卡也在 header 里, 两个吸顶就不会互相顶着抖。 */
   header .hrow { display: flex; align-items: center; gap: 10px; }
-  /* 过渡层: 所有页面通用, 内容从大标题下面滑过去时下缘渐隐。高度收窄, 不再压到下面的内容。 */
+  /* 过渡层: 所有页面通用, 内容从大标题下面滑过去时下缘渐隐。
+     只在页面已经滚离顶部(.scrolled)时显示: 常驻首屏时首卡(壁纸大图/设置卡)就贴在标题下缘,
+     这条 10px 渐隐若一直压着, 会把首卡顶部蒙出一条灰带; 未滚动时隐藏, 向下滑过内容后再显现。 */
   header::after {
     content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 10px; z-index: -1;
     background: var(--bg);
     -webkit-mask-image: linear-gradient(180deg, #000 0, #000 50%, transparent); mask-image: linear-gradient(180deg, #000 0, #000 50%, transparent);
-    pointer-events: none;
+    pointer-events: none; display: none;
   }
+  header.scrolled::after { display: block; }
   header .ticon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: 0; flex: none; color: var(--secondary); }
   header h1 { display: block; margin: 0; }
   header .ticon[hidden] { display: none; }
@@ -878,6 +881,8 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const scrollerEl = () => document.querySelector('main');
 const scrollY = () => scrollerEl() ? scrollerEl().scrollTop : 0;
 const setScrollY = y => { const m = scrollerEl(); if (m) m.scrollTop = Math.max(0, y); };
+/* 标题下缘渐隐层只在滚离顶部后出现: 在顶部时不压常驻首卡。 */
+const syncHeadScroll = () => { const m = scrollerEl(), h = document.querySelector('header'); if (m && h) h.classList.toggle('scrolled', m.scrollTop > 0); };
 let state = null, stateJson = '';
 /* 本次会话已核对通过的家长密码: 守护开启后, 后端闸门要求每次改动都带这个头。 */
 let sessionPin = '';
@@ -2002,6 +2007,7 @@ function show(next, keepScroll) {
     // 避免 Tab 高亮在动态组、列表却停在照片首部。
     if (wpLocate) { requestAnimationFrame(() => requestAnimationFrame(wpLocate)); setTimeout(wpLocate, 120); } }
   setScrollY(scrolls[tab] || 0);
+  requestAnimationFrame(syncHeadScroll);
   try { localStorage.setItem('aerial-tab', tab); } catch (e) {}
   history.replaceState(null, '', '#' + tab);
 }
@@ -4569,6 +4575,8 @@ if (cachedActive === '1') {
 const startTab = (location.hash || '').slice(1) || (() => { try { return localStorage.getItem('aerial-tab'); } catch (e) { return null; } })();
 const initialTab = cachedActive === '1' ? 'more' : (startTab === 'more' ? 'home' : startTab);
 show(initialTab, true);
+scrollerEl().addEventListener('scroll', syncHeadScroll, { passive: true });
+syncHeadScroll();
 async function refresh() { try { state = await api('api/state'); render(); loadSaver(); } catch (e) {} }
 refresh();
 loadPrefs();
