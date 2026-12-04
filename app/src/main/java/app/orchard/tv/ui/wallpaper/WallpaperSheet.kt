@@ -78,7 +78,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -470,6 +469,7 @@ private fun WallpaperSection(takeFocus: Boolean) {
                 R.string.st_play, stringResource(R.string.st_play_hint),
                 listOf(false to R.string.st_play_still, true to R.string.st_play_always),
                 AerialSettings.wallpaperAlwaysMoves, AerialSettings::chooseWallpaperAlwaysMoves,
+                upTarget = currentCardReq,
             )
         })
         Spacer(Modifier.height(6.dp))
@@ -1105,29 +1105,12 @@ private fun WallpaperRows(
 
     var note by remember { mutableStateOf<String?>(null) }
     var focusedId by remember { mutableStateOf<String?>(null) }
-    // 离开壁纸行(下钻到下方设置 chip)前停留的那张: 从 chip 按上返回时主动落回它。
-    // 不能用 Wallpapers.lastFocusedId —— 默认导航落锚点后, 锚点卡片 onFocused 会先把记忆覆盖掉。
-    var returnId by remember { mutableStateOf<String?>(null) }
     // A row clips to its bounds, and the focused card grows by 8%: room on the left for that,
     // with the row moved back by as much so the cards still line up with the titles.
     LazyRow(
         state = scroll,
         modifier = Modifier
             .offset(x = (-10).dp)
-            // 焦点进出壁纸行: 离开前快照停留卡片, 从下方 chip 按上返回时主动落回那张,
-            // 不让默认焦点搜索落分类锚点、再被锚点 onFocused 把记忆冲掉。
-            .onFocusChanged { st ->
-                if (st.hasFocus) {
-                    val mem = returnId ?: Wallpapers.lastFocusedId
-                    val idx = list.indexOfFirst { it.id == mem }
-                    if (idx >= 0 && list[idx].id != focusedId) {
-                        scope.launch { focusAt(idx) }
-                        DiagLog.i("壁纸面板: 从下方返回壁纸行 落回=$mem idx=$idx")
-                    }
-                } else {
-                    returnId = focusedId
-                }
-            }
             // 画到自己的离屏层里, 才能用 DstIn 做左右两端的淡入淡出(不做层的话会连外面的壁纸一起擦掉)。
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
@@ -1411,6 +1394,8 @@ internal fun ChipButton(
     // 同一排里的邻居: 显式给出, 左右键只在这一排里走, 绝不飘到别的格子去。
     leftTarget: FocusRequester? = null,
     rightTarget: FocusRequester? = null,
+    // 上方邻居: 显式给出, 上键直接回到它(壁纸行最近落焦卡), 不走默认方向搜索去挑可见锚点。
+    upTarget: FocusRequester? = null,
     // false 表示这一颗的左右边由调用方自己定(一排好几颗), 不再按所在列的自动外沿判断。
     autoEdges: Boolean = true,
 ) {
@@ -1420,6 +1405,7 @@ internal fun ChipButton(
     val column = LocalSheetColumn.current
     Pressable(
         modifier = Modifier.focusProperties {
+            if (upTarget != null) up = upTarget
             when {
                 leftTarget != null -> left = leftTarget
                 blockLeft -> left = FocusRequester.Cancel
@@ -1477,6 +1463,8 @@ internal fun <T> ChoiceCell(
     modifier: Modifier = Modifier,
     // 儿童/长辈页只要求封左边(用户口径): 那边最右那颗按右键要保留原来的去向。
     blockRightAtEnd: Boolean = true,
+    // 上方邻居: 传给排内每颗, 上键显式回到它(壁纸行最近落焦卡)。
+    upTarget: FocusRequester? = null,
 ) {
     Cell(label, hint, modifier) { onFocus ->
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1493,6 +1481,7 @@ internal fun <T> ChoiceCell(
                     focusRequester = reqs.getOrNull(i),
                     leftTarget = reqs.getOrNull(i - 1),
                     rightTarget = reqs.getOrNull(i + 1),
+                    upTarget = upTarget,
                     onClick = { choose(value) },
                     onFocus = onFocus,
                     blockLeft = i == 0 && column != 1,
