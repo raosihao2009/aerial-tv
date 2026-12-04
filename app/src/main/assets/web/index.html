@@ -1025,7 +1025,7 @@ const TEXTS = {
   "默认",
   "选一个设备，电视上这个信号源的图标会换成它的样子，名字也跟着变；自己起的名字会被替换。",
   "型号",
-  "一直播放",
+  "播放",
   "按键也不停，背景压暗一点；进入下面的卡片时停下。",
   "在菜单上显示天气",
   "屏保显示时间",
@@ -1179,7 +1179,7 @@ const TEXTS = {
   "Default",
   "Pick a device and the tile on the TV takes its look and its name; a name you typed is replaced.",
   "Model",
-  "Keep playing",
+  "Playing",
   "Keys do not stop it, and it is shaded a little; it stops when you go down to the apps.",
   "Weather on Home",
   "Time on the screensaver",
@@ -1334,7 +1334,7 @@ const TEXTS = {
   "По умолчанию",
   "Выберите устройство — плитка на телевизоре примет его вид и название; введённое вами название заменится.",
   "Модель",
-  "Играть всегда",
+  "Играть",
   "Кнопки не останавливают, фон чуть затемнён; останавливается у приложений ниже.",
   "Погода на главном экране",
   "Время на заставке",
@@ -1479,7 +1479,7 @@ const TEXTS = {
   "Типово",
   "Виберіть пристрій — плитка на телевізорі набуде його вигляду й назви; введену вами назву буде замінено.",
   "Модель",
-  "Грати завжди",
+  "Грати",
   "Кнопки не зупиняють, тло трохи затемнене; зупиняється біля застосунків нижче.",
   "Погода на головному екрані",
   "Час на заставці",
@@ -1624,7 +1624,7 @@ const TEXTS = {
   "Әдепкі",
   "Құрылғыны таңдасаңыз, теледидардағы плитка оның түрі мен атауын алады; өзіңіз жазған атау ауыстырылады.",
   "Модель",
-  "Әрдайым ойнату",
+  "Ойнату",
   "Түймелер тоқтатпайды, фон сәл күңгірт; төмендегі қолданбаларда тоқтайды.",
   "Басты экранда ауа райы",
   "Экран қорғауышта уақыт",
@@ -1646,7 +1646,7 @@ const TEXTS = {
 const LANGS = Object.keys(TEXTS);
 // 后加的文案单独放: KEYS 与 TEXTS 是按位置对齐的老表, 往里插一条就会把后面所有文案错位。
 const EXTRA = {
-  zh: { st_on: "开", st_off: "关", tab_other: "其他", tab_more: "个性化", tab_other_about: "软件更新", tab_other_backup: "备份与恢复", tab_other_feedback: "反馈问题",
+  zh: { st_on: "开", st_off: "关", play_still: "静止时", play_always: "一直", tab_other: "其他", tab_more: "个性化", tab_other_about: "软件更新", tab_other_backup: "备份与恢复", tab_other_feedback: "反馈问题",
         weather_place: "天气位置", weather_place_hint: "顶部问候行和屏保显示的就是这里的天气。",
         bili_login: "扫码登录", bili_logout: "退出登录", bili_scan: "用 B 站 App 扫码登录",
         bili_wait: "等待扫码…", bili_confirm: "已扫码，请在手机上确认", bili_expired: "二维码已失效", bili_again: "重新生成", bili_ok: "已登录", bili_longpress: "长按二维码可识别；也可以点下面按钮交给 B 站 App。", bili_open: "打开 B 站登录页", bili_copy: "复制登录链接", bili_copied: "登录链接已复制，粘贴到 B 站或浏览器打开", bili_copy_manual: "复制失败，请长按二维码识别",
@@ -1677,7 +1677,7 @@ const EXTRA = {
         ss_sleep: "待机", hint_sleep: "不播屏保: 到时间直接待机, 等同按电源键。多数电视之后只能用遥控器电源键唤醒。",
         sw_saver_place: "屏保显示地点", sw_saver_place_sub: "航拍屏保左下角的地名, 照片屏保的图片标题。",
         power_off: "电视待机", power_off_confirm: "现在就让这台电视待机?", power_off_done: "已待机", power_off_fail: "没能待机" },
-  en: { st_on: "On", st_off: "Off", tab_other: "Other", tab_more: "Personalise", tab_other_about: "Software update", tab_other_backup: "Backup & restore", tab_other_feedback: "Feedback",
+  en: { st_on: "On", st_off: "Off", play_still: "When still", play_always: "Always", tab_other: "Other", tab_more: "Personalise", tab_other_about: "Software update", tab_other_backup: "Backup & restore", tab_other_feedback: "Feedback",
         weather_place: "Weather location", weather_place_hint: "The weather in the greeting row and on the screensaver comes from here.",
         bili_login: "Sign in", bili_logout: "Sign out", bili_scan: "Scan with the Bilibili app",
         bili_wait: "Waiting for the scan…", bili_confirm: "Scanned — confirm on your phone", bili_expired: "The code has expired", bili_again: "Show a new code", bili_ok: "Signed in", bili_longpress: "Long-press the code on this phone, or scan it with another one.", bili_open: "Open the sign-in page", bili_copy: "Copy sign-in link", bili_copied: "Link copied — paste it into Bilibili or a browser", bili_copy_manual: "Copy failed — long-press the code instead",
@@ -1708,7 +1708,7 @@ const EXTRA = {
         ss_sleep: "Standby", hint_sleep: "No screensaver: when the time comes the TV goes to standby, as with its power button.",
         sw_saver_place: "Place on the screensaver", sw_saver_place_sub: "The place name bottom left on the aerial screensaver, and the picture's title on the photo screensaver.",
         power_off: "TV standby", power_off_confirm: "Put this TV into standby now?", power_off_done: "In standby", power_off_fail: "Could not switch to standby" },
-  ru: { st_on: "Вкл", st_off: "Выкл", tab_other: "Другое", tab_more: "Персонализация", tab_other_about: "Обновление ПО", tab_other_backup: "Резервная копия", tab_other_feedback: "Обратная связь",
+  ru: { st_on: "Вкл", st_off: "Выкл", play_still: "В покое", play_always: "Всегда", tab_other: "Другое", tab_more: "Персонализация", tab_other_about: "Обновление ПО", tab_other_backup: "Резервная копия", tab_other_feedback: "Обратная связь",
         weather_place: "Местоположение погоды", weather_place_hint: "Погода в приветствии и на заставке берётся отсюда.",
         bili_login: "Войти", bili_logout: "Выйти", bili_scan: "Сканируйте приложением Bilibili",
         bili_wait: "Ждём сканирования…", bili_confirm: "Код считан — подтвердите в телефоне", bili_expired: "Код истёк", bili_again: "Новый код", bili_ok: "Вход выполнен", bili_longpress: "Нажмите и удерживайте код на телефоне или сканируйте другим устройством.", bili_open: "Открыть страницу входа", bili_copy: "Скопировать ссылку", bili_copied: "Ссылка скопирована — вставьте её в Bilibili или браузер", bili_copy_manual: "Не удалось скопировать — удерживайте код",
@@ -1729,7 +1729,7 @@ const EXTRA = {
         backup_locked: "Включён детский режим — сначала разблокируйте PIN-кодом на ТВ",
         backup_packing: "Собираем копию, подождите…", backup_save: "Сохранить копию", backup_pack_fail: "Не удалось собрать копию — попробуйте снова",
         backup_no_reply: "Телевизор не сообщил результат", backup_link_lost: "Связь с телевизором прервалась" },
-  uk: { st_on: "Увімк", st_off: "Вимк", tab_other: "Інше", tab_more: "Персоналізація", tab_other_about: "Оновлення ПЗ", tab_other_backup: "Резервна копія", tab_other_feedback: "Зворотний зв'язок",
+  uk: { st_on: "Увімк", st_off: "Вимк", play_still: "У спокої", play_always: "Завжди", tab_other: "Інше", tab_more: "Персоналізація", tab_other_about: "Оновлення ПЗ", tab_other_backup: "Резервна копія", tab_other_feedback: "Зворотний зв'язок",
         weather_place: "Місце погоди", weather_place_hint: "Погода у вітанні та на заставці береться звідси.",
         bili_login: "Увійти", bili_logout: "Вийти", bili_scan: "Скануйте застосунком Bilibili",
         bili_wait: "Чекаємо сканування…", bili_confirm: "Код зчитано — підтвердьте у телефоні", bili_expired: "Код застарів", bili_again: "Новий код", bili_ok: "Вхід виконано", bili_longpress: "Утримуйте код на телефоні або скануйте іншим пристроєм.", bili_open: "Відкрити сторінку входу", bili_copy: "Копіювати посилання", bili_copied: "Посилання скинуто — вставте його у Bilibili або браузер", bili_copy_manual: "Не вдалося копіювати — утримуйте код",
@@ -1750,7 +1750,7 @@ const EXTRA = {
         backup_locked: "Увімкнено дитячий режим — спочатку розблокуйте PIN-кодом на ТБ",
         backup_packing: "Збираємо копію, зачекайте…", backup_save: "Зберегти копію", backup_pack_fail: "Не вдалося зібрати копію — спробуйте ще раз",
         backup_no_reply: "Телевізор не повідомив результат", backup_link_lost: "Зв'язок із телевізором обірвався" },
-  kk: { st_on: "Қосулы", st_off: "Өшірулі", tab_other: "Басқа", tab_more: "Жекешелендіру", tab_other_about: "Бағдарлама жаңарту", tab_other_backup: "Сақтық көшірме", tab_other_feedback: "Кері байланыс",
+  kk: { st_on: "Қосулы", st_off: "Өшірулі", play_still: "Тыныс кезде", play_always: "Әрдайым", tab_other: "Басқа", tab_more: "Жекешелендіру", tab_other_about: "Бағдарлама жаңарту", tab_other_backup: "Сақтық көшірме", tab_other_feedback: "Кері байланыс",
         weather_place: "Ауа райы орны", weather_place_hint: "Сәлемдеу жолы мен экран сақтағыштағы ауа райы осы жерден алынады.",
         bili_login: "Кіру", bili_logout: "Шығу", bili_scan: "Bilibili қолданбасымен сканерлеңіз",
         bili_wait: "Сканерлеуді күтудеміз…", bili_confirm: "Код оқылды — телефонда растаңыз", bili_expired: "Код ескірді", bili_again: "Жаңа код", bili_ok: "Кірдіңіз", bili_longpress: "Телефонда кодты басып тұрыңыз немесе басқа құрылғымен сканерлеңіз.", bili_open: "Кіру бетін ашу", bili_copy: "Сілтемені көшіру", bili_copied: "Сілтеме көшірілді — Bilibili немесе браузерге қойыңыз", bili_copy_manual: "Көшіру сәтсіз — кодты басып тұрыңыз",
@@ -2689,7 +2689,7 @@ function renderWallpapers() {
     head.appendChild(txt);
     card2.appendChild(head);
     const wrap = el('div', 'prows'); const row2 = el('div', 'prow');
-    [['1', t('st_on')], ['0', t('st_off')]].forEach(([v, label]) => {
+    [['0', t('play_still')], ['1', t('play_always')]].forEach(([v, label]) => {
       const b = el('button', 'pbtn', label); b.type = 'button';
       b.setAttribute('aria-checked', !!state.wallpaperAlwaysMoves === (v === '1') ? 'true' : 'false');
       b.onclick = () => { if (b.getAttribute('aria-checked') === 'true') return; setting({ dataset: { setting: 'wallpaperAlwaysMoves' }, checked: v === '1' }); };

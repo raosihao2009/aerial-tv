@@ -323,6 +323,9 @@ fun WallpaperSheet(
             // (看上去像"自己跳到天气与时钟")。持焦这段把滚动位置钉住, 松手再放开,
             // 密码框关掉后还焦点, 位置还是原来那一屏。
             var heldScroll by remember { mutableStateOf(-1) }
+            // 壁纸行最近落焦卡片 requester: 下方各选项(播放/时长/类型/画质)按上键显式回到它,
+            // 不走默认方向搜索去挑可见锚点卡。
+            var currentCardReq by remember { mutableStateOf<FocusRequester?>(null) }
             // 密码框盖着、或者面板里的小窗口开着: 都算"面板此刻不该动", 同帧钉住。
             val pinScroll = holdFocus
             LaunchedEffect(pinScroll) {
@@ -341,9 +344,9 @@ fun WallpaperSheet(
             Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(leftScroll).latestBringIntoView(leftScroll, pinScroll)) {
                 Spacer(Modifier.height(14.dp))
                 // 壁纸与屏保合成一组(用户口径): 标题 + 分类分签都在 WallpaperSection 里。
-                WallpaperSection(takeFocus)
+                WallpaperSection(takeFocus) { currentCardReq = it }
                 Spacer(Modifier.height(18.dp))
-                ScreensaverSection(onStartScreensaver)
+                ScreensaverSection(onStartScreensaver, currentCardReq)
                 Spacer(Modifier.height(18.dp))
                 CategoryTitle(Glyph.Home, R.string.per_home)
                 HomeSection(
@@ -428,7 +431,7 @@ private fun CategoryTitle(glyph: Glyph, label: Int) {
 
 /** 壁纸: 卡片 + 只在这类壁纸下才问的两个问题。 */
 @Composable
-private fun WallpaperSection(takeFocus: Boolean) {
+private fun WallpaperSection(takeFocus: Boolean, onCardRequester: (FocusRequester?) -> Unit) {
     val items = Wallpapers.items
     val selected = Wallpapers.selectedId
     fun catOf(kind: WallpaperKind) = when (kind) {
@@ -444,12 +447,12 @@ private fun WallpaperSection(takeFocus: Boolean) {
     }
     val barReq = remember { FocusRequester() }
     // 分类栏下键返回的当前卡片 requester; 页签快捷跳转函数由列表回填。
-    var currentCardReq by remember { mutableStateOf<FocusRequester?>(null) }
+    var cardReq by remember { mutableStateOf<FocusRequester?>(null) }
     var jumpToCategory by remember { mutableStateOf<((String) -> Unit)?>(null) }
     CategoryTitle(Glyph.Photo, R.string.wp_wallpaper_saver)
     // 分类分签排在标题正下方、居左, 不再跟标题挤同一行。
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-        WallpaperCategoryBar(focusedCategory, barReq, currentCardReq) { cat ->
+        WallpaperCategoryBar(focusedCategory, barReq, cardReq) { cat ->
             // 被动落焦: 焦点留在页签, 不会再由卡片 onFocused 回写分类高亮; 这里必须先把新分类
             // 写回状态, 否则高亮与左右键相邻计算都停在初始值, 页签卡在两个分类来回移不动。
             focusedCategory = cat
@@ -459,7 +462,7 @@ private fun WallpaperSection(takeFocus: Boolean) {
     WallpaperRows(
         takeFocus, barReq,
         onFocusCategory = { focusedCategory = it },
-        onTargetRequester = { currentCardReq = it },
+        onTargetRequester = { cardReq = it; onCardRequester(it) },
         onJumpReady = { jumpToCategory = it },
     )
     // Only for the owner's videos: whether keys stop them. The aerial films always move.
@@ -469,7 +472,7 @@ private fun WallpaperSection(takeFocus: Boolean) {
                 R.string.st_play, stringResource(R.string.st_play_hint),
                 listOf(false to R.string.st_play_still, true to R.string.st_play_always),
                 AerialSettings.wallpaperAlwaysMoves, AerialSettings::chooseWallpaperAlwaysMoves,
-                upTarget = currentCardReq,
+                upTarget = cardReq,
             )
         })
         Spacer(Modifier.height(6.dp))
@@ -491,6 +494,7 @@ private fun WallpaperSection(takeFocus: Boolean) {
                 },
                 AerialSettings.photoMinutes,
                 { AerialSettings.choosePhotoMinutes(it); Wallpapers.rotateIfDue() },
+                upTarget = cardReq,
             )
         })
         Spacer(Modifier.height(6.dp))
@@ -671,7 +675,7 @@ private fun LookSection() {
 
 /** 屏幕保护程序: 类型、画质、开始时间、返回键、时钟。 */
 @Composable
-private fun ScreensaverSection(onStartScreensaver: () -> Unit) {
+private fun ScreensaverSection(onStartScreensaver: () -> Unit, cardReq: FocusRequester?) {
     val context = LocalContext.current
     val kindHint = when {
         Wallpapers.screensaver == ScreensaverMode.Videos -> stringResource(R.string.ss_videos_hint)
@@ -696,6 +700,7 @@ private fun ScreensaverSection(onStartScreensaver: () -> Unit) {
                     Wallpapers.screensaver,
                     { Wallpapers.chooseScreensaver(it) },
                     leading = CellAction(stringResource(R.string.ss_start), chevron = false, icon = Glyph.Play) { onStartScreensaver() },
+                    upTarget = cardReq,
                 )
             },
             {
@@ -708,6 +713,7 @@ private fun ScreensaverSection(onStartScreensaver: () -> Unit) {
                             listOf(AerialQuality.Uhd to R.string.ss_quality_uhd, AerialQuality.DolbyVision to R.string.ss_quality_dv)
                                 .filter { it.first in qualities },
                         AerialSettings.aerialQuality, AerialSettings::chooseAerialQuality,
+                        upTarget = cardReq,
                     )
                 }
             },
@@ -1757,6 +1763,7 @@ internal fun <T> MenuCell(
     choose: (T) -> Unit,
     modifier: Modifier = Modifier,
     leading: CellAction? = null,
+    upTarget: FocusRequester? = null,
 ) {
     val window = LocalMenuWindow.current
     val index = options.indexOfFirst { it.first == current }.coerceAtLeast(0)
@@ -1777,7 +1784,7 @@ internal fun <T> MenuCell(
                 leading?.let {
                     ChipButton(
                         it.text, on = false, chevron = it.chevron, check = false, icon = it.icon,
-                        focusRequester = leadReq, rightTarget = valueReq,
+                        focusRequester = leadReq, rightTarget = valueReq, upTarget = upTarget,
                         onClick = it.run, onFocus = onFocus, blockLeft = true, autoEdges = false,
                     )
                 }
@@ -1793,6 +1800,7 @@ internal fun <T> MenuCell(
                         on = false, chevron = true, check = false,
                         focusRequester = valueReq,
                         leftTarget = if (leading != null) leadReq else null,
+                        upTarget = upTarget,
                         onClick = {
                             window?.show(labels, index, chipCenterX, chipTop) { choose(options[it].first) }
                         },
