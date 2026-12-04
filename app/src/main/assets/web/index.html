@@ -399,16 +399,16 @@
      被吸附的主卡 start 对齐到距左缘 16px、末卡对齐距右缘 16px, 与上方 hero/Tab 左右缘齐平。 */
   .wrow { position: relative; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; scroll-padding-left: 16px; scroll-padding-right: 16px; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: 100%; margin: 8px 0; min-width: 0; box-sizing: border-box; }
   .wrow::-webkit-scrollbar { display: none; }
-  /* 首尾内缩与封面呼吸位都挂在卡片项自身 padding 上, 不挂封面 margin:
-     真机实测(诊断版几何面板)封面 width:100% 再加左右 margin, margin 只推位不缩宽,
-     封面向另一侧溢出卡片盒——首卡左 margin 16px 使封面右溢 16px, 正好吃光相邻 12px
-     间距并重叠; 且容器末端尾随 margin 会被该 WebView 裁掉、不计入滚动总宽, 末卡贴右缘。
-     项级 padding 计入盒宽、不被末端外边距裁切, 封面填满 padding 内的内容盒, 不再外溢。 */
-  .wrow .wp { flex: 0 0 38vw; width: 38vw; max-width: 180px; margin-right: 12px; padding: 0 3px; box-sizing: border-box; scroll-snap-align: start; align-self: flex-start; }
+  /* 首尾内缩挂在卡片项自身 padding 上(项级 padding 计入盒宽、不被末端外边距裁切, 真机已验证
+     封面在内容盒内、内缩推位生效)。盒模型保持 border-box: 中间卡盒宽=封面宽+两侧 3px 呼吸位;
+     首/末卡为吸收 16px 内缩 padding, 盒宽额外加宽 16px, 使三者内容盒(封面宽)恒定为 38vw——
+     否则固定盒宽下 16px padding 会把首/末封面压得比中间卡窄(真机反馈首尾偏小)。封面填满内容盒,
+     不带外边距, 不溢出。 */
+  .wrow .wp { flex: 0 0 auto; width: calc(38vw + 6px); max-width: 186px; margin-right: 12px; padding: 0 3px; box-sizing: border-box; scroll-snap-align: start; align-self: flex-start; }
   .wrow .wp:last-child { margin-right: 0; }
-  .wrow .wp:first-child { padding-left: 16px; }
-  .wrow .wp:last-child { padding-right: 16px; }
-  /* 封面不再带外边距: 填满卡片项 padding 内的内容盒, 避免 width:100% + margin 溢出。 */
+  .wrow .wp:first-child { width: calc(38vw + 19px); padding-left: 16px; }
+  .wrow .wp:last-child { width: calc(38vw + 19px); padding-right: 16px; }
+  /* 封面填满内容盒(恒定 38vw), 不带外边距, 避免 width:100% + margin 溢出。 */
   .wrow .wp .pic { margin: 0; width: 100%; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 12px; align-items: start; }
   .wp { position: relative; display: block; border: 0; padding: 0; background: none; text-align: center; min-width: 0; }
