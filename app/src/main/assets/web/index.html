@@ -399,18 +399,17 @@
      被吸附的主卡 start 对齐到距左缘 16px、末卡对齐距右缘 16px, 与上方 hero/Tab 左右缘齐平。 */
   .wrow { position: relative; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; scroll-padding-left: 16px; scroll-padding-right: 16px; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: 100%; margin: 8px 0; min-width: 0; box-sizing: border-box; }
   .wrow::-webkit-scrollbar { display: none; }
-  /* 首尾内缩挂到封面图自身外边距(孙级, 不经过横向容器首项前导空间): 该 WebView 初始布局会
-     裁掉容器首尾 padding / 前置 spacer / 首项 margin-left, 触摸重排后才恢复; 末卡尾随空间不受
-     影响。首卡封面左外边距、末卡封面右外边距各 16px, 与 scroll-padding 共同保证首尾内缩; 中间露头硬切。 */
-  .wrow .wp:first-child .pic { margin-left: 16px; }
-  .wrow .wp:last-child .pic { margin-right: 16px; }
-  /* 显式定宽 + shrink 0: 所有卡片等宽, 不被标题长短或图片内容弹性收缩; 封面填满卡片盒。
-     卡片间距用项外边距而非 flex gap——这台 WebView 上 gap 未生效导致相邻卡贴合、压住彼此圆角;
-     外边距走传统盒模型, 各内核可靠。末卡不带右外边距, 避免叠加末卡封面内缩。 */
-  .wrow .wp { flex: 0 0 38vw; width: 38vw; max-width: 180px; margin-right: 12px; scroll-snap-align: start; align-self: flex-start; }
+  /* 首尾内缩与封面呼吸位都挂在卡片项自身 padding 上, 不挂封面 margin:
+     真机实测(诊断版几何面板)封面 width:100% 再加左右 margin, margin 只推位不缩宽,
+     封面向另一侧溢出卡片盒——首卡左 margin 16px 使封面右溢 16px, 正好吃光相邻 12px
+     间距并重叠; 且容器末端尾随 margin 会被该 WebView 裁掉、不计入滚动总宽, 末卡贴右缘。
+     项级 padding 计入盒宽、不被末端外边距裁切, 封面填满 padding 内的内容盒, 不再外溢。 */
+  .wrow .wp { flex: 0 0 38vw; width: 38vw; max-width: 180px; margin-right: 12px; padding: 0 3px; box-sizing: border-box; scroll-snap-align: start; align-self: flex-start; }
   .wrow .wp:last-child { margin-right: 0; }
-  /* 图片左右留 3px 外边距: 选中态外圈蓝环(2.5px)与圆角画在卡片项盒内, 露头到滚动条边缘时不被视口割掉。 */
-  .wrow .wp .pic { margin: 0 3px; width: 100%; }
+  .wrow .wp:first-child { padding-left: 16px; }
+  .wrow .wp:last-child { padding-right: 16px; }
+  /* 封面不再带外边距: 填满卡片项 padding 内的内容盒, 避免 width:100% + margin 溢出。 */
+  .wrow .wp .pic { margin: 0; width: 100%; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 12px; align-items: start; }
   .wp { position: relative; display: block; border: 0; padding: 0; background: none; text-align: center; min-width: 0; }
   .wp .pic {
@@ -2664,45 +2663,6 @@ function renderWallpapers() {
   requestAnimationFrame(() => requestAnimationFrame(locate));
   setTimeout(locate, 120);
   setTimeout(locate, 300);
-
-  // === 临时诊断(定位完成后移除): 横滑卡片真机几何实测面板 ===
-  (() => {
-    document.querySelector('.diag-geo')?.remove();
-    const panel = document.createElement('div');
-    panel.className = 'diag-geo';
-    panel.style.cssText = 'position:fixed;left:8px;right:8px;bottom:calc(var(--tabbar) + 8px);z-index:9999;background:rgba(0,0,0,.88);color:#fff;font-size:10px;line-height:1.45;padding:6px 8px;max-height:20vh;overflow-y:auto;white-space:pre;font-family:monospace;border-radius:10px;';
-    const head = document.createElement('div');
-    head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;';
-    const title = document.createElement('span'); title.textContent = '卡片几何诊断';
-    const toggle = document.createElement('button');
-    toggle.textContent = '收起'; toggle.style.cssText = 'font-size:10px;color:#fff;background:none;border:1px solid #888;border-radius:6px;padding:2px 8px;';
-    let collapsed = false;
-    toggle.onclick = () => { collapsed = !collapsed; body.style.display = collapsed ? 'none' : 'block'; toggle.textContent = collapsed ? '展开' : '收起'; };
-    head.appendChild(title); head.appendChild(toggle);
-    const body = document.createElement('div');
-    panel.appendChild(head); panel.appendChild(body);
-    document.body.appendChild(panel);
-
-    const moreSec = document.querySelector('section[data-tab="more"]');
-    const paint = () => {
-      if (moreSec && !moreSec.hidden) { panel.style.display = 'block'; } else { panel.style.display = 'none'; return; }
-      const cards = [...strip.querySelectorAll('.wp')];
-      const lines = [`sw=${strip.scrollWidth} cw=${strip.clientWidth} sl=${Math.round(strip.scrollLeft)} max=${Math.max(0, strip.scrollWidth - strip.clientWidth)}`];
-      cards.forEach((c, i) => {
-        const r = c.getBoundingClientRect();
-        const cs = getComputedStyle(c);
-        const pr = c.querySelector('.pic');
-        const prr = pr ? pr.getBoundingClientRect() : null;
-        const t = (c.querySelector('.t') || {}).textContent || '';
-        lines.push(`#${i} ${t.slice(0,5)} offL=${c.offsetLeft} offW=${c.offsetWidth} rL=${Math.round(r.left)} rW=${Math.round(r.width)} mR=${cs.marginRight} picR=${prr ? Math.round(prr.right) : '-'}`);
-      });
-      body.textContent = lines.join('\n');
-    };
-    paint();
-    strip.addEventListener('scroll', paint, { passive: true });
-    setInterval(paint, 400);
-    setTimeout(paint, 120); setTimeout(paint, 300);
-  })();
 
   // 说明只显示当前选中那张的, 固定在卡片带下方左侧, 不随横滑移动。
   const cur = all.find(w => w.id === state.selected);
