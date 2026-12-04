@@ -2670,9 +2670,22 @@ function renderWallpapers() {
     document.querySelector('.diag-geo')?.remove();
     const panel = document.createElement('div');
     panel.className = 'diag-geo';
-    panel.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:9999;background:rgba(0,0,0,.88);color:#fff;font-size:10px;line-height:1.45;padding:6px 8px;max-height:30vh;overflow-y:auto;white-space:pre;font-family:monospace;';
+    panel.style.cssText = 'position:fixed;left:8px;right:8px;bottom:calc(var(--tabbar) + 8px);z-index:9999;background:rgba(0,0,0,.88);color:#fff;font-size:10px;line-height:1.45;padding:6px 8px;max-height:20vh;overflow-y:auto;white-space:pre;font-family:monospace;border-radius:10px;';
+    const head = document.createElement('div');
+    head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;';
+    const title = document.createElement('span'); title.textContent = '卡片几何诊断';
+    const toggle = document.createElement('button');
+    toggle.textContent = '收起'; toggle.style.cssText = 'font-size:10px;color:#fff;background:none;border:1px solid #888;border-radius:6px;padding:2px 8px;';
+    let collapsed = false;
+    toggle.onclick = () => { collapsed = !collapsed; body.style.display = collapsed ? 'none' : 'block'; toggle.textContent = collapsed ? '展开' : '收起'; };
+    head.appendChild(title); head.appendChild(toggle);
+    const body = document.createElement('div');
+    panel.appendChild(head); panel.appendChild(body);
     document.body.appendChild(panel);
+
+    const moreSec = document.querySelector('section[data-tab="more"]');
     const paint = () => {
+      if (moreSec && !moreSec.hidden) { panel.style.display = 'block'; } else { panel.style.display = 'none'; return; }
       const cards = [...strip.querySelectorAll('.wp')];
       const lines = [`sw=${strip.scrollWidth} cw=${strip.clientWidth} sl=${Math.round(strip.scrollLeft)} max=${Math.max(0, strip.scrollWidth - strip.clientWidth)}`];
       cards.forEach((c, i) => {
@@ -2683,10 +2696,11 @@ function renderWallpapers() {
         const t = (c.querySelector('.t') || {}).textContent || '';
         lines.push(`#${i} ${t.slice(0,5)} offL=${c.offsetLeft} offW=${c.offsetWidth} rL=${Math.round(r.left)} rW=${Math.round(r.width)} mR=${cs.marginRight} picR=${prr ? Math.round(prr.right) : '-'}`);
       });
-      panel.textContent = lines.join('\n');
+      body.textContent = lines.join('\n');
     };
     paint();
     strip.addEventListener('scroll', paint, { passive: true });
+    setInterval(paint, 400);
     setTimeout(paint, 120); setTimeout(paint, 300);
   })();
 
