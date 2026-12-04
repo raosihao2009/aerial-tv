@@ -78,8 +78,10 @@
   /* 各分类(个性化/应用/直播)首张卡片和壁纸大图一样贴住选项卡栏, 不额外往下站。 */
   section[data-tab="home"] #homeBody > .view > :first-child,
   section[data-tab="live"] #liveBody > :first-child { margin-top: -14px; }
+  /* 个性化首卡: 不用负 margin 越过 section 上内边距(真机 WebView 折叠上穿不可靠),
+     改相对定位下站 2px; more 页 section 顶部避让单独置 0。 */
   section[data-tab="more"] .pgroup > .pcard:first-child,
-  section[data-tab="more"] .pgroup > :first-child > .pcard:first-child { margin-top: -29px; }
+  section[data-tab="more"] .pgroup > :first-child > .pcard:first-child { position: relative; top: 2px; margin-top: 0; }
   /* 信号源气泡是与应用菜单平级的独立容器, 自身补上间距, 避免和上方隐藏卡片气泡贴在一起。 */
   #inputsBox { margin-top: 10px; }
   /* 吸顶标题下面那道 24px 渐隐会压住页面第一张气泡, 正文整体往下站一点。
@@ -87,6 +89,9 @@
      直播菜单是 #liveBody > .pcard, 个性化是 .pgroup > .pcard, 「更多」里还有 .hero,
      只要漏掉一种就还是削顶。直接按页签给正文留这段空档, 第一张不管是卡还是大图都站得住。 */
   main > section[data-tab] { padding-top: 22px; }
+  /* 个性化(更多)页: 首元素不再需要 section 顶部那 22px 避让, 置 0 后由首元素自身的
+     top 偏移把胶囊与首卡的缝收到 2px。 */
+  main > section[data-tab="more"] { padding-top: 0; }
   .pcard .phead { cursor: default; }
   .pcard .phead:active { background: none; }
   /* 选项一排按钮: 一排摆满, 文字左右居中; 选中不画勾, 直接染主题色。 */
@@ -379,9 +384,10 @@
 
   /* Wallpaper cards. */
   .hero { position: relative; margin-top: 0; border-radius: 16px; overflow: hidden; background: var(--fill); aspect-ratio: 16 / 9; }
-  /* 壁纸大图向上提, 抵消 section 顶部的全局吸顶避让: 这排页签胶囊下面只留 2px。
+  /* 壁纸大图下站 2px, 与页签胶囊只留 2px 缝; secPT 已置 0, 不需要负向探进标题栏。
+     不用负 margin 越过 section 上内边距(真机 WebView 折叠上穿不可靠), 改相对定位偏移。
      仅作用于壁纸页, 其他页签不受影响。 */
-  #prefsWallpaper .hero { margin-top: -29px; }
+  #prefsWallpaper .hero { top: 2px; }
   .hero img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .hero .cap {
     position: absolute; left: 0; right: 0; bottom: 0; padding: 32px 16px 12px; color: #fff;
@@ -599,7 +605,7 @@
   .kids-scroll .ptabs-wrap {
     position: sticky; top: 0; z-index: 10;
     background: transparent;
-    margin: 0 -16px; padding: 10px 16px 2px;
+    margin: 0 -16px; padding: 10px 16px 3px;
   }
   /* 吸顶后才铺不透底色盖住从下方滚过的卡片; 初始未吸顶时不留那条白横条。 */
   .kids-scroll .ptabs-wrap.pinned { background: var(--sheet); }
