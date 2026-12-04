@@ -598,7 +598,7 @@
   .sheet .meta { text-align: center; font-size: 13px; color: var(--secondary); margin: 0 0 16px; }
   /* 守护弹窗: 配置卡与网格在同一滚动流里上下滚; 页签作为固定表头 sticky 钉在弹窗顶部。
      表头条铺不透背景盖住从下方滚过的卡片; 顶部内边距/外边距全部并入背景盒, 不留透明缝,
-     避免吸顶后卡片从条带上方漏出。胶囊本身仍走基础样式, 不改外形和底色。下缘同款渐隐过渡层。 */
+     避免吸顶后卡片从条带上方漏出。胶囊本身仍走基础样式, 不改外形和底色; 下缘渐隐过渡层已取消。 */
   .sheet.kids-sheet { max-height: calc(100% - 24vh); padding-top: 0; }
   .sheet.kids-sheet .grab { margin-top: 8px; }
   .kids-scroll .kids-head { padding-top: 8px; }
@@ -609,13 +609,7 @@
   }
   /* 吸顶后才铺不透底色盖住从下方滚过的卡片; 初始未吸顶时不留那条白横条。 */
   .kids-scroll .ptabs-wrap.pinned { background: var(--sheet); }
-  .kids-scroll .ptabs-wrap::after {
-    content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 2px;
-    background: var(--sheet);
-    -webkit-mask-image: linear-gradient(180deg, #000 0, #000 30%, transparent); mask-image: linear-gradient(180deg, #000 0, #000 30%, transparent);
-    pointer-events: none; display: none;
-  }
-  .kids-scroll .ptabs-wrap.pinned::after { display: block; }
+  /* 儿童与长辈弹窗已取消页签下缘渐隐过渡层: 只保留吸顶不透底色, 不再压一道渐隐。 */
   .kids-scroll .ptabs { margin: 0; }
   .kids-scroll .kcard { position: relative; z-index: 0; }
   .kids-scroll .kids-actions { margin-bottom: 10px; }
@@ -712,6 +706,8 @@
     pointer-events: none; display: none;
   }
   header.scrolled::after { display: block; }
+  /* 个性化(更多)页取消标题下缘过渡层: 不论是否滚离顶部都不显示, 不再压一道渐隐。 */
+  header.tab-more::after { display: none; }
   header .ticon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: 0; flex: none; color: var(--secondary); }
   header h1 { display: block; margin: 0; }
   header .ticon[hidden] { display: none; }
@@ -3555,7 +3551,7 @@ function openKidsSheetBody() {
     actionCard.appendChild(wrap);
     // 操作卡排在标题之后、细则卡之前, 同属一个滚动列表; 不钉底、不吸顶。
     scroll.insertBefore(actionCard, head.nextSibling);
-    // 吸顶状态: 页签贴到弹窗顶部后才显示下缘过渡层, 未滚动时过渡层不压首行卡片。
+    // 吸顶状态: 页签贴到弹窗顶部后铺不透底色盖住从下方滚过的卡片; 下缘渐隐过渡层已取消。
     const panel = sheet.querySelector('.sheet');
     const syncPin = () => {
       const pr = panel.getBoundingClientRect(), wr = tabsWrap.getBoundingClientRect();
