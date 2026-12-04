@@ -536,6 +536,10 @@ fun ChannelFocusPreview(
                     rounds++
                     val key = stalled.url ?: stalled.id
                     var cands = streamCache[key]
+                    if (cands != null && cands.allUnhealthy()) {
+                        streamCache.remove(key)
+                        cands = null
+                    }
                     var url = cands?.pollNext()
                     if (url == null) {
                         // 候选耗尽: 重拉 playinfo 取新签名地址, 最多 3 次
@@ -901,6 +905,12 @@ fun ChannelFocusPreview(
         }
         val cacheKey = source.url ?: ""
         var cands = streamCache[cacheKey]
+        // 缓存候选整池都不可用(签名过期/全冷却): 旧地址不再兜底取用, 清掉重拉 playinfo 拿新签名。
+        if (cands != null && cands.allUnhealthy()) {
+            DiagLog.i("直播预览: 缓存候选已过期或全不可用, 清缓存重拉 id=${source.id}")
+            streamCache.remove(cacheKey)
+            cands = null
+        }
         var streamUrl: String? = cands?.pollNext()
         if (streamUrl == null) {
             // 解析新流候选, 最多重试 5 次(网络刚恢复/待机回来可能需要等)
@@ -1195,12 +1205,16 @@ fun ChannelFocusPreview(
                     val attempt = retryCount
                     kotlinx.coroutines.delay(1500L * attempt)
                     val nextUrl = streamCache[source.url ?: ""]?.cycleNext()
-                    DiagLog.i("直播预览: 错误重试换候选 id=${source.id} file=${uriTail(nextUrl)}")
-                    val nextHls = nextUrl?.let { buildLiveMediaSource(it, source.isBilibiliStream, context) } ?: hls
-                    currentExpiresAt = parseExpires(nextUrl ?: "")
-                    runCatching {
-                        p.setMediaSource(nextHls)
-                        p.prepare()
+                    if (nextUrl == null) {
+                        DiagLog.i("直播预览: 错误重试无健康候选, 交回重载/兜底 id=${source.id}")
+                    } else {
+                        DiagLog.i("直播预览: 错误重试换候选 id=${source.id} file=${uriTail(nextUrl)}")
+                        val nextHls = buildLiveMediaSource(nextUrl, source.isBilibiliStream, context)
+                        currentExpiresAt = parseExpires(nextUrl)
+                        runCatching {
+                            p.setMediaSource(nextHls)
+                            p.prepare()
+                        }
                     }
                 }
             }
@@ -1822,8 +1836,8 @@ private const val CCTV_ID = "preset_2"
 
 /**
  * 一次取流解析出的有序候选。
- * - [pollNext] 向前取, 取完返回 null(供初始起播/原地重载, 用完才重拉接口);
- * - [cycleNext] 循环取, 永不返回 null(供播放器错误重试: 网络抖一下就想换节点试,
+ * - [pollNext] 向前取, 取完(整池不可用)返回 null, 交上层重拉 playinfo;
+ * - [cycleNext] 循环换节点, 整池不可用返回 null(供播放器错误重试: 网络抖一下就想换节点试,
  *   但不能把留给原地重载的候选一次吃光 —— 实测断网时三次错误重试就把 4 路候选全打光,
  *   真正触发重载时只剩"第 4/4 路")。
  */
@@ -1839,38 +1853,39 @@ private class StreamCandidates(raw: List<String>) {
         private set
     private var cycleIndex = 0
 
+    /** 整池是否都不可用: 全部在冷却期内或签名已过期; 空池也算不可用。 */
+    fun allUnhealthy(): Boolean {
+        val nowSec = System.currentTimeMillis() / 1000L
+        return items.isEmpty() || items.all { StreamHealth.cooling(it.url) || it.expired(nowSec) }
+    }
+
     /**
      * 下一路: 已知坏掉的(冷却期内)和签名已过期的先跳过, 从还能用的那路开始。
-     * 一轮里全是坏的/过期的才回退到全部重来 —— 总比"没有候选"直接判死强。
+     * 整池都不可用时返回 null, 交回上层重新拉 playinfo 取新签名, 不再兜底取旧地址。
      */
-    private var ignoringCooling = false
-
     fun pollNext(): String? {
         val nowSec = System.currentTimeMillis() / 1000L
         while (index < items.size) {
             val it = items[index++]
-            if (ignoringCooling || (!StreamHealth.cooling(it.url) && !it.expired(nowSec))) return it.url
-        }
-        // 一轮走完全是坏地址: 不认这个冷却/过期, 从头再来一遍, 让播放器自己去判断
-        if (!ignoringCooling && items.isNotEmpty()) {
-            ignoringCooling = true
-            index = 0
-            return pollNext()
+            if (!StreamHealth.cooling(it.url) && !it.expired(nowSec)) return it.url
         }
         return null
     }
-    fun cycleNext(): String {
+
+    /**
+     * 错误重试换节点: 跳过冷却/过期候选, 轮到健康那路; 整池不可用返回 null,
+     * 不再在旧签名候选里打转, 交回耗尽分支走回退/顺延。
+     */
+    fun cycleNext(): String? {
         val nowSec = System.currentTimeMillis() / 1000L
         var guard = 0
         while (guard < items.size) {
             val it = items[cycleIndex % items.size]
             cycleIndex++
             guard++
-            // 冷却中(刚 403/解不了)或签名已过期的先跳过, 优先轮到健康候选。
             if (!StreamHealth.cooling(it.url) && !it.expired(nowSec)) return it.url
         }
-        // 一轮全在冷却: 不认冷却, 从头取一路兜底, 总比没有候选直接判死强。
-        return items[(cycleIndex++ % items.size)].url
+        return null
     }
 }
 
