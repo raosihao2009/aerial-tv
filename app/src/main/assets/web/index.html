@@ -79,7 +79,7 @@
   section[data-tab="home"] #homeBody > .view > :first-child,
   section[data-tab="live"] #liveBody > :first-child { margin-top: -14px; }
   section[data-tab="more"] .pgroup > .pcard:first-child,
-  section[data-tab="more"] .pgroup > :first-child > .pcard:first-child { margin-top: -22px; }
+  section[data-tab="more"] .pgroup > :first-child > .pcard:first-child { margin-top: -29px; }
   /* 信号源气泡是与应用菜单平级的独立容器, 自身补上间距, 避免和上方隐藏卡片气泡贴在一起。 */
   #inputsBox { margin-top: 10px; }
   /* 吸顶标题下面那道 24px 渐隐会压住页面第一张气泡, 正文整体往下站一点。
@@ -379,9 +379,9 @@
 
   /* Wallpaper cards. */
   .hero { position: relative; margin-top: 0; border-radius: 16px; overflow: hidden; background: var(--fill); aspect-ratio: 16 / 9; }
-  /* 壁纸大图向上提, 抵消 section 顶部的全局吸顶避让: 这排页签胶囊下面不要留空。
+  /* 壁纸大图向上提, 抵消 section 顶部的全局吸顶避让: 这排页签胶囊下面只留 2px。
      仅作用于壁纸页, 其他页签不受影响。 */
-  #prefsWallpaper .hero { margin-top: -22px; }
+  #prefsWallpaper .hero { margin-top: -29px; }
   .hero img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .hero .cap {
     position: absolute; left: 0; right: 0; bottom: 0; padding: 32px 16px 12px; color: #fff;
@@ -599,7 +599,7 @@
   .kids-scroll .ptabs-wrap {
     position: sticky; top: 0; z-index: 10;
     background: transparent;
-    margin: 0 -16px; padding: 10px 16px 0;
+    margin: 0 -16px; padding: 10px 16px 2px;
   }
   /* 吸顶后才铺不透底色盖住从下方滚过的卡片; 初始未吸顶时不留那条白横条。 */
   .kids-scroll .ptabs-wrap.pinned { background: var(--sheet); }
