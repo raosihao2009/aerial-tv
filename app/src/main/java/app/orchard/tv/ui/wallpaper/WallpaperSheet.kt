@@ -1036,10 +1036,9 @@ private fun WallpaperRows(
         }
     }
 
-    // 落点: 优先上次停留的那张壁纸; 否则有已选落已选, 无已选落第二张。
+    // 进入面板的初始落点不记上次停留卡片: 有已选落已选, 无已选落第二张。
+    // "上次停留卡片"只用于从下方选项按上键归还, 退出重进不再回到它。
     val targetIndex = remember(list, selected) {
-        val mem = list.indexOfFirst { it.id == Wallpapers.lastFocusedId }
-        if (mem >= 0) return@remember mem
         val i = list.indexOfFirst { it.id == selected }
         if (i >= 0) i else if (list.size > 1) 1 else 0
     }
