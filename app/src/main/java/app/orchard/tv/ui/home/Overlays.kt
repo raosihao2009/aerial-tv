@@ -575,16 +575,19 @@ fun HiddenLiveSourcesSheet(
                                         ) {
                                             val resId = iconResId(source.id)
                                             val ctx = LocalContext.current
-                                            val uploadFile = java.io.File(ctx.filesDir, "live_icon_${source.id}.jpg")
+                                            val customFile = app.orchard.tv.apps.LiveAvatar.resolve(ctx, source.id)
+                                            val customBmp = customFile?.let {
+                                                runCatching { android.graphics.BitmapFactory.decodeFile(it.absolutePath) }.getOrNull()
+                                            }
                                             when {
-                                                resId != null -> Image(
-                                                    painter = androidx.compose.ui.res.painterResource(resId),
+                                                customBmp != null -> Image(
+                                                    bitmap = customBmp.asImageBitmap(),
                                                     contentDescription = source.name,
                                                     modifier = Modifier.fillMaxSize(),
                                                     contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                                                 )
-                                                uploadFile.exists() -> Image(
-                                                    bitmap = android.graphics.BitmapFactory.decodeFile(uploadFile.absolutePath).asImageBitmap(),
+                                                resId != null -> Image(
+                                                    painter = androidx.compose.ui.res.painterResource(resId),
                                                     contentDescription = source.name,
                                                     modifier = Modifier.fillMaxSize(),
                                                     contentScale = androidx.compose.ui.layout.ContentScale.Crop,

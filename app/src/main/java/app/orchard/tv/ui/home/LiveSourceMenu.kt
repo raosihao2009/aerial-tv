@@ -579,9 +579,9 @@ fun LiveSourceMenu(
                     initialValue = null, source.id, source.iconTs
                 ) {
                     value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        val uploadFile = java.io.File(context.filesDir, "live_icon_${source.id}.jpg")
-                        if (uploadFile.exists()) {
-                            runCatching { android.graphics.BitmapFactory.decodeFile(uploadFile.absolutePath) }.getOrNull()
+                        val customFile = app.orchard.tv.apps.LiveAvatar.resolve(context, source.id)
+                        if (customFile != null) {
+                            runCatching { android.graphics.BitmapFactory.decodeFile(customFile.absolutePath) }.getOrNull()
                         } else {
                             val resId = liveSourceIconResId(source)
                             if (resId != null) {

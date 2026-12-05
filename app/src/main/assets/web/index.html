@@ -1683,7 +1683,8 @@ const EXTRA = {
         backup_no_reply: "电视没有回报结果", backup_link_lost: "与电视的连接中断",
         ss_sleep: "待机", hint_sleep: "不播屏保: 到时间直接待机, 等同按电源键。多数电视之后只能用遥控器电源键唤醒。",
         sw_saver_place: "屏保显示地点", sw_saver_place_sub: "航拍屏保左下角的地名, 照片屏保的图片标题。",
-        power_off: "电视待机", power_off_confirm: "现在就让这台电视待机?", power_off_done: "已待机", power_off_fail: "没能待机" },
+        power_off: "电视待机", power_off_confirm: "现在就让这台电视待机?", power_off_done: "已待机", power_off_fail: "没能待机",
+        live_icon_h: "图标", live_icon_avatar: "主播头像", live_icon_builtin: "卡片自带", live_icon_own: "我换的图片" },
   en: { st_on: "On", st_off: "Off", play_still: "When still", play_always: "Always", tab_other: "Other", tab_more: "Personalise", tab_other_about: "Software update", tab_other_backup: "Backup & restore", tab_other_feedback: "Feedback",
         weather_place: "Weather location", weather_place_hint: "The weather in the greeting row and on the screensaver comes from here.",
         bili_login: "Sign in", bili_logout: "Sign out", bili_scan: "Scan with the Bilibili app",
@@ -1714,7 +1715,8 @@ const EXTRA = {
         backup_no_reply: "The TV did not report a result", backup_link_lost: "The connection to the TV dropped",
         ss_sleep: "Standby", hint_sleep: "No screensaver: when the time comes the TV goes to standby, as with its power button.",
         sw_saver_place: "Place on the screensaver", sw_saver_place_sub: "The place name bottom left on the aerial screensaver, and the picture's title on the photo screensaver.",
-        power_off: "TV standby", power_off_confirm: "Put this TV into standby now?", power_off_done: "In standby", power_off_fail: "Could not switch to standby" },
+        power_off: "TV standby", power_off_confirm: "Put this TV into standby now?", power_off_done: "In standby", power_off_fail: "Could not switch to standby",
+        live_icon_h: "Icon", live_icon_avatar: "Streamer avatar", live_icon_builtin: "Built-in", live_icon_own: "Your picture" },
   ru: { st_on: "Вкл", st_off: "Выкл", play_still: "В покое", play_always: "Всегда", tab_other: "Другое", tab_more: "Персонализация", tab_other_about: "Обновление ПО", tab_other_backup: "Резервная копия", tab_other_feedback: "Обратная связь",
         weather_place: "Местоположение погоды", weather_place_hint: "Погода в приветствии и на заставке берётся отсюда.",
         bili_login: "Войти", bili_logout: "Выйти", bili_scan: "Сканируйте приложением Bilibili",
@@ -2524,6 +2526,33 @@ function liveSheet(s) {
     af.onsubmit = ev => { ev.preventDefault(); submit(); };
 
     if (!protected_) {
+      /* 图标来源候选: 主播头像(拉到缓存才出现) / 卡片自带 / 我的图片(有上传才出现), 打勾标当前模式。 */
+      const iconChoices = [];
+      if (s.hasAvatar) iconChoices.push({ mode: 'avatar', label: t('live_icon_avatar'), src: liveIconUrl(s) });
+      iconChoices.push({ mode: 'builtin', label: t('live_icon_builtin'), src: `${base}live-icon/${encodeURIComponent(s.id)}?forced=builtin&v=0` });
+      if (s.hasOwn) iconChoices.push({ mode: 'own', label: t('live_icon_own'), src: liveIconUrl(s) });
+      if (iconChoices.length > 1) {
+        const ic = el('div', 'list pcard'); const ib = el('div', 'pbody'); ic.appendChild(ib);
+        const cl = el('div', ''); cl.setAttribute('role', 'radiogroup'); cl.setAttribute('aria-label', t('live_icon_h'));
+        for (const c of iconChoices) {
+          const on = s.iconMode === c.mode;
+          const b = el('button', 'item'); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(on));
+          const img2 = el('img', 'ithumb'); img2.alt = ''; img2.src = c.src;
+          b.append(img2, el('span', 'txt', c.label));
+          b.insertAdjacentHTML('beforeend', ICON.tick);
+          if (!on) b.onclick = async () => {
+            closeSheet();
+            try {
+              const next = await api('api/live-source/icon', { id: s.id, mode: c.mode });
+              const ns = (next.liveSources || []).find(x => x.id === s.id) || s;
+              take(next); liveSheet(ns);
+            } catch (e) { toast(t('toast_set_fail')); }
+          };
+          cl.appendChild(b);
+        }
+        ib.appendChild(cl); body.appendChild(ic);
+      }
+
       /* 图片 / 隐藏 / 删除: 一张气泡。 */
       const op = el('div', 'list pcard'); body.appendChild(op);
       const rows = el('div', 'prows'); rows.style.paddingTop = '12px'; op.appendChild(rows);

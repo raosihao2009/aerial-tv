@@ -125,10 +125,10 @@ fun liveEntry(context: android.content.Context, source: app.orchard.tv.LiveSourc
     val key = LIVE_KEY_PREFIX + source.id
     val made = SourceArt(null, source.name, null, source.iconTs, TileArtFactory.W)
     val art = synchronized(sourceArt) { sourceArt[key]?.takeIf { it.first == made }?.second } ?: run {
-        // 图标: 自建源用存下来的那张图, 内置六路用自己的图标, 都没有才退回渐变底板。
-        val bitmap = android.graphics.BitmapFactory.decodeFile(
-            java.io.File(context.filesDir, "live_icon_${source.id}.jpg").path,
-        ) ?: builtInLiveIcon(source.id, context)
+        // 图标: 按来源模式取上传/主播头像, 内置六路用自己的图标, 都没有才退回渐变底板。
+        val bitmap = app.orchard.tv.apps.LiveAvatar.resolve(context, source.id)?.let {
+            android.graphics.BitmapFactory.decodeFile(it.path)
+        } ?: builtInLiveIcon(source.id, context)
         (bitmap?.let { TileArtFactory.fromBanner(android.graphics.drawable.BitmapDrawable(context.resources, it)) }
             ?: TileArtFactory.forSource(app.orchard.tv.system.SourceKind.Tuner, source.name, null))
             .also { synchronized(sourceArt) { sourceArt[key] = made to it } }

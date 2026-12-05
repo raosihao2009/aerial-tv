@@ -151,7 +151,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                 }
                 path.startsWith("/thumb/") -> thumb(path.removePrefix("/thumb/"))
                 session.method == Method.POST && path.startsWith("/live-icon/") -> {
-                    val id = path.removePrefix("/live-icon/")
+                    val id = path.removePrefix("/live-icon/").substringBefore('?')
                     val files = HashMap<String, String>()
                     session.parseBody(files)
                     val tmpPath = files["file"]
@@ -167,10 +167,14 @@ class PhoneServer private constructor(private val context: Context, private val 
                             fos.close()
                         }
                     }
-                    onMain { app.orchard.tv.HomeViewModel.notifyLiveSourcesChanged() }
+                    onMain {
+                        // 上传成功后切到「我的图片」模式, 否则内置/头像模式会把新上传图盖掉。
+                        app.orchard.tv.apps.LiveAvatar.setIconMode(context, id, app.orchard.tv.apps.LiveAvatar.MODE_OWN)
+                        app.orchard.tv.HomeViewModel.notifyLiveSourcesChanged()
+                    }
                     json(state())
                 }
-                path.startsWith("/live-icon/") -> liveIcon(path.removePrefix("/live-icon/"))
+                path.startsWith("/live-icon/") -> liveIcon(path.removePrefix("/live-icon/"), session)
                 session.method == Method.POST && path == "/api/wallpaper" -> {
                     val id = form(session)["id"].orEmpty()
                     onMain { Wallpapers.select(id) }
@@ -547,6 +551,18 @@ class PhoneServer private constructor(private val context: Context, private val 
                     }
                     json(state())
                 }
+                session.method == Method.POST && path == "/api/live-source/icon" -> {
+                    val f = form(session)
+                    val id = f["id"].orEmpty()
+                    val mode = f["mode"].orEmpty()
+                    if (id.isNotEmpty()) {
+                        onMain {
+                            app.orchard.tv.apps.LiveAvatar.setIconMode(context, id, mode)
+                            app.orchard.tv.HomeViewModel.notifyLiveSourcesChanged()
+                        }
+                    }
+                    json(state())
+                }
                 else -> text(Response.Status.NOT_FOUND, "Not found")
             }
         }.getOrElse {
@@ -673,9 +689,9 @@ class PhoneServer private constructor(private val context: Context, private val 
             .put("playingLiveId", if (HomeViewModel.instance?.livePlaying == true) HomeViewModel.instance?.currentLiveSourceId ?: "" else "")
     }
 
-    /** 自定义直播图标的文件修改时间: 换图后时间戳变, 前端图标 URL 带新 stamp 破缓存; 无上传图为 0。 */
+    /** 生效图标的文件修改时间: 换图后时间戳变, 前端图标 URL 带新 stamp 破缓存; 走内置图为 0。 */
     private fun liveIconStamp(id: String): Long =
-        java.io.File(context.filesDir, "live_icon_$id.jpg").takeIf { it.exists() }?.lastModified() ?: 0L
+        app.orchard.tv.apps.LiveAvatar.resolve(context, id)?.let { it.lastModified() } ?: 0L
 
     private fun buildLiveSources(): JSONArray {
         // 单台直播画质: 当前生效档(高亮用) + 候选档。档位只取本次运行接口解析到的真实 accept_qn,
@@ -722,6 +738,10 @@ class PhoneServer private constructor(private val context: Context, private val 
                 val qb = qualityBlock(it.first, url)
                 all.add(JSONObject().put("id", it.first).put("name", name).put("url", url)
                     .put("preset", true).put("hidden", it.first in hidden)
+                    .put("iconStamp", liveIconStamp(it.first))
+                    .put("iconMode", app.orchard.tv.apps.LiveAvatar.iconMode(context, it.first))
+                    .put("hasAvatar", app.orchard.tv.apps.LiveAvatar.hasAvatar(context, it.first))
+                    .put("hasOwn", app.orchard.tv.apps.LiveAvatar.hasUpload(context, it.first))
                     .put("qn", qb["qn"]).put("qns", qb["qns"]).put("bili", qb["bili"]).put("status", qb["status"]))
             }
             val list = org.json.JSONArray(prefs.getString("custom_list", "[]") ?: "[]")
@@ -732,6 +752,9 @@ class PhoneServer private constructor(private val context: Context, private val 
                 all.add(JSONObject().put("id", o.getString("id")).put("name", o.getString("name"))
                     .put("url", o.getString("url")).put("preset", false)
                     .put("iconStamp", liveIconStamp(o.getString("id")))
+                    .put("iconMode", app.orchard.tv.apps.LiveAvatar.iconMode(context, o.getString("id")))
+                    .put("hasAvatar", app.orchard.tv.apps.LiveAvatar.hasAvatar(context, o.getString("id")))
+                    .put("hasOwn", app.orchard.tv.apps.LiveAvatar.hasUpload(context, o.getString("id")))
                     .put("hidden", o.getString("id") in hidden)
                     .put("qn", qb["qn"]).put("qns", qb["qns"]).put("bili", qb["bili"]).put("status", qb["status"]))
             }
@@ -923,15 +946,20 @@ class PhoneServer private constructor(private val context: Context, private val 
         }
     }
 
-    private fun liveIcon(id: String, session: IHTTPSession? = null): Response {
-        // 用户上传的图标优先
-        val uploadFile = java.io.File(context.filesDir, "live_icon_$id.jpg")
-        if (uploadFile.exists()) {
-            val bytes = uploadFile.readBytes()
-            // 与内置图标一样可缓存: 之前 no-store 会让手机端每次重建网格都重新取图解码,
-            // 自定义卡片图标反复闪烁。换图后文件时间戳变, 前端 URL 带新 stamp 自动破缓存。
-            return newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(bytes), bytes.size.toLong()).apply {
-                addHeader("Cache-Control", "public, max-age=86400")
+    private fun liveIcon(idRaw: String, session: IHTTPSession? = null): Response {
+        val id = idRaw.substringBefore('?')
+        val forcedBuiltin = session?.parameters?.get("forced")?.firstOrNull() == "builtin"
+        // 按图标来源模式解析: 上传 > 主播头像 > 内置图(各模式见 LiveAvatar 说明); forced=builtin 用于候选列表预览内置图。
+        if (!forcedBuiltin) {
+            app.orchard.tv.apps.LiveAvatar.resolve(context, id)?.let { file ->
+                if (file.exists()) {
+                    val bytes = file.readBytes()
+                    // 与内置图标一样可缓存: 之前 no-store 会让手机端每次重建网格都重新取图解码,
+                    // 自定义卡片图标反复闪烁。换图后文件时间戳变, 前端 URL 带新 stamp 自动破缓存。
+                    return newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(bytes), bytes.size.toLong()).apply {
+                        addHeader("Cache-Control", "public, max-age=86400")
+                    }
+                }
             }
         }
         val resName = when (id) {

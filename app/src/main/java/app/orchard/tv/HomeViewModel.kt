@@ -310,7 +310,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val overrides = org.json.JSONObject(prefs.getString("overrides", "{}") ?: "{}")
         val hidden = prefs.getStringSet("hidden", emptySet()) ?: emptySet()
         val all = mutableListOf<LiveSource>()
-        fun iconTsFor(id: String) = java.io.File(context.filesDir, "live_icon_$id.jpg").takeIf { it.exists() }?.lastModified() ?: 0L
+        fun iconTsFor(id: String): Long =
+            app.orchard.tv.apps.LiveAvatar.resolve(context, id)?.let { it.lastModified() } ?: 0L
         presetLiveSources.forEach { p ->
             val ov = overrides.optJSONObject(p.id)
             val name = ov?.optString("name")?.takeIf { it.isNotEmpty() } ?: p.name
@@ -392,6 +393,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                                 val data = app.orchard.tv.apps.BiliLiveApi.playInfo(roomId.toLong())
                                 val qns = app.orchard.tv.apps.BiliLiveApi.acceptedQn(data)
                                 if (qns.isNotEmpty()) app.orchard.tv.apps.LiveQualityOptions.setOptions(src.id, qns)
+                                // 顺带缓存主播头像(7 天内不重拉), 作为该直播卡的默认图标; 非 B 站源进不到这里。
+                                runCatching { app.orchard.tv.apps.LiveAvatar.ensureCached(context, src.id, roomId.toLong()) }
                                 if (app.orchard.tv.apps.BiliLiveApi.liveStatus(data) == 1) 1 else 2
                             }.getOrElse {
                                 // 断网/DNS 失败时每个源都会报一条: 11 个源一批就是 11 条, 30 秒

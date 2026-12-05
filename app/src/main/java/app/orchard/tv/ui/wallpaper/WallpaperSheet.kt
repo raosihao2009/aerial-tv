@@ -1996,14 +1996,12 @@ private fun LiveRowIcon(source: LiveSource, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val icon by produceState<ImageBitmap?>(null, source.id, source.iconTs) {
         value = withContext(Dispatchers.IO) {
-            val upload = java.io.File(context.filesDir, "live_icon_${source.id}.jpg")
-            val bmp = if (upload.exists()) {
-                runCatching { android.graphics.BitmapFactory.decodeFile(upload.absolutePath) }.getOrNull()
-            } else {
-                liveSourceIconResId(source)?.let { id ->
-                    val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
-                    runCatching { android.graphics.BitmapFactory.decodeResource(context.resources, id, opts) }.getOrNull()
-                }
+            val custom = app.orchard.tv.apps.LiveAvatar.resolve(context, source.id)
+            val bmp = if (custom != null) {
+                runCatching { android.graphics.BitmapFactory.decodeFile(custom.absolutePath) }.getOrNull()
+            } else liveSourceIconResId(source)?.let { id ->
+                val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
+                runCatching { android.graphics.BitmapFactory.decodeResource(context.resources, id, opts) }.getOrNull()
             }
             bmp?.asImageBitmap()
         }

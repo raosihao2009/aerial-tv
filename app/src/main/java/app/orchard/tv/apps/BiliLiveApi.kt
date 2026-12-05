@@ -41,6 +41,23 @@ object BiliLiveApi {
     /** live_status: 1 开播, 其它为下播/未知。 */
     fun liveStatus(data: JSONObject?): Int = data?.optInt("live_status", 1) ?: 1
 
+    /**
+     * 直播间主播头像 URL: getInfoByRoom 的 data.anchor_info.base_info.face; 失败拿不到返回 null。
+     * 与取流/开播检查分开请求, 只在需要刷新头像时调一次。
+     */
+    fun anchorFace(roomId: Long): String? = runCatching {
+        val api = "https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByRoom?room_id=$roomId"
+        val c = URL(api).openConnection() as HttpURLConnection
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
+        c.setRequestProperty("Referer", "https://live.bilibili.com/")
+        c.setRequestProperty("Cookie", cookieHeader())
+        c.connectTimeout = 8_000; c.readTimeout = 8_000
+        val body = c.inputStream.bufferedReader().readText(); c.disconnect()
+        JSONObject(body).optJSONObject("data")
+            ?.optJSONObject("anchor_info")?.optJSONObject("base_info")
+            ?.optString("face")?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+
     /** 收集响应里所有 codec 的 accept_qn, 降序去重; 拿不到返回空列表(调用方自行兜底)。 */
     fun acceptedQn(data: JSONObject?): List<Int> {
         val set = mutableSetOf<Int>()
