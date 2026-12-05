@@ -902,7 +902,7 @@ function maybeLiftBootVeil() {
 
 // The language: ?lang=ru in the address, else the one picked under More (kept on the phone), else the
 // first of the phone's preferred languages that has a table, else English. Keys are in KEYS, one array of texts per language.
-const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "diag_export", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_live", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "live_hint", "menu_boot_on", "menu_boot_off", "watch", "watch_loading", "watch_watching", "live_on", "live_off", "live_onair", "watch_not_entered", "watch_enter", "live_no_url"];
+const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "diag_export", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_live", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "live_hint", "menu_boot_on", "menu_boot_off", "watch", "watch_loading", "watch_watching", "live_on", "live_off", "live_onair", "watch_not_entered", "watch_enter"];
 const TEXTS = {
  "zh": [
   "屏幕保护程序",
@@ -1057,8 +1057,7 @@ const TEXTS = {
   "未开播",
   "已开播",
   "未进入直播",
-  "立即观看",
-  "暂未设置直播地址"
+  "立即观看"
  ],
  "en": [
   "Screensaver",
@@ -1213,8 +1212,7 @@ const TEXTS = {
   "Offline",
   "On Air",
   "Not in live",
-  "Watch now",
-  "No live address set"
+  "Watch now"
  ],
  "ru": [
   "Заставка",
@@ -2300,11 +2298,7 @@ function renderLive() {
       order.splice(ti, 0, order.splice(fi, 1)[0]);
       api('api/live-source/reorder', { order: order.join(',') }).then(take).catch(() => {});
     },
-    i => {
-      const src = visible[i];
-      if (!src.url || !String(src.url).trim()) { toast(t('live_no_url')); return; }
-      liveSheet(src);
-    });
+    i => liveSheet(visible[i]));
 
   // 已隐藏列表(照主屏幕: 图标+名称+显示按钮); 设过家长密码的要先验一次, 验过才列出来、才放得回去。
   const lk = (prefs && prefs.kids) || {};
@@ -2411,44 +2405,42 @@ function liveSheet(s) {
     }
     body.appendChild(el('h3', '', s.name));
 
-    // 观看态按钮(优先级: 正在看 > 全局未进场 > 单卡开播态):
-    //  正在播放该源              → 「正在观看」置灰;
-    //  没在看任意一路、焦点也不在任何直播卡(全局未进场) → 「未进入直播」置灰, 覆盖单卡状态;
-    //  已进场但该源未开播        → 「未开播」置灰;
-    //  已进场且已开播/未知       → 「立即观看」可点。
-    const watchCard = el('div', 'list pcard');
-    const watchBtn = el('button', 'pact soft', '');
-    watchBtn.type = 'button';
-    const paintWatch = () => {
-      const playing = state && state.playingLiveId === s.id;
-      const entered = !!(state && (state.playingLiveId || state.focusLiveId));
-      const noUrl = !s.url || !String(s.url).trim();
-      if (noUrl) { watchBtn.textContent = t('live_no_url'); watchBtn.disabled = true; }
-      else if (playing) { watchBtn.textContent = t('watch_watching'); watchBtn.disabled = true; }
-      else if (!entered) { watchBtn.textContent = t('watch_not_entered'); watchBtn.disabled = true; }
-      else if (s.status === 2) { watchBtn.textContent = t('live_off'); watchBtn.disabled = true; }
-      else { watchBtn.textContent = t('watch_enter'); watchBtn.disabled = false; }
-    };
-    let watchTimer = null;
-    const stopWatchPoll = () => { if (watchTimer) { clearInterval(watchTimer); watchTimer = null; } };
-    paintWatch();
-    watchBtn.onclick = async () => {
-      watchBtn.disabled = true; watchBtn.textContent = t('watch_loading');
-      try {
-        await api('api/live-source/watch', { id: s.id });
-        let ticks = 0;
-        watchTimer = setInterval(async () => {
-          ticks++;
-          try {
-            const st = await api('api/state');
-            take(st);
-            if (st.selectedLiveId === s.id) { stopWatchPoll(); watchBtn.textContent = t('watch_watching'); paintBadge(); }
-            else if (ticks >= 12) { stopWatchPoll(); watchBtn.disabled = false; paintWatch(); paintBadge(); }
-          } catch (e) {}
-        }, 1200);
-      } catch (e) { toast(t('toast_set_fail')); watchBtn.disabled = false; paintWatch(); }
-    };
-    watchCard.appendChild(watchBtn); body.appendChild(watchCard);
+    // 未填直播地址的卡片不显示观看按钮(详情里仍可改名、换图标、填地址);
+    // 有地址时按 正在看 > 全局未进场 > 单卡未开播 > 可观看 出按钮。
+    const noUrl = !s.url || !String(s.url).trim();
+    if (!noUrl) {
+      const watchCard = el('div', 'list pcard');
+      const watchBtn = el('button', 'pact soft', '');
+      watchBtn.type = 'button';
+      const paintWatch = () => {
+        const playing = state && state.playingLiveId === s.id;
+        const entered = !!(state && (state.playingLiveId || state.focusLiveId));
+        if (playing) { watchBtn.textContent = t('watch_watching'); watchBtn.disabled = true; }
+        else if (!entered) { watchBtn.textContent = t('watch_not_entered'); watchBtn.disabled = true; }
+        else if (s.status === 2) { watchBtn.textContent = t('live_off'); watchBtn.disabled = true; }
+        else { watchBtn.textContent = t('watch_enter'); watchBtn.disabled = false; }
+      };
+      let watchTimer = null;
+      const stopWatchPoll = () => { if (watchTimer) { clearInterval(watchTimer); watchTimer = null; } };
+      paintWatch();
+      watchBtn.onclick = async () => {
+        watchBtn.disabled = true; watchBtn.textContent = t('watch_loading');
+        try {
+          await api('api/live-source/watch', { id: s.id });
+          let ticks = 0;
+          watchTimer = setInterval(async () => {
+            ticks++;
+            try {
+              const st = await api('api/state');
+              take(st);
+              if (st.selectedLiveId === s.id) { stopWatchPoll(); watchBtn.textContent = t('watch_watching'); paintBadge(); }
+              else if (ticks >= 12) { stopWatchPoll(); watchBtn.disabled = false; paintWatch(); paintBadge(); }
+            } catch (e) {}
+          }, 1200);
+        } catch (e) { toast(t('toast_set_fail')); watchBtn.disabled = false; paintWatch(); }
+      };
+      watchCard.appendChild(watchBtn); body.appendChild(watchCard);
+    }
 
     // 卡片名称: 标题 + 说明 + 输入框(右边一颗保存按钮)。
     const nm = el('div', 'list pcard'); body.appendChild(nm);
