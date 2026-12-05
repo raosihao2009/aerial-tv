@@ -576,6 +576,9 @@
   /* 拖拽抬起时普通卡一律不描边; 仅在看/焦点这类 .focused 卡保留描边, 不随拖动消失。 */
   .atile.lift .tpic { outline: none !important; }
   .atile.lift.focused .tpic { outline: 2px solid var(--tint) !important; outline-offset: 0; }
+  /* 按下到抬起的空窗期普通卡同样不显示焦点环, 避免拖动起始一瞬闪现蓝描边; 仅在看/焦点卡保留。 */
+  .atile:active .tpic { outline: none !important; }
+  .atile:active.focused .tpic { outline: 2px solid var(--tint) !important; outline-offset: 0; }
   .atile .n { display: block; width: 100%; font-size: 10.5px; line-height: 1.25; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .atile .lbadge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 600; color: #fff; }
   .atile .lbadge.live { background: #007AFF; }
