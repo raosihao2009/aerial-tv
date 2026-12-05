@@ -388,6 +388,7 @@
      secPT 已置 0, 不需要负向探进标题栏; 仅作用于壁纸页, 其他页签不受影响。 */
   #prefsWallpaper .hero { top: 0; }
   .hero img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .hero video { display: block; width: 100%; height: 100%; object-fit: cover; }
   .hero .cap {
     position: absolute; left: 0; right: 0; bottom: 0; padding: 32px 16px 12px; color: #fff;
     background: linear-gradient(to top, rgba(0,0,0,.6), rgba(0,0,0,0));
@@ -1832,6 +1833,14 @@ Object.assign(EXTRA.zh, {
   live_hide: '从直播菜单隐藏',
   live_show: '在直播菜单显示',
   hide_short: '隐藏',
+  live_app_on: '成为直播预览应用',
+  live_app_off: '离开直播预览应用',
+  hidden_cards_h: '隐藏的卡片',
+  hidden_cards_desc: '从主屏幕隐藏的卡片都收在这里，随时可以放回。',
+  hidden_apps_h: '隐藏的应用卡片',
+  hidden_apps_n: '应用卡片·{n}',
+  hidden_live_n: '直播卡片·{n}',
+  count_none: '没有',
 });
 Object.assign(EXTRA.en, {
   reg_prov: 'Province',
@@ -1871,6 +1880,14 @@ Object.assign(EXTRA.en, {
   live_hide: 'Hide from live menu',
   live_show: 'Show in live menu',
   hide_short: 'Hide',
+  live_app_on: 'Become a live preview app',
+  live_app_off: 'Leave live preview app',
+  hidden_cards_h: 'Hidden cards',
+  hidden_cards_desc: 'Cards hidden from Home wait here, ready to put back.',
+  hidden_apps_h: 'Hidden app cards',
+  hidden_apps_n: 'Apps · {n}',
+  hidden_live_n: 'Live · {n}',
+  count_none: 'None',
 });
 const I18N = {};
 for (const l of LANGS) { I18N[l] = {}; KEYS.forEach((k, i) => I18N[l][k] = TEXTS[l][i]); }
@@ -2329,10 +2346,11 @@ function emptyHiddenCard(title, desc) {
   card.appendChild(el('p', 'pdesc', desc));
   return card;
 }
-/* 隐藏的卡片: 一张气泡, 标题下面一行一颗, 右边是新样式的「显示」。 */
-function hiddenListCard(title, rows, label) {
+/* 隐藏的卡片: 一张气泡, 标题下面一行一颗, 右边是新样式的「显示」。desc 为可选标题下说明。 */
+function hiddenListCard(title, rows, label, desc) {
   const card = el('div', 'list pcard');
   card.appendChild(el('div', 'ptitle', title));
+  if (desc) card.appendChild(el('p', 'pdesc', desc));
   const body = el('div', 'pbody'); card.appendChild(body);
   rows.forEach(r => {
     // 一行是「打开详情」, 右边的「显示」自己带一次点击, 不用嵌套按钮。
@@ -2378,6 +2396,62 @@ function hiddenGateCard(title, desc, label, onclick) {
   btn.onclick = onclick;
   pr.appendChild(btn); card.appendChild(pr);
   return card;
+}
+
+/* 主屏幕分组末尾的「隐藏的卡片」聚合卡: 左右两颗按钮分别进应用 / 直播隐藏列表弹窗。 */
+function hiddenCardsEntry() {
+  const card = el('div', 'list pcard');
+  card.appendChild(el('div', 'ptitle', t('hidden_cards_h')));
+  card.appendChild(el('p', 'pdesc', t('hidden_cards_desc')));
+  const L = (state && state.layout) || {};
+  const nApp = L.hidden && L.hidden.length ? L.hidden.length : (L.locked ? (L.hiddenCount || 0) : 0);
+  const nLive = ((state && state.liveSources) || []).filter(s => s.hidden).length;
+  const appLabel = nApp ? t('hidden_apps_n', { n: nApp }) : `${t('app_grid_h')}·${t('count_none')}`;
+  const liveLabel = nLive ? t('hidden_live_n', { n: nLive }) : `${t('live_grid_h')}·${t('count_none')}`;
+  const bApp = el('button', 'pact soft', appLabel); bApp.type = 'button'; bApp.onclick = () => hiddenCardSheet('apps');
+  const bLive = el('button', 'pact soft', liveLabel); bLive.type = 'button'; bLive.onclick = () => hiddenCardSheet('live');
+  const row = el('div', 'prow'); row.append(bApp, bLive);
+  const pr = el('div', 'prows'); pr.appendChild(row); card.appendChild(pr);
+  return card;
+}
+
+/* 隐藏列表弹窗: 样式照应用 / 直播菜单的隐藏名单; 弹窗内点行进不了详情, 「显示」后原地刷新弹窗不关。 */
+function hiddenCardSheet(kind) {
+  openSheet(body => {
+    const rebuild = () => {
+      body.replaceChildren();
+      const lk = (prefs && prefs.kids) || {};
+      const L = (state && state.layout) || {};
+      const appsHidden = L.hidden || [];
+      const appsLocked = L.locked && (L.hiddenCount || 0) > 0;
+      const liveHidden = ((state && state.liveSources) || []).filter(s => s.hidden);
+
+      if (kind === 'apps') {
+        if (lk.pinSet && !hiddenUnlocked && (appsHidden.length || appsLocked)) {
+          body.appendChild(hiddenGateCard(t('hidden_apps_h'), t('hidden_pin_hint'), t('hidden_pin_show'),
+            () => pinSheet('verify', !!lk.pinArrows, () => { hiddenUnlocked = true; hiddenRetry = true; rebuild(); })));
+          return;
+        }
+        if (!appsHidden.length) { body.appendChild(emptyHiddenCard(t('hidden_apps_h'), t('hidden_cards_desc'))); return; }
+        body.appendChild(hiddenListCard(t('hidden_apps_h'), appsHidden.map(e => ({
+          thumb: tileImg(e), label: e.label,
+          onShow: () => lay({ op: 'unhide', key: e.key }, () => rebuild()),
+        })), t('show_app'), t('hidden_cards_desc')));
+      } else {
+        if (lk.pinSet && !hiddenUnlocked && liveHidden.length) {
+          body.appendChild(hiddenGateCard(t('hidden_live_h'), t('hidden_pin_hint'), t('hidden_pin_show'),
+            () => pinSheet('verify', !!lk.pinArrows, () => { hiddenUnlocked = true; rebuild(); })));
+          return;
+        }
+        if (!liveHidden.length) { body.appendChild(emptyHiddenCard(t('hidden_live_h'), t('hidden_cards_desc'))); return; }
+        body.appendChild(hiddenListCard(t('hidden_live_h'), liveHidden.map(s => ({
+          thumb: liveThumb(s), label: s.name,
+          onShow: () => api('api/live-source/hide', { id: s.id, hide: '0' }).then(next => { take(next); rebuild(); }).catch(() => {}),
+        })), t('show_app'), t('hidden_cards_desc')));
+      }
+    };
+    rebuild();
+  }, 'short');
 }
 
 function liveSheet(s) {
@@ -2594,7 +2668,23 @@ function wpCatOf(kind) {
   return 'builtin';
 }
 function renderWallpapers() {
-  $('#heroImg').src = `${base}thumb/${encodeURIComponent(state.selected)}`;
+  const hero = $('#hero');
+  if (hero) {
+    hero.querySelectorAll('img,video').forEach(n => n.remove());
+    const sel = state.selected || '';
+    // 单片用户视频: 大图内嵌本机 mp4, 静音循环自动播放; 其余(航拍 / 照片 / 每日 / 合集 / 内置)取高清静态帧。
+    if (sel.startsWith('video:')) {
+      const v = el('video');
+      v.muted = true; v.loop = true; v.autoplay = true;
+      v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+      v.src = `${base}video/${encodeURIComponent(sel)}`;
+      hero.insertBefore(v, hero.firstChild);
+    } else {
+      const img = el('img'); img.id = 'heroImg'; img.alt = '';
+      img.src = `${base}thumb/${encodeURIComponent(sel)}?w=720&h=405`;
+      hero.insertBefore(img, hero.firstChild);
+    }
+  }
   $('#heroTitle').textContent = titleOf(state.selected);
   const root = $('#sections'); root.replaceChildren();
   const wp = state.wallpapers || [];
@@ -3320,6 +3410,8 @@ function renderPrefs() {
       host.appendChild(prefCard({ ...it, disabled }, null, null));
     }
     if (g.key === 'family') paintKidsEntry(host);
+    // 主屏幕分组: 末尾一张「隐藏的卡片」聚合卡, 左右分别进应用 / 直播隐藏列表弹窗。
+    if (g.key === 'home') host.appendChild(hiddenCardsEntry());
   }
   renderTabs();
 }
@@ -4297,7 +4389,13 @@ function tileSheet(e, inFolder, hidden) {
     return b;
   };
   openSheet(body => {
-    const pic = el('div', 'pic'); const img = el('img'); img.src = `${base}tile/${encodeURIComponent(e.key)}?v=${e.stamp}`; pic.appendChild(img); body.appendChild(pic);
+    const pic = el('div', 'pic');
+    {
+      const img = el('img'); img.src = `${base}tile/${encodeURIComponent(e.key)}?v=${e.stamp}`;
+      img.onerror = () => { pic.style.background='linear-gradient(135deg,#667eea,#764ba2)'; pic.style.display='grid'; pic.style.placeItems='center'; pic.style.color='#fff'; pic.innerHTML='<svg width="48" height="48" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>'; img.remove(); };
+      pic.appendChild(img);
+    }
+    body.appendChild(pic);
     body.appendChild(el('h3', '', e.label));
     const meta = [a.source ? (a.label === a.port ? t('tag_source') : a.port) : a.name ? t('was_named', { name: a.default }) : '', inFolder ? inFolder.label : ''].filter(Boolean).join(' · ');
     if (meta) body.appendChild(el('p', 'meta', meta));
@@ -4380,6 +4478,15 @@ function tileSheet(e, inFolder, hidden) {
       });
       bootBtn.setAttribute('aria-checked', e.boot ? 'true' : 'false');
       pr.appendChild(bootBtn);
+    }
+    // 直播预览触发应用: 与电视端卡片菜单一致, 仅普通已安装应用可加入/移出; 信号源、文件夹不参与。
+    if (!a.source && e.kind !== 'folder') {
+      const liveBtn = put(e.liveApp ? t('live_app_off') : t('live_app_on'), false, async () => {
+        closeSheet();
+        try { take(await api('api/app/live-app', { app: e.key })); } catch (err) { toast(t('toast_set_fail')); }
+      });
+      liveBtn.setAttribute('aria-checked', e.liveApp ? 'true' : 'false');
+      pr.appendChild(liveBtn);
     }
     if (a.custom) pr.appendChild(put(t('aria_reset_icon'), false, async () => {
       closeSheet();

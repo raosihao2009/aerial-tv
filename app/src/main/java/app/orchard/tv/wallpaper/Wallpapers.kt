@@ -447,6 +447,15 @@ object Wallpapers {
         return b
     }
 
+    /** A higher-resolution frame for the phone hero; not cached like the 384×216 picker thumbs. */
+    fun thumbHD(id: String, w: Int, h: Int): Bitmap? {
+        val wp = resolve(id) ?: return null
+        return when (wp.kind) {
+            WallpaperKind.Video -> videoPicture(id, w, h) ?: Gradients.render(Gradients.presets.first(), w, h)
+            else -> picture(wp, w, h)
+        }
+    }
+
     private fun rebuildBackdrop() {
         backdropJob?.cancel()
         val id = selectedId

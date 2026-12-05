@@ -149,7 +149,8 @@ class PhoneServer private constructor(private val context: Context, private val 
                     if (body.isNotEmpty()) app.orchard.tv.system.Backup.trace(context, "手机端导入过程:\n$body")
                     json(JSONObject().put("ok", true))
                 }
-                path.startsWith("/thumb/") -> thumb(path.removePrefix("/thumb/"))
+                path.startsWith("/thumb/") -> thumb(path.removePrefix("/thumb/").substringBefore('?'), session.parameters)
+                path.startsWith("/video/") -> videoFile(java.net.URLDecoder.decode(path.removePrefix("/video/").substringBefore('?'), "UTF-8"))
                 session.method == Method.POST && path.startsWith("/live-icon/") -> {
                     val id = path.removePrefix("/live-icon/").substringBefore('?')
                     val files = HashMap<String, String>()
@@ -360,6 +361,17 @@ class PhoneServer private constructor(private val context: Context, private val 
                                 AerialSettings.chooseBootApp(next)
                             }
                         }
+                    }
+                    json(state())
+                }
+                session.method == Method.POST && path == "/api/app/live-app" -> {
+                    val f = form(session)
+                    val key = f["app"].orEmpty()
+                    val entry = AppCatalog.home.firstOrNull { it.key == key }
+                        ?: AppCatalog.loaded.firstOrNull { it.key == key }
+                    // 仅普通已安装应用可加入/移出直播预览; 信号源/文件夹/快捷方式不参与。
+                    if (entry != null && entry.source == null && entry.folder == null && entry.shortcut == null) {
+                        runBlocking(Dispatchers.Main) { AerialSettings.toggleLiveApp(key) }
                     }
                     json(state())
                 }
@@ -782,6 +794,8 @@ class PhoneServer private constructor(private val context: Context, private val 
             .apply { e.folder?.let { put("id", it.id) }; e.source?.let { put("port", it.label) } }
             // 该卡片是不是当前开机目标, 供手机气泡给出选中态。
             .put("boot", e.source?.let { it.id == AerialSettings.bootSource } ?: (e.key == AerialSettings.bootApp))
+            // 是否为直播预览触发应用(仅普通已安装应用, 信号源/文件夹/快捷方式不参与)。
+            .put("liveApp", e.source == null && e.folder == null && e.shortcut == null && e.key in AerialSettings.liveAppPackages)
         val folders = JSONObject()
         AppCatalog.folderApps.forEach { (id, apps) -> folders.put(id, JSONArray().apply { apps.forEach { put(tile(it)) } }) }
         // The phone shows its own PIN gate in front of the hidden list and only asks for the
@@ -936,13 +950,28 @@ class PhoneServer private constructor(private val context: Context, private val 
         }
     }
 
-    private fun thumb(id: String): Response {
-        val bmp = Wallpapers.thumbnail(java.net.URLDecoder.decode(id, "UTF-8")) ?: return text(Response.Status.NOT_FOUND, "")
+    private fun thumb(idRaw: String, params: Map<String, List<String>>? = null): Response {
+        val id = java.net.URLDecoder.decode(idRaw, "UTF-8")
+        val w = params?.get("w")?.firstOrNull()?.toIntOrNull()
+        val h = params?.get("h")?.firstOrNull()?.toIntOrNull()
+        val bmp = (if (w != null && h != null) Wallpapers.thumbHD(id, w, h) else Wallpapers.thumbnail(id))
+            ?: return text(Response.Status.NOT_FOUND, "")
         val out = ByteArrayOutputStream()
-        bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
+        bmp.compress(Bitmap.CompressFormat.JPEG, 88, out)
         val bytes = out.toByteArray()
         return newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(bytes), bytes.size.toLong()).apply {
             addHeader("Cache-Control", "max-age=600")
+        }
+    }
+
+    /** 把本机用户视频的完整 mp4 流式交给手机页大图内嵌播放。 */
+    private fun videoFile(raw: String): Response {
+        val id = raw.removePrefix(Wallpapers.VIDEO_PREFIX)
+        val film = ScreensaverVideos.all(context).firstOrNull { it.id == id }
+        val file = film?.file?.takeIf { it.isFile && it.length() > 0 } ?: return text(Response.Status.NOT_FOUND, "")
+        return newFixedLengthResponse(Response.Status.OK, "video/mp4", FileInputStream(file), file.length()).apply {
+            addHeader("Cache-Control", "max-age=600")
+            addHeader("Accept-Ranges", "bytes")
         }
     }
 

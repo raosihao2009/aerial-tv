@@ -171,7 +171,7 @@
     <string name="st_hidden">Hidden Cards</string>
     <string name="st_hidden_apps_title">Hidden Cards·Apps</string>
     <string name="st_hidden_live_title">Hidden Cards·Live</string>
-    <string name="st_hidden_hint">Cards you hid from Home or the live menu wait here, ready to put back.</string>
+    <string name="st_hidden_hint">Cards you hid from Home wait here, ready to put back.</string>
     <string name="st_hidden_app_none">Apps·none</string>
     <string name="st_hidden_app_count">Apps·%1$d</string>
     <string name="st_hidden_live_none">Live·none</string>
