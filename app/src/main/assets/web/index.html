@@ -396,6 +396,10 @@
   }
   .hero .cap small { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
   .hero .cap b { font-size: 20px; font-weight: 600; }
+  /* 壁纸详情弹窗里的大图与居中名称。 */
+  .wpbig { border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--fill); margin-bottom: 10px; }
+  .wpbig img, .wpbig video { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .wpbig-name { text-align: center; font-weight: 600; font-size: 17px; color: var(--label); margin: 2px 0 12px; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
   /* 壁纸卡片带: 横滑视口贯通到屏边(外层 wrap 负 margin 抵消 main 的 16px padding)。
      首尾内缩不放在容器 padding / 前置 spacer / 首项 margin 上——该 WebView 初始布局会裁掉
@@ -428,7 +432,6 @@
   .wp[aria-selected="true"] .pic { box-shadow: 0 0 0 2.5px var(--tint); }
   .wp .t { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 14px; font-weight: 500; margin: 7px 2px 0; width: 100%; white-space: nowrap; overflow: hidden; }
   .wp .t .tt { overflow: hidden; text-overflow: ellipsis; }
-  .wp .t .rename { color: var(--tertiary); display: inline-flex; padding: 0; flex-shrink: 0; }
   /* 当前选中壁纸的说明: 固定在轮播条下方左侧, 不跟着卡片横滑移动。 */
   .wcap { font-size: 12px; color: var(--secondary); margin: 6px 2px 0; text-align: left; white-space: normal; overflow: visible; word-break: break-word; line-height: 1.45; }
   .check {
@@ -460,6 +463,9 @@
   .empty { color: var(--secondary); font-size: 15px; padding: 4px 4px 0; margin: 0; }
   .link { appearance: none; border: 0; background: none; color: var(--tint); padding: 0; cursor: pointer; }
 
+  /* 当前天气行只作展示, 不可点、按压不变色。 */
+  .item.wx { cursor: default; user-select: text; }
+  .item.wx:active { background: none; }
   .wx { display: flex; align-items: baseline; gap: 10px; }
   .wx b { font-size: 28px; font-weight: 600; letter-spacing: -.01em; }
   .wx span { color: var(--secondary); font-size: 15px; }
@@ -558,7 +564,7 @@
     box-shadow: 0 1px 2px rgba(0,0,0,.14); transition: transform .16s var(--ease-out), box-shadow .2s ease;
   }
   .atile .tpic img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
-  .atile.focused .tpic { outline: 2px solid var(--tint); outline-offset: -2px; }
+  .atile.focused .tpic, .atile:focus-visible .tpic, .atile:focus .tpic { outline: 2px solid var(--tint); outline-offset: -2px; }
   .atile .n { display: block; width: 100%; font-size: 10.5px; line-height: 1.25; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .atile .lbadge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 600; color: #fff; }
   .atile .lbadge.live { background: #007AFF; }
@@ -1845,6 +1851,9 @@ Object.assign(EXTRA.zh, {
   hidden_apps_n: '应用卡片·{n} 个',
   hidden_live_n: '直播卡片·{n} 个',
   count_none: '没有',
+  wp_name_h: '壁纸名称',
+  wp_name_hint: '恰当即可',
+  wp_name_ph: '默认名称',
 });
 Object.assign(EXTRA.en, {
   reg_prov: 'Province',
@@ -1892,6 +1901,9 @@ Object.assign(EXTRA.en, {
   hidden_apps_n: 'Apps · {n}',
   hidden_live_n: 'Live · {n}',
   count_none: 'None',
+  wp_name_h: 'Wallpaper name',
+  wp_name_hint: 'Keep it reasonable',
+  wp_name_ph: 'Default name',
 });
 const I18N = {};
 for (const l of LANGS) { I18N[l] = {}; KEYS.forEach((k, i) => I18N[l][k] = TEXTS[l][i]); }
@@ -2226,63 +2238,68 @@ function card(w) {
     if (w.id === state.selected) return;
     try { take(await api('api/wallpaper', { id: w.id })); toast(t('toast_wallpaper')); } catch (e) { toast(t('toast_set_fail')); }
   };
-  // 轮播聚合卡(我的照片定时换 / 我的视频轮播)不是单张可删项, 不挂删除钮。
+  // 轮播聚合卡(我的照片定时换 / 我的视频轮播)不是单张可改项, 不挂铅笔入口。
   const aggregate = w.id === 'videos:mine' || w.id === 'photos:rotate';
-  const renameable = w.kind === 'photo' || (w.kind === 'video' && !aggregate);
-  if (renameable) {
-    const p = el('button', 'rename'); p.innerHTML = ICON.pencil; p.setAttribute('aria-label', t('aria_rename'));
-    p.onclick = e => { e.stopPropagation(); renameWallpaperSheet(w); };
-    b.querySelector('.t').appendChild(p);
-  }
-  if (w.kind === 'video' && !aggregate) {
-    const d = el('button', 'badge'); d.innerHTML = ICON.close; d.setAttribute('aria-label', t('aria_delete'));
-    d.onclick = e => {
-      e.stopPropagation();
-      confirmSheet(t('confirm_video_delete', { name: w.title })).then(ok => {
-        if (!ok) return;
-        api('api/videos/delete', { id: w.id.replace(/^video:/, '') }).then(take).catch(() => toast(t('toast_video_bad')));
-      });
-    };
-    b.querySelector('.pic').appendChild(d);
-  }
-  if (w.kind === 'photo') {
-    const d = el('button', 'badge'); d.innerHTML = ICON.close; d.setAttribute('aria-label', t('aria_delete'));
-    d.onclick = e => {
-      e.stopPropagation();
-      openSheet(body => {
-        const pic = el('div', 'pic'); const img = el('img'); img.src = `${base}thumb/${encodeURIComponent(w.id)}`; pic.appendChild(img); body.appendChild(pic);
-        body.appendChild(el('h3', '', t('confirm_delete')));
-        body.appendChild(el('p', 'meta', w.title));
-        const l = el('div', 'list'); body.appendChild(l);
-        action(l, t('aria_delete'), 'danger', async () => { closeSheet(); try { take(await api('api/delete', { id: w.id })); } catch (err) { toast(t('toast_set_fail')); } });
-        const c = el('div', 'list'); body.appendChild(c);
-        action(c, t('cancel'), 'tint', closeSheet).style.fontWeight = '600';
-      });
-    };
-    b.querySelector('.pic').appendChild(d);
+  const editable = w.kind === 'photo' || (w.kind === 'video' && !aggregate);
+  if (editable) {
+    const p = el('button', 'badge'); p.innerHTML = ICON.pencil; p.setAttribute('aria-label', t('aria_rename'));
+    p.onclick = e => { e.stopPropagation(); wallpaperSheet(w); };
+    b.querySelector('.pic').appendChild(p);
   }
   return b;
 }
-function renameWallpaperSheet(w) {
+/* 壁纸详情: 大图(视频为视频) → 居中加粗名称 → 改名气泡 → 红色删除(无二次确认) → 蓝色取消。 */
+function wallpaperSheet(w) {
+  const aggregate = w.id === 'videos:mine' || w.id === 'photos:rotate';
+  const editable = w.kind === 'photo' || (w.kind === 'video' && !aggregate);
   openSheet(body => {
+    const big = el('div', 'wpbig');
+    if (w.id.startsWith('video:') || w.id === 'videos:mine') {
+      const v = el('video'); v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto';
+      v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+      v.poster = `${base}thumb/${encodeURIComponent(w.id)}?w=1280&h=720`;
+      v.src = `${base}video/${encodeURIComponent(w.id)}`;
+      big.appendChild(v);
+    } else {
+      const img = el('img'); img.alt = ''; img.src = `${base}thumb/${encodeURIComponent(w.id)}?w=1280&h=720`;
+      big.appendChild(img);
+    }
+    body.appendChild(big);
+    body.appendChild(el('div', 'wpbig-name', w.title));
+
     const nm = el('div', 'list pcard'); body.appendChild(nm);
-    nm.appendChild(el('div', 'ptitle', t('sheet_name_h')));
+    nm.appendChild(el('div', 'ptitle', t('wp_name_h')));
+    nm.appendChild(el('p', 'pdesc', t('wp_name_hint')));
     const nf = el('form', 'pfield');
     const input = el('input'); input.type = 'text'; input.value = w.title || ''; input.maxLength = 24;
-    input.placeholder = t('name_ph');
-    input.setAttribute('enterkeyhint', 'done'); input.autocomplete = 'off'; input.setAttribute('aria-label', t('aria_rename'));
+    input.placeholder = t('wp_name_ph');
+    input.setAttribute('enterkeyhint', 'done'); input.autocomplete = 'off'; input.setAttribute('aria-label', t('wp_name_h'));
     const save = el('button', 'psave', t('save')); save.type = 'submit';
     const sync = () => save.disabled = !input.value.trim() || input.value.trim() === (w.title || '');
     input.oninput = sync; sync();
     nf.append(input, save); nm.appendChild(nf);
     nf.onsubmit = async ev => {
-      ev.preventDefault(); const name = input.value; closeSheet();
+      ev.preventDefault(); const name = input.value;
       try {
         const next = await api('api/wallpaper/rename', { id: w.id, name });
         if (!next.saved) throw new Error('not saved');
-        take(next); toast(t('toast_renamed'));
+        take(next); toast(t('toast_renamed')); closeSheet();
       } catch (err) { toast(t('toast_rename_fail')); }
     };
+
+    if (editable) {
+      const del = el('button', 'pact danger', t('aria_delete'));
+      del.style.marginTop = '10px';
+      del.onclick = () => {
+        closeSheet();
+        if (w.kind === 'video') api('api/videos/delete', { id: w.id.replace(/^video:/, '') }).then(take).catch(() => toast(t('toast_video_bad')));
+        else api('api/delete', { id: w.id }).then(take).catch(() => toast(t('toast_set_fail')));
+      };
+      body.appendChild(del);
+    }
+    const cancel = el('button', 'psolo', t('cancel'));
+    cancel.onclick = closeSheet;
+    body.appendChild(cancel);
   });
 }
 function renderLive() {
@@ -2432,50 +2449,41 @@ function hiddenGateCard(title, desc, label, onclick) {
   return card;
 }
 
-/* 主屏幕分组末尾的「隐藏的卡片」聚合卡: 应用 / 直播两颗 Tab 切换, 列表在卡内常显, 不再弹独立窗口。 */
+/* 主屏幕分组末尾的「隐藏的卡片」聚合卡: 应用 / 直播各一个线框, 组内列表常显, 不弹独立窗口也不用 Tab 切换。 */
 function hiddenCardsEntry() {
   const card = el('div', 'list pcard');
   card.appendChild(el('div', 'ptitle plain', t('hidden_cards_h')));
   card.appendChild(el('p', 'pdesc', t('hidden_cards_desc')));
-  let activeTab = 'apps';
 
   const L = (state && state.layout) || {};
-  const nApp = L.hidden && L.hidden.length ? L.hidden.length : (L.locked ? (L.hiddenCount || 0) : 0);
-  const nLive = ((state && state.liveSources) || []).filter(s => s.hidden).length;
-  const appLabel = nApp ? t('hidden_apps_n', { n: nApp }) : `${t('app_grid_h')}·${t('count_none')}`;
-  const liveLabel = nLive ? t('hidden_live_n', { n: nLive }) : `${t('live_grid_h')}·${t('count_none')}`;
+  const appsHidden = L.hidden || [];
+  const liveHidden = ((state && state.liveSources) || []).filter(s => s.hidden);
 
-  const tabs = el('div', 'ptabs');
-  const bApp = el('button', '', appLabel); bApp.type = 'button';
-  const bLive = el('button', '', liveLabel); bLive.type = 'button';
-  const paintTabs = () => {
-    bApp.setAttribute('aria-checked', activeTab === 'apps' ? 'true' : 'false');
-    bLive.setAttribute('aria-checked', activeTab === 'live' ? 'true' : 'false');
+  const row = (thumb, label, onShow) => {
+    const r = el('div', 'hrow');
+    r.appendChild(thumb);
+    r.appendChild(el('span', 'hname', label));
+    const sb = el('span', 'hshow', t('show_app'));
+    sb.onclick = ev => { ev.stopPropagation(); sb.disabled = true; onShow(); };
+    r.appendChild(sb);
+    return r;
   };
-  bApp.onclick = () => { activeTab = 'apps'; paintTabs(); paintList(); };
-  bLive.onclick = () => { activeTab = 'live'; paintTabs(); paintList(); };
-  tabs.append(bApp, bLive); card.appendChild(tabs);
 
-  const listBox = el('div'); card.appendChild(listBox);
-  const paintList = () => {
-    listBox.replaceChildren();
-    if (activeTab === 'apps') {
-      const appsHidden = L.hidden || [];
-      if (!appsHidden.length) { listBox.appendChild(emptyHiddenCard(t('hidden_apps_h'), t('hidden_cards_desc'))); return; }
-      listBox.appendChild(hiddenListCard(t('hidden_apps_h'), appsHidden.map(e => ({
-        thumb: tileImg(e), label: e.label,
-        onShow: () => lay({ op: 'unhide', key: e.key }, () => paintList()),
-      })), t('show_app'), t('hidden_cards_desc')));
-    } else {
-      const liveHidden = ((state && state.liveSources) || []).filter(s => s.hidden);
-      if (!liveHidden.length) { listBox.appendChild(emptyHiddenCard(t('hidden_live_h'), t('hidden_cards_desc'))); return; }
-      listBox.appendChild(hiddenListCard(t('hidden_live_h'), liveHidden.map(s => ({
-        thumb: liveThumb(s), label: s.name,
-        onShow: () => api('api/live-source/hide', { id: s.id, hide: '0' }).then(next => { take(next); paintList(); }).catch(() => {}),
-      })), t('show_app'), t('hidden_cards_desc')));
-    }
-  };
-  paintTabs(); paintList();
+  const gApp = el('div', 'wxgroup');
+  gApp.appendChild(el('div', 'psub', t('app_grid_h')));
+  const appBody = el('div', 'pbody'); gApp.appendChild(appBody);
+  if (!appsHidden.length) appBody.appendChild(el('p', 'pnote', t('hidden_none')));
+  else appsHidden.forEach(e => appBody.appendChild(row(tileImg(e), e.label,
+    () => lay({ op: 'unhide', key: e.key }, () => renderArrange()))));
+
+  const gLive = el('div', 'wxgroup');
+  gLive.appendChild(el('div', 'psub', t('live_grid_h')));
+  const liveBody = el('div', 'pbody'); gLive.appendChild(liveBody);
+  if (!liveHidden.length) liveBody.appendChild(el('p', 'pnote', t('hidden_none')));
+  else liveHidden.forEach(s => liveBody.appendChild(row(liveThumb(s), s.name,
+    () => api('api/live-source/hide', { id: s.id, hide: '0' }).then(next => { take(next); renderArrange(); }).catch(() => {}))));
+
+  card.append(gApp, gLive);
   return card;
 }
 
