@@ -4688,6 +4688,7 @@ function sortableGrid(grid, keys, onMove, onTap) {
     const blockScroll = e => { if (lifted) e.preventDefault(); };
 
     const lift = () => {
+      if (lifted) return;   // 防抖: 定时器与指针移动/二次事件重复进入时只抬起一次, 避免触感连发
       lifted = true; arrDragging = true;
       try { tile.blur(); } catch (e) {}
       try { tile.setPointerCapture(pid); } catch (e) {}
