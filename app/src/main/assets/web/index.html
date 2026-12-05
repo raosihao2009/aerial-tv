@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <title>Aerial</title>
 <style>
@@ -563,6 +563,7 @@
   .agrid.sorting .atile:not(.lift) { transition: transform .26s var(--ease-out); }
   .atile.lift { z-index: 3; cursor: grabbing; }
   .atile.lift .tpic { transform: scale(1.14); box-shadow: 0 14px 30px rgba(0,0,0,.32), 0 3px 8px rgba(0,0,0,.18); }
+  .atile.lift .n, .atile.lift .lbadge { transform: scale(1.14); transform-origin: center center; transition: transform .16s var(--ease-out); }
   /* 拖动抬起时保留卡片名称, 不再把 .n 隐藏。 */
   .icon-sq { width: 30px; height: 30px; border-radius: 7px; background: var(--tint); color: #fff; display: grid; place-items: center; flex-shrink: 0; }
   .sheet-wrap { position: fixed; inset: 0; z-index: 20; }
@@ -901,7 +902,7 @@ function maybeLiftBootVeil() {
 
 // The language: ?lang=ru in the address, else the one picked under More (kept on the phone), else the
 // first of the phone's preferred languages that has a table, else English. Keys are in KEYS, one array of texts per language.
-const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "diag_export", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_live", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "live_hint", "menu_boot_on", "menu_boot_off", "watch", "watch_loading", "watch_watching", "live_on", "live_off", "live_onair", "watch_not_entered", "watch_enter"];
+const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "diag_export", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_live", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "live_hint", "menu_boot_on", "menu_boot_off", "watch", "watch_loading", "watch_watching", "live_on", "live_off", "live_onair", "watch_not_entered", "watch_enter", "live_no_url"];
 const TEXTS = {
  "zh": [
   "屏幕保护程序",
@@ -1056,7 +1057,8 @@ const TEXTS = {
   "未开播",
   "已开播",
   "未进入直播",
-  "立即观看"
+  "立即观看",
+  "暂未设置直播地址"
  ],
  "en": [
   "Screensaver",
@@ -1211,7 +1213,8 @@ const TEXTS = {
   "Offline",
   "On Air",
   "Not in live",
-  "Watch now"
+  "Watch now",
+  "No live address set"
  ],
  "ru": [
   "Заставка",
@@ -2033,8 +2036,15 @@ const sheet = $('#sheet');
 /* 弹层节点栈: 第二层弹层(如最晚时间选择)叠在守护窗口之上时, 保存上一层真实节点与事件,
    第二层关闭后原样恢复, 而不是清掉上一层。 */
 const sheetStack = [];
+/* 弹窗打开时把顶部系统状态栏一起压成遮罩灰(与 .scrim 叠白底同色), 关闭后回到纯白;
+   深色模式本就黑底, 不动那条 meta。 */
+function applyBarDim(on) {
+  const m = document.querySelector('meta[name="theme-color"][media*="light"]');
+  if (m) m.content = on ? '#adadad' : '#ffffff';
+}
 function openSheet(build, cls) {
   const body = $('#sheetBody');
+  applyBarDim(true);
   // 仅在确有上层弹层显示时才压栈; 刚关闭旧层紧接着开新层(串行切换)不压, 否则旧层会被误存后又弹回来。
   if (!sheet.hidden && !sheet.closing) sheetStack.push({ nodes: [...body.childNodes], cls: sheet.querySelector('.sheet').className });
   sheet.closing = false;
@@ -2073,6 +2083,7 @@ function closeSheet() {
     return;
   }
   sheet.closing = true;
+  applyBarDim(false);
   document.body.style.overflow = '';
   clearTimeout(openSheet.timer); openSheet.timer = setTimeout(() => sheet.hidden = true, 220);
 }
@@ -2289,7 +2300,11 @@ function renderLive() {
       order.splice(ti, 0, order.splice(fi, 1)[0]);
       api('api/live-source/reorder', { order: order.join(',') }).then(take).catch(() => {});
     },
-    i => liveSheet(visible[i]));
+    i => {
+      const src = visible[i];
+      if (!src.url || !String(src.url).trim()) { toast(t('live_no_url')); return; }
+      liveSheet(src);
+    });
 
   // 已隐藏列表(照主屏幕: 图标+名称+显示按钮); 设过家长密码的要先验一次, 验过才列出来、才放得回去。
   const lk = (prefs && prefs.kids) || {};
@@ -2407,7 +2422,9 @@ function liveSheet(s) {
     const paintWatch = () => {
       const playing = state && state.playingLiveId === s.id;
       const entered = !!(state && (state.playingLiveId || state.focusLiveId));
-      if (playing) { watchBtn.textContent = t('watch_watching'); watchBtn.disabled = true; }
+      const noUrl = !s.url || !String(s.url).trim();
+      if (noUrl) { watchBtn.textContent = t('live_no_url'); watchBtn.disabled = true; }
+      else if (playing) { watchBtn.textContent = t('watch_watching'); watchBtn.disabled = true; }
       else if (!entered) { watchBtn.textContent = t('watch_not_entered'); watchBtn.disabled = true; }
       else if (s.status === 2) { watchBtn.textContent = t('live_off'); watchBtn.disabled = true; }
       else { watchBtn.textContent = t('watch_enter'); watchBtn.disabled = false; }
