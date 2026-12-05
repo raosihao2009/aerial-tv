@@ -571,8 +571,9 @@
     box-shadow: 0 1px 2px rgba(0,0,0,.14); transition: transform .16s var(--ease-out), box-shadow .2s ease;
   }
   .atile .tpic img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
-  /* 蓝描边只归属开机选中卡(boot); 按压/拖拽获得的键盘焦点不描边, 避免被拖动的卡片误高亮。 */
-  .atile.focused .tpic { outline: 2px solid var(--tint); outline-offset: 0; }
+  /* 蓝描边归属当前聚焦的焦点卡(遥控器/键盘/触屏焦点); .focused 类另用于直播在看卡。拖拽抬起的卡不描边。 */
+  .atile.focused .tpic, .atile:focus .tpic, .atile:focus-visible .tpic { outline: 2px solid var(--tint); outline-offset: 0; }
+  .atile.lift:focus .tpic { outline: none; }
   .atile .n { display: block; width: 100%; font-size: 10.5px; line-height: 1.25; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .atile .lbadge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 600; color: #fff; }
   .atile .lbadge.live { background: #007AFF; }
@@ -4398,7 +4399,6 @@ function tileGrid(entries, shelf) {
     tile.setAttribute('aria-label', e.label);
     const pic = el('div', 'tpic'); const img = el('img'); img.alt = ''; img.draggable = false;
     img.src = `${base}tile/${encodeURIComponent(e.key)}?v=${e.stamp}`; pic.appendChild(img);
-    if (e.boot) tile.classList.add('focused');
     tile.append(pic, el('span', 'n', e.label));
     grid.appendChild(tile);
   }
@@ -4750,6 +4750,8 @@ function render() {
   renderInputs();
   renderArrange(false);
   renderLive();
+  // 个性化页签(含隐藏卡片名单)与应用/直播菜单联动: 隐藏、显示后三处一起刷新。
+  renderPrefs();
 }
 
 initLangSwitch();
