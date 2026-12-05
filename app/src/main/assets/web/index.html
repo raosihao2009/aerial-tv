@@ -406,9 +406,9 @@
      横向容器首项之前的前导空间, 触摸重排后才恢复; 内缩改挂到首/末卡片封面图自身外边距(孙级),
      首卡封面左、末卡封面右各 16px, 吸附时对齐上方 hero/Tab 左右缘; 中间滑动露头硬切。 */
   .wrow-wrap { position: relative; margin: 8px -16px; padding: 0; width: calc(100% + 32px); max-width: none; box-sizing: border-box; }
-  /* scroll-padding 是 snap 吸附的视口内偏移(不占前导布局空间, 不走被裁的前导路径): 手势停住后
-     被吸附的主卡 start 对齐到距左缘 16px、末卡对齐距右缘 16px, 与上方 hero/Tab 左右缘齐平。 */
-  .wrow { position: relative; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; scroll-padding-left: 16px; scroll-padding-right: 16px; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: 100%; margin: 8px 0; min-width: 0; box-sizing: border-box; }
+  /* 不使用 CSS scroll-snap: 手势滑动过程中不尝试吸附, 等手指停住后由 JS 停止防抖判断最近一张再对齐;
+     scroll-padding 仍作为对齐偏移, 被吸附的主卡 start 对齐到距左缘 16px、末卡对齐距右缘 16px。 */
+  .wrow { position: relative; display: flex; overflow-x: auto; overflow-y: hidden; scroll-padding-left: 16px; scroll-padding-right: 16px; -webkit-overflow-scrolling: touch; background: transparent; padding: 8px 0 6px; width: 100%; margin: 8px 0; min-width: 0; box-sizing: border-box; }
   .wrow::-webkit-scrollbar { display: none; }
   /* 首尾内缩挂在卡片项自身 padding 上(项级 padding 计入盒宽、不被末端外边距裁切, 真机已验证
      封面在内容盒内、内缩推位生效)。盒模型保持 border-box: 中间卡盒宽=封面宽+两侧 3px 呼吸位;
@@ -571,9 +571,11 @@
     box-shadow: 0 1px 2px rgba(0,0,0,.14); transition: transform .16s var(--ease-out), box-shadow .2s ease;
   }
   .atile .tpic img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
-  /* 蓝描边归属当前聚焦的焦点卡(遥控器/键盘/触屏焦点); .focused 类另用于直播在看卡。拖拽抬起的卡不描边。 */
+  /* 蓝描边归属当前聚焦的焦点卡(遥控器/键盘/触屏焦点); .focused 类另用于直播在看卡/开机目标卡。 */
   .atile.focused .tpic, .atile:focus .tpic, .atile:focus-visible .tpic { outline: 2px solid var(--tint); outline-offset: 0; }
+  /* 拖拽抬起时去掉普通键盘焦点描边; 但在看/开机目标这类 .focused 卡的描边要保留, 不随拖动消失。 */
   .atile.lift:focus .tpic { outline: none; }
+  .atile.lift.focused .tpic { outline: 2px solid var(--tint); outline-offset: 0; }
   .atile .n { display: block; width: 100%; font-size: 10.5px; line-height: 1.25; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .atile .lbadge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 600; color: #fff; }
   .atile .lbadge.live { background: #007AFF; }
@@ -582,8 +584,8 @@
   .atile:active .tpic { transform: scale(.95); }
   .agrid.sorting .atile:not(.lift) { transition: transform .26s var(--ease-out); }
   .atile.lift { z-index: 3; cursor: grabbing; }
-  .atile.lift .tpic { transform: scale(1.14); box-shadow: 0 14px 30px rgba(0,0,0,.32), 0 3px 8px rgba(0,0,0,.18); }
-  .atile.lift .n, .atile.lift .lbadge { transform: scale(1.14); transform-origin: center center; transition: transform .16s var(--ease-out); }
+  /* 抬起时整卡统一缩放(位移+scale 由拖拽内联 transform 一并写), 图标/名称/角标随卡片等比放大, 不再各自单独缩放。 */
+  .atile.lift .tpic { box-shadow: 0 14px 30px rgba(0,0,0,.32), 0 3px 8px rgba(0,0,0,.18); }
   /* 拖动抬起时保留卡片名称, 不再把 .n 隐藏。 */
   .icon-sq { width: 30px; height: 30px; border-radius: 7px; background: var(--tint); color: #fff; display: grid; place-items: center; flex-shrink: 0; }
   .sheet-wrap { position: fixed; inset: 0; z-index: 20; }
@@ -2806,6 +2808,21 @@ function renderWallpapers() {
 
   // 横滑时按当前最靠左露出的卡片分类回写高亮(同电视端卡片落焦 onFocusCategory 回写)。
   let scrollTick = false;
+  // 滑动过程中不吸附; 停住约 160ms 后再按当前位置取最近一张, 平滑对齐到左缘内缩 16px。
+  let snapT = 0;
+  const scheduleSnap = () => {
+    if (suppressSync) return;
+    clearTimeout(snapT);
+    snapT = setTimeout(() => {
+      const cards = [...strip.querySelectorAll('.wp')];
+      if (!cards.length) return;
+      const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth);
+      let best = cards[0], bestDelta = Infinity;
+      cards.forEach(c => { const d = Math.abs(strip.scrollLeft - (c.offsetLeft - 16)); if (d < bestDelta) { bestDelta = d; best = c; } });
+      const left = Math.max(0, Math.min(maxScroll, best.offsetLeft - 16));
+      strip.scrollTo({ left, behavior: 'smooth' });
+    }, 160);
+  };
   const onStripScroll = () => {
     if (suppressSync || scrollTick) return;
     scrollTick = true;
@@ -2818,6 +2835,7 @@ function renderWallpapers() {
         if (c.getBoundingClientRect().left <= probe) active = c.dataset.cat || ''; else break;
       }
       if (active && active !== wpTab) { wpTab = active; syncWpTabs(); }
+      scheduleSnap();
     });
   };
   strip.addEventListener('scroll', onStripScroll, { passive: true });
@@ -3900,9 +3918,16 @@ async function loadRegions() {
   catch (e) { regionsData = null; }
 }
 const provCities = () => (regionsData && regionsData[regionSel.prov]) || {};
-const countyList = () => (regionsData && regionsData[regionSel.prov] && regionsData[regionSel.prov][regionSel.city]) || [];
-// 直辖市的城市层只有一个虚拟「市辖区」: 选完省直接进县区, 城市页签整枚隐藏。
-const isMunicipality = () => { const c = Object.keys(provCities()); return c.length === 1 && c[0] === '市辖区'; };
+const countyList = () => {
+  const direct = regionsData && regionsData[regionSel.prov] && regionsData[regionSel.prov][regionSel.city];
+  // 直辖市城市层只有虚拟「市辖区」(北京/天津/上海), 或「市辖区」+「县」(重庆); 不出现真实地级市。
+  if (!isMunicipality()) return direct || [];
+  // 区县合并成一列: 区在前、县在下。
+  const p = (regionsData && regionsData[regionSel.prov]) || {};
+  return (p['市辖区'] || []).concat(p['县'] || []);
+};
+// 直辖市: 城市层 key 全部属于虚拟「市辖区 / 县」, 没有真实地级市; 选完省直接进县区, 城市页签整枚隐藏。
+const isMunicipality = () => { const c = Object.keys(provCities()); return c.length > 0 && c.every(k => k === '市辖区' || k === '县'); };
 function paintTrigger() {
   // 按钮回显只认当前已保存地点(region 优先, 退到 place), 不拿弹窗里尚未确定的临时选择残留预览。
   const region = (state.weather && state.weather.region) || '';
@@ -3915,10 +3940,10 @@ function openRegionSheet() {
   // 每次打开都以当前已保存地点回填选中项, 不沿用上一次弹窗里点过但没确定的临时残留。
   const savedParts = ((state.weather && state.weather.region) || '').split(/\s+/).filter(Boolean);
   regionSel.prov = savedParts[0] || '';
-  regionSel.city = savedParts[1] || '';
-  regionSel.county = savedParts[2] || '';
-  // 直辖市城市层只有虚拟「市辖区」: 回拿到的城市段其实是区名, 校正后才能取到县区列表。
-  if (isMunicipality()) regionSel.city = '市辖区';
+  regionSel.city = ''; regionSel.county = '';
+  // 直辖市存的是「省 区/县」两段: 第二段就是区县名, 城市段用虚拟「市辖区」占位取数, 回显时隐藏。
+  if (isMunicipality()) { regionSel.city = '市辖区'; regionSel.county = savedParts[1] || ''; }
+  else { regionSel.city = savedParts[1] || ''; regionSel.county = savedParts[2] || ''; }
   let activeTab = 'prov';
   openSheet(body => {
     const tabs = el('div', 'region-tabs');
@@ -3948,7 +3973,11 @@ function openRegionSheet() {
         list.appendChild(b);
       });
     }
-    function paintConfirm() { confirm.disabled = !(regionSel.prov && regionSel.city && regionSel.county); }
+    function canConfirm() {
+      // 直辖市跳过城市层, 选完省 + 区县即可确定; 普通省仍需省/市/县三级齐。
+      return isMunicipality() ? !!(regionSel.prov && regionSel.county) : !!(regionSel.prov && regionSel.city && regionSel.county);
+    }
+    function paintConfirm() { confirm.disabled = !canConfirm(); }
     function paintAll() { paintTabs(); paintList(); paintConfirm(); }
     function pick(key, v) {
       regionSel[key] = v;
@@ -3969,7 +3998,7 @@ function openRegionSheet() {
       if (prevTab !== activeTab) list.scrollTop = 0;
     }
     confirm.onclick = () => {
-      if (!(regionSel.prov && regionSel.city && regionSel.county)) return;
+      if (!canConfirm()) return;
       closeSheet();
       submitRegion();
     };
@@ -4400,6 +4429,8 @@ function tileGrid(entries, shelf) {
     const pic = el('div', 'tpic'); const img = el('img'); img.alt = ''; img.draggable = false;
     img.src = `${base}tile/${encodeURIComponent(e.key)}?v=${e.stamp}`; pic.appendChild(img);
     tile.append(pic, el('span', 'n', e.label));
+    // 开机目标应用/源: 持久高亮(类不依赖触屏 :focus), 与直播在看卡同一套蓝描边。
+    if (e.boot) tile.classList.add('focused');
     grid.appendChild(tile);
   }
   return grid;
@@ -4670,7 +4701,7 @@ function sortableGrid(grid, keys, onMove, onTap) {
     };
     const place = () => {
       const r = grid.getBoundingClientRect(); const gx = x - r.left, gy = y - r.top;
-      tile.style.transform = `translate(${gx - g0.x}px, ${gy - g0.y}px)`;
+      tile.style.transform = `translate(${gx - g0.x}px, ${gy - g0.y}px) scale(1.14)`;
       const next = slotAt(cells[from].x + cells[from].w / 2 + gx - g0.x, cells[from].y + cells[from].h / 2 + gy - g0.y);
       if (next === to) return;
       to = next;
@@ -4697,7 +4728,7 @@ function sortableGrid(grid, keys, onMove, onTap) {
     const drop = () => {
       // Settle into the slot, then take the new order without motion.
       tile.style.transition = reducedMotion() ? 'none' : 'transform .2s var(--ease-out)';
-      tile.style.transform = `translate(${cells[to].x - cells[from].x}px, ${cells[to].y - cells[from].y}px)`;
+      tile.style.transform = `translate(${cells[to].x - cells[from].x}px, ${cells[to].y - cells[from].y}px) scale(1.14)`;
       tile.classList.remove('lift');
       setTimeout(() => {
         grid.classList.remove('sorting');
