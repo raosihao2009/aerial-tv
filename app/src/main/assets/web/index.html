@@ -2039,6 +2039,8 @@ const sheetStack = [];
 function applyBarDim(on) {
   const m = document.querySelector('meta[name="theme-color"][media*="light"]');
   if (m) m.content = on ? '#adadad' : '#ffffff';
+  // 内嵌外壳: 通知它压暗/还原原生状态栏与顶部设备栏; 浏览器或无壳时桥不存在, 直接跳过。
+  try { if (window.Android && typeof Android.dim === 'function') Android.dim(on); } catch (e) {}
 }
 function openSheet(build, cls) {
   const body = $('#sheetBody');
