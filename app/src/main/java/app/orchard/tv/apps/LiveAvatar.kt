@@ -14,9 +14,10 @@ import java.net.URL
  * 与用户上传图、内置图标一起作为卡片图标来源。非 B 站流不拉取; 拉取失败/无头像时回退现有图标。
  *
  * 每路源的图标来源模式存在 `live_sources` 的 `icon_modes` 里:
- *  - [MODE_AVATAR](缺省): 用户上传 > 主播头像 > 内置图(自动混合)
- *  - [MODE_OWN]:        只用用户上传图, 忽略头像, 无上传则回退内置
- *  - [MODE_BUILTIN]:    只用内置图, 忽略上传与头像
+ * 显式选择的模式互斥; 从未设置过的源走「上传 > 头像 > 内置」缺省混合兜底:
+ *  - [MODE_AVATAR]:   只出主播头像(显式选择时); 无记录缺省时上传 > 头像
+ *  - [MODE_OWN]:      只出用户上传图, 无上传则回退内置
+ *  - [MODE_BUILTIN]:  只用内置图, 忽略上传与头像
  */
 object LiveAvatar {
     private const val CACHE_MS = 7 * 24 * 3600 * 1000L
@@ -50,6 +51,12 @@ object LiveAvatar {
         return if (raw in MODES) raw else MODE_AVATAR
     }
 
+    /** 这一路源是否在偏好里留有显式模式记录; 无记录时走缺省混合兜底。 */
+    private fun hasModeRecord(context: Context, id: String): Boolean {
+        val o = JSONObject(prefs(context).getString(KEY_MODES, "{}") ?: "{}")
+        return o.has(id)
+    }
+
     /** 记录这一路源选择的图标来源模式。 */
     fun setIconMode(context: Context, id: String, mode: String) {
         val safe = if (mode in MODES) mode else MODE_AVATAR
@@ -61,7 +68,8 @@ object LiveAvatar {
 
     /**
      * 按模式解析最终应展示的图片文件; 返回 null 表示走内置 drawable。
-     * 供 HTTP 图标端点与各处 Compose 图标读取统一使用。
+     * 显式选择的模式互斥: 头像只出头像、我的图片只出上传图、自带不出图;
+     * 从未设置过的源才走「上传 > 头像」的缺省混合兜底。
      */
     fun resolve(context: Context, id: String): File? {
         val upload = uploadFile(context, id)
@@ -69,6 +77,7 @@ object LiveAvatar {
         return when (iconMode(context, id)) {
             MODE_BUILTIN -> null
             MODE_OWN -> upload
+            MODE_AVATAR -> if (hasModeRecord(context, id)) avatar else upload ?: avatar
             else -> upload ?: avatar
         }
     }

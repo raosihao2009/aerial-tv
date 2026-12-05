@@ -948,10 +948,18 @@ class PhoneServer private constructor(private val context: Context, private val 
 
     private fun liveIcon(idRaw: String, session: IHTTPSession? = null): Response {
         val id = idRaw.substringBefore('?')
-        val forcedBuiltin = session?.parameters?.get("forced")?.firstOrNull() == "builtin"
+        val params = session?.parameters
+        val forcedBuiltin = params?.get("forced")?.firstOrNull() == "builtin"
+        // 候选预览按来源取图: avatar 只取主播头像缓存, own 只取上传图; 缺省仍按当前模式解析。
+        val previewMode = params?.get("mode")?.firstOrNull()
         // 按图标来源模式解析: 上传 > 主播头像 > 内置图(各模式见 LiveAvatar 说明); forced=builtin 用于候选列表预览内置图。
         if (!forcedBuiltin) {
-            app.orchard.tv.apps.LiveAvatar.resolve(context, id)?.let { file ->
+            val file = when (previewMode) {
+                app.orchard.tv.apps.LiveAvatar.MODE_AVATAR -> app.orchard.tv.apps.LiveAvatar.file(context, id)
+                app.orchard.tv.apps.LiveAvatar.MODE_OWN -> app.orchard.tv.apps.LiveAvatar.uploadFile(context, id)
+                else -> app.orchard.tv.apps.LiveAvatar.resolve(context, id)
+            }
+            file?.let { file ->
                 if (file.exists()) {
                     val bytes = file.readBytes()
                     // 与内置图标一样可缓存: 之前 no-store 会让手机端每次重建网格都重新取图解码,

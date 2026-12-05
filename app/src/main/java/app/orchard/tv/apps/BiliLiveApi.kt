@@ -42,20 +42,34 @@ object BiliLiveApi {
     fun liveStatus(data: JSONObject?): Int = data?.optInt("live_status", 1) ?: 1
 
     /**
-     * 直播间主播头像 URL: getInfoByRoom 的 data.anchor_info.base_info.face; 失败拿不到返回 null。
-     * 与取流/开播检查分开请求, 只在需要刷新头像时调一次。
+     * 直播间主播头像 URL: 优先 getInfoByRoom 的 data.anchor_info.base_info.face;
+     * 该节点被风控/缺字段时回退 get_anchor_in_room 的 data.info.face。两路都拿不到返回 null。
      */
-    fun anchorFace(roomId: Long): String? = runCatching {
+    fun anchorFace(roomId: Long): String? =
+        fromInfoByRoom(roomId) ?: fromAnchorInRoom(roomId)
+
+    private fun fromInfoByRoom(roomId: Long): String? = runCatching {
         val api = "https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByRoom?room_id=$roomId"
+        val body = getBody(api) ?: return@runCatching null
+        JSONObject(body).optJSONObject("data")
+            ?.optJSONObject("anchor_info")?.optJSONObject("base_info")
+            ?.optString("face")?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    private fun fromAnchorInRoom(roomId: Long): String? = runCatching {
+        val api = "https://api.live.bilibili.com/live_user/v1/UserInfo/get_anchor_in_room?roomid=$roomId"
+        val body = getBody(api) ?: return@runCatching null
+        JSONObject(body).optJSONObject("data")?.optJSONObject("info")
+            ?.optString("face")?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    private fun getBody(api: String): String? = runCatching {
         val c = URL(api).openConnection() as HttpURLConnection
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
         c.setRequestProperty("Referer", "https://live.bilibili.com/")
         c.setRequestProperty("Cookie", cookieHeader())
         c.connectTimeout = 8_000; c.readTimeout = 8_000
-        val body = c.inputStream.bufferedReader().readText(); c.disconnect()
-        JSONObject(body).optJSONObject("data")
-            ?.optJSONObject("anchor_info")?.optJSONObject("base_info")
-            ?.optString("face")?.takeIf { it.isNotBlank() }
+        val body = c.inputStream.bufferedReader().readText(); c.disconnect(); body
     }.getOrNull()
 
     /** 收集响应里所有 codec 的 accept_qn, 降序去重; 拿不到返回空列表(调用方自行兜底)。 */
