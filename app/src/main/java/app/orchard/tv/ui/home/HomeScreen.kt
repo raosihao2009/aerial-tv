@@ -463,6 +463,8 @@ fun HomeScreen(
         var liveId = focusedKey?.takeIf { it.startsWith(LIVE_KEY_PREFIX) }?.removePrefix(LIVE_KEY_PREFIX) ?: ""
         if (liveId.isEmpty() && vm.livePlaying) liveId = vm.currentLiveSourceId
         vm.setFocusedLiveId(liveId)
+        // 同步主屏焦点应用卡: 焦点停留哪张应用/源/文件夹就记哪张; 焦点离开卡片(到胶囊/控制中心)则清空。
+        vm.setFocusedAppKey(focusedKey ?: "")
         // 焦点落到新卡(手动切台)即退出待机壁纸态, 下一轮若仍全灭会重新进入。
         if (focusedKey != null) liveIdleState.value = false
         DiagLog.i("直播在看调试: focused=$focusedKey focusLive=${vm.focusedLiveId} current=${vm.currentLiveSourceId} playing=${vm.livePlaying} overlay=$overlay")
@@ -1439,6 +1441,7 @@ fun HomeScreen(
                                 focusedKey = app.key
                                 lastFocusedIndex = index
                                 pillFocused = false
+                                vm.setFocusedAppKey(app.key)
                             },
                             onClick = { bounds ->
                                 val mover = moving

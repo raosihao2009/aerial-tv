@@ -272,6 +272,13 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile var focusedLiveId: String = ""; private set
     fun setFocusedLiveId(id: String) { focusedLiveId = id }
 
+    /**
+     * 主屏当前焦点停留的应用/信号源/文件夹卡片 key; 供手机端应用菜单标出遥控器焦点卡。
+     * 后台线程读, 用 @Volatile 保证可见性。
+     */
+    @Volatile var focusedAppKey: String = ""; private set
+    fun setFocusedAppKey(key: String) { focusedAppKey = key }
+
     /** 画质等偏好变更后自增, 驱动当前预览源用新参数重新取流(源 id 不变也强制重载)。 */
     var liveQualityReloadTick by mutableStateOf(0); private set
 

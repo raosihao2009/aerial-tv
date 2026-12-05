@@ -571,11 +571,11 @@
     box-shadow: 0 1px 2px rgba(0,0,0,.14); transition: transform .16s var(--ease-out), box-shadow .2s ease;
   }
   .atile .tpic img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
-  /* 蓝描边归属当前聚焦的焦点卡(遥控器/键盘/触屏焦点); .focused 类另用于直播在看卡/开机目标卡。 */
+  /* 蓝描边: 遥控器/键盘/触屏焦点卡; .focused 类标直播在看卡与遥控器焦点应用卡。 */
   .atile.focused .tpic, .atile:focus .tpic, .atile:focus-visible .tpic { outline: 2px solid var(--tint); outline-offset: 0; }
-  /* 拖拽抬起时去掉普通键盘焦点描边; 但在看/开机目标这类 .focused 卡的描边要保留, 不随拖动消失。 */
-  .atile.lift:focus .tpic { outline: none; }
-  .atile.lift.focused .tpic { outline: 2px solid var(--tint); outline-offset: 0; }
+  /* 拖拽抬起时普通卡一律不描边; 仅在看/焦点这类 .focused 卡保留描边, 不随拖动消失。 */
+  .atile.lift .tpic { outline: none !important; }
+  .atile.lift.focused .tpic { outline: 2px solid var(--tint) !important; outline-offset: 0; }
   .atile .n { display: block; width: 100%; font-size: 10.5px; line-height: 1.25; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .atile .lbadge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 600; color: #fff; }
   .atile .lbadge.live { background: #007AFF; }
@@ -4429,8 +4429,8 @@ function tileGrid(entries, shelf) {
     const pic = el('div', 'tpic'); const img = el('img'); img.alt = ''; img.draggable = false;
     img.src = `${base}tile/${encodeURIComponent(e.key)}?v=${e.stamp}`; pic.appendChild(img);
     tile.append(pic, el('span', 'n', e.label));
-    // 开机目标应用/源: 持久高亮(类不依赖触屏 :focus), 与直播在看卡同一套蓝描边。
-    if (e.boot) tile.classList.add('focused');
+    // 电视遥控器当前停留的焦点卡: 持久高亮(类不依赖触屏 :focus), 与直播在看卡同一套蓝描边。
+    if (e.key === state.focusAppKey) tile.classList.add('focused');
     grid.appendChild(tile);
   }
   return grid;
