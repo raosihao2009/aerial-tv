@@ -2672,11 +2672,12 @@ function renderWallpapers() {
   if (hero) {
     hero.querySelectorAll('img,video').forEach(n => n.remove());
     const sel = state.selected || '';
-    // 单片用户视频: 大图内嵌本机 mp4, 静音循环自动播放; 其余(航拍 / 照片 / 每日 / 合集 / 内置)取高清静态帧。
-    if (sel.startsWith('video:')) {
+    // 用户视频(单片或合集轮播): 大图内嵌本机 mp4, 静音循环自动播放, 封面帧盖住首帧解码前的占位; 其余(航拍 / 照片 / 每日 / 内置)取高清静态帧。
+    if (sel.startsWith('video:') || sel === 'videos:mine') {
       const v = el('video');
-      v.muted = true; v.loop = true; v.autoplay = true;
+      v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto';
       v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+      v.poster = `${base}thumb/${encodeURIComponent(sel)}?w=720&h=405`;
       v.src = `${base}video/${encodeURIComponent(sel)}`;
       hero.insertBefore(v, hero.firstChild);
     } else {

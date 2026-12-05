@@ -964,10 +964,16 @@ class PhoneServer private constructor(private val context: Context, private val 
         }
     }
 
-    /** 把本机用户视频的完整 mp4 流式交给手机页大图内嵌播放。 */
+    /** 把本机用户视频的完整 mp4 流式交给手机页大图内嵌播放; 合集轮播取电视当前停的那片, 兜底首片。 */
     private fun videoFile(raw: String): Response {
-        val id = raw.removePrefix(Wallpapers.VIDEO_PREFIX)
-        val film = ScreensaverVideos.all(context).firstOrNull { it.id == id }
+        val films = ScreensaverVideos.all(context)
+        val film = when {
+            raw == Wallpapers.VIDEOS -> {
+                val spot = Wallpapers.videoSpot()?.first
+                films.firstOrNull { it.id == spot } ?: films.firstOrNull()
+            }
+            else -> films.firstOrNull { it.id == raw.removePrefix(Wallpapers.VIDEO_PREFIX) }
+        }
         val file = film?.file?.takeIf { it.isFile && it.length() > 0 } ?: return text(Response.Status.NOT_FOUND, "")
         return newFixedLengthResponse(Response.Status.OK, "video/mp4", FileInputStream(file), file.length()).apply {
             addHeader("Cache-Control", "max-age=600")
