@@ -312,13 +312,22 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val all = mutableListOf<LiveSource>()
         fun iconTsFor(id: String): Long =
             app.orchard.tv.apps.LiveAvatar.resolve(context, id)?.let { it.lastModified() } ?: 0L
+        // 重建只刷新名称/地址/顺序等持久化项, 旧内存里的开播状态与配色要按 id 带过去,
+        // 否则任一写操作后 liveStatus 归零, 网格角标全体消失, 得等下一轮轮询才恢复。
+        val oldById = (liveAll + hiddenLiveSources).associateBy { it.id }
         presetLiveSources.forEach { p ->
             val ov = overrides.optJSONObject(p.id)
             val name = ov?.optString("name")?.takeIf { it.isNotEmpty() } ?: p.name
             val url = ov?.optString("url")?.takeIf { it.isNotEmpty() } ?: p.url
-            all.add(p.copy(name = name, url = url, iconTs = iconTsFor(p.id)))
+            val old = oldById[p.id]
+            all.add(p.copy(name = name, url = url, iconTs = iconTsFor(p.id),
+                liveStatus = old?.liveStatus ?: 0, colorIndex = old?.colorIndex ?: p.colorIndex))
         }
-        all.addAll(saved.map { it.copy(iconTs = iconTsFor(it.id)) })
+        all.addAll(saved.map { s ->
+            val old = oldById[s.id]
+            s.copy(iconTs = iconTsFor(s.id), liveStatus = old?.liveStatus ?: 0,
+                colorIndex = old?.colorIndex ?: s.colorIndex)
+        })
         val savedOrder = prefs.getString("order", null)?.split(",")?.filter { it.isNotEmpty() } ?: emptyList()
         val ordered = mutableListOf<LiveSource>()
         savedOrder.forEach { id -> all.find { it.id == id }?.let { ordered.add(it) } }

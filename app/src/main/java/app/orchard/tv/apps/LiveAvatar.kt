@@ -89,14 +89,23 @@ object LiveAvatar {
     fun ensureCached(context: Context, id: String, roomId: Long) {
         val existing = file(context, id)
         if (existing != null && System.currentTimeMillis() - existing.lastModified() < CACHE_MS) return
-        val face = BiliLiveApi.anchorFace(roomId) ?: return
+        val faceRaw = BiliLiveApi.anchorFace(roomId)
+        if (faceRaw.isNullOrBlank()) {
+            app.orchard.tv.system.DiagLog.i("头像: 未取到主播头像 id=$id room=$roomId")
+            return
+        }
+        // 个别头像地址是协议相对写法(//i0.hdslb.com/...), 补 https 头再下载。
+        val face = if (faceRaw.startsWith("//")) "https:$faceRaw" else faceRaw
         runCatching {
             val conn = URL(face).openConnection() as HttpURLConnection
             conn.connectTimeout = 8_000; conn.readTimeout = 8_000
             conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
             val raw = conn.inputStream.use { it.readBytes() }
             conn.disconnect()
-            val bmp = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return
+            val bmp = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: run {
+                app.orchard.tv.system.DiagLog.i("头像: 下载内容解码失败 id=$id")
+                return@runCatching
+            }
             val scaled = if (bmp.width > 480) {
                 Bitmap.createScaledBitmap(bmp, 480, (480 * bmp.height / bmp.width), true)
             } else bmp
