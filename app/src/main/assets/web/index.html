@@ -2040,11 +2040,10 @@ function applyBarDim(on) {
   const m = document.querySelector('meta[name="theme-color"][media*="light"]');
   if (m) m.content = on ? '#adadad' : '#ffffff';
   // 内嵌外壳: 通知它压暗/还原原生状态栏与顶部设备栏; 浏览器或无壳时桥不存在, 直接跳过。
-  try { if (window.Android && typeof Android.dim === 'function') Android.dim(on); } catch (e) {}
+  try { if (window.Android && Android.dim) Android.dim(on); } catch (e) {}
 }
 function openSheet(build, cls) {
   const body = $('#sheetBody');
-  applyBarDim(true);
   // 仅在确有上层弹层显示时才压栈; 刚关闭旧层紧接着开新层(串行切换)不压, 否则旧层会被误存后又弹回来。
   if (!sheet.hidden && !sheet.closing) sheetStack.push({ nodes: [...body.childNodes], cls: sheet.querySelector('.sheet').className });
   sheet.closing = false;
@@ -2061,7 +2060,11 @@ function openSheet(build, cls) {
   document.body.style.overflow = 'hidden';
   // 元素 hidden(display:none) 时写 scrollTop 不被采纳, 必须在显示、布局完成后的帧里再置顶一次,
   // 否则上一个详情滑到底后, 打开别的卡片详情仍会落在底部。
-  requestAnimationFrame(() => requestAnimationFrame(() => { panel.scrollTop = 0; sheet.classList.add('open'); }));
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    panel.scrollTop = 0; sheet.classList.add('open');
+    // 与灰罩同一帧起压暗壳原生栏位, 避免壳比网页遮罩快半拍。
+    applyBarDim(true);
+  }));
   // 抽屉滑入过渡结束、图片/字体排版稳定后再兜底置顶一次: 部分内嵌 WebView 在内层内容刚撑高时
   // 不会采纳首次写入的 scrollTop, 会把长弹窗留在底部, 看上去标题和细则卡整条不见了。
   clearTimeout(openSheet.timer);
