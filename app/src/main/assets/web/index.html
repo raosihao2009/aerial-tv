@@ -397,7 +397,7 @@
   .hero .cap small { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
   .hero .cap b { font-size: 20px; font-weight: 600; }
   /* 壁纸详情弹窗里的大图与居中名称。 */
-  .wpbig { border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--fill); margin-bottom: 10px; }
+  .wpbig { border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--fill); width: 62%; margin: 0 auto 10px; }
   .wpbig img, .wpbig video { display: block; width: 100%; height: 100%; object-fit: cover; }
   .wpbig-name { text-align: center; font-weight: 600; font-size: 17px; color: var(--label); margin: 2px 0 12px; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
@@ -507,6 +507,11 @@
   .pcard .wxgroup { margin: 8px 12px 0; background: var(--card); border-radius: 10px; box-shadow: inset 0 0 0 .5px rgba(60,60,67,.10); padding: 2px 0 8px; }
   .pcard .wxgroup .psub { padding: 10px 12px 2px; }
   .pcard .wxgroup .field { padding: 6px 12px 0; }
+  /* 隐藏卡片的两个线框: 收紧框间距与框内上下留白, 空态文字不再叠加 pbody/pnote 双重内边距。 */
+  .pcard .wxgroup.compact { margin: 6px 12px 0; padding: 2px 0 6px; }
+  .pcard .wxgroup.compact .psub { padding: 9px 12px 2px; }
+  .pcard .wxgroup.compact .pbody { padding: 4px 12px 6px; }
+  .pcard .wxgroup.compact .pnote { padding: 6px 12px 4px; }
   .pcard .wxgroup .field .wsave {
     appearance: none; border: 0; border-radius: 10px; padding: 10px 16px; flex: none;
     font-size: 15px; font-weight: 600; color: var(--tint); background: var(--card); cursor: pointer;
@@ -1852,7 +1857,7 @@ Object.assign(EXTRA.zh, {
   hidden_live_n: '直播卡片·{n} 个',
   count_none: '没有',
   wp_name_h: '壁纸名称',
-  wp_name_hint: '恰当即可',
+  wp_name_hint: '改成你想在电视屏保上看到的名字，留空恢复默认名称。',
   wp_name_ph: '默认名称',
 });
 Object.assign(EXTRA.en, {
@@ -1902,7 +1907,7 @@ Object.assign(EXTRA.en, {
   hidden_live_n: 'Live · {n}',
   count_none: 'None',
   wp_name_h: 'Wallpaper name',
-  wp_name_hint: 'Keep it reasonable',
+  wp_name_hint: 'Pick a name shown on the TV screensaver; leave empty to restore the default.',
   wp_name_ph: 'Default name',
 });
 const I18N = {};
@@ -2469,17 +2474,17 @@ function hiddenCardsEntry() {
     return r;
   };
 
-  const gApp = el('div', 'wxgroup');
+  const gApp = el('div', 'wxgroup compact');
   gApp.appendChild(el('div', 'psub', t('app_grid_h')));
   const appBody = el('div', 'pbody'); gApp.appendChild(appBody);
   if (!appsHidden.length) appBody.appendChild(el('p', 'pnote', t('hidden_none')));
   else appsHidden.forEach(e => appBody.appendChild(row(tileImg(e), e.label,
     () => lay({ op: 'unhide', key: e.key }, () => renderArrange()))));
 
-  const gLive = el('div', 'wxgroup');
+  const gLive = el('div', 'wxgroup compact');
   gLive.appendChild(el('div', 'psub', t('live_grid_h')));
   const liveBody = el('div', 'pbody'); gLive.appendChild(liveBody);
-  if (!liveHidden.length) liveBody.appendChild(el('p', 'pnote', t('hidden_none')));
+  if (!liveHidden.length) liveBody.appendChild(el('p', 'pnote', t('hidden_live_none')));
   else liveHidden.forEach(s => liveBody.appendChild(row(liveThumb(s), s.name,
     () => api('api/live-source/hide', { id: s.id, hide: '0' }).then(next => { take(next); renderArrange(); }).catch(() => {}))));
 
