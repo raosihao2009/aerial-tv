@@ -2677,12 +2677,12 @@ function renderWallpapers() {
       const v = el('video');
       v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto';
       v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
-      v.poster = `${base}thumb/${encodeURIComponent(sel)}?w=720&h=405`;
+      v.poster = `${base}thumb/${encodeURIComponent(sel)}?w=1280&h=720`;
       v.src = `${base}video/${encodeURIComponent(sel)}`;
       hero.insertBefore(v, hero.firstChild);
     } else {
       const img = el('img'); img.id = 'heroImg'; img.alt = '';
-      img.src = `${base}thumb/${encodeURIComponent(sel)}?w=720&h=405`;
+      img.src = `${base}thumb/${encodeURIComponent(sel)}?w=1280&h=720`;
       hero.insertBefore(img, hero.firstChild);
     }
   }

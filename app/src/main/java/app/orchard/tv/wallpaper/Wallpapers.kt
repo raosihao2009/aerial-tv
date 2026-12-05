@@ -88,9 +88,9 @@ object Wallpapers {
     private const val TAG = "AerialWallpaper"
     const val LATEST_DAILY = "daily:latest"
     private const val DAILY_RETRY_MS = 30 * 60 * 1000L
-    /** A video's poster (#1158): sharp enough for its card, small to keep (about 60 KB). */
-    private const val POSTER_W = 960
-    private const val POSTER_H = 540
+    /** A video's poster (#1158): sharp enough for the phone hero and its card, kept no larger than needed. */
+    private const val POSTER_W = 1280
+    private const val POSTER_H = 720
     const val AUTO = "auto"
     const val ROTATE_PHOTOS = "photos:rotate"
     const val LIVE = "aerial:live"
@@ -373,12 +373,20 @@ object Wallpapers {
 
     private fun keepPoster(film: ScreensaverVideo, frame: Bitmap) {
         val poster = posterOf(film)
-        if (poster.exists()) return
+        // A kept poster is kept only if it already meets the hero size; an older low-resolution cache is overwritten.
+        if (poster.exists() && posterSharp(poster)) return
         val part = File(poster.path + ".part")
         runCatching {
-            part.outputStream().use { Images.cover(frame, POSTER_W, POSTER_H).compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            part.outputStream().use { Images.cover(frame, POSTER_W, POSTER_H).compress(Bitmap.CompressFormat.JPEG, 88, it) }
             check(part.renameTo(poster))
         }.onFailure { part.delete(); Log.w(TAG, "could not keep a video's poster", it) }
+    }
+
+    /** Whether [file]'s decoded edges already reach the poster size (so it need not be read from the film again). */
+    private fun posterSharp(file: File): Boolean {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, o)
+        return o.outWidth >= POSTER_W && o.outHeight >= POSTER_H
     }
 
     /**
@@ -390,7 +398,7 @@ object Wallpapers {
     private fun firstVideoFrame(id: String, w: Int, h: Int): Bitmap? {
         val film = videoFilms(id).firstOrNull() ?: return null
         val poster = posterOf(film)
-        if (w <= POSTER_W && poster.exists()) Images.decodeCover(poster, w, h)?.let { return it }
+        if (w <= POSTER_W && poster.exists() && posterSharp(poster)) Images.decodeCover(poster, w, h)?.let { return it }
         if (filmGlassless || fileFramesJam(app)) return keyFrameInApp(film, w, h)
         val mmr = android.media.MediaMetadataRetriever()
         return try {
