@@ -512,6 +512,8 @@
   .pcard .wxgroup.compact .psub { padding: 9px 12px 2px; }
   .pcard .wxgroup.compact .pbody { padding: 4px 12px 6px; }
   .pcard .wxgroup.compact .pnote { padding: 6px 12px 4px; }
+  /* 最后一个线框与气泡下沿留出与左右一致的边距, 不再贴底。 */
+  .pcard .wxgroup.compact:last-child { margin-bottom: 12px; }
   .pcard .wxgroup .field .wsave {
     appearance: none; border: 0; border-radius: 10px; padding: 10px 16px; flex: none;
     font-size: 15px; font-weight: 600; color: var(--tint); background: var(--card); cursor: pointer;
@@ -569,7 +571,8 @@
     box-shadow: 0 1px 2px rgba(0,0,0,.14); transition: transform .16s var(--ease-out), box-shadow .2s ease;
   }
   .atile .tpic img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
-  .atile.focused .tpic, .atile:focus-visible .tpic, .atile:focus .tpic { outline: 2px solid var(--tint); outline-offset: -2px; }
+  /* 蓝描边只归属开机选中卡(boot); 按压/拖拽获得的键盘焦点不描边, 避免被拖动的卡片误高亮。 */
+  .atile.focused .tpic { outline: 2px solid var(--tint); outline-offset: 0; }
   .atile .n { display: block; width: 100%; font-size: 10.5px; line-height: 1.25; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .atile .lbadge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 600; color: #fff; }
   .atile .lbadge.live { background: #007AFF; }
@@ -2469,7 +2472,8 @@ function hiddenCardsEntry() {
     r.appendChild(thumb);
     r.appendChild(el('span', 'hname', label));
     const sb = el('span', 'hshow', t('show_app'));
-    sb.onclick = ev => { ev.stopPropagation(); sb.disabled = true; onShow(); };
+    const restore = () => { sb.disabled = false; };
+    sb.onclick = ev => { ev.stopPropagation(); if (sb.disabled) return; sb.disabled = true; onShow(restore); };
     r.appendChild(sb);
     return r;
   };
@@ -2479,14 +2483,14 @@ function hiddenCardsEntry() {
   const appBody = el('div', 'pbody'); gApp.appendChild(appBody);
   if (!appsHidden.length) appBody.appendChild(el('p', 'pnote', t('hidden_none')));
   else appsHidden.forEach(e => appBody.appendChild(row(tileImg(e), e.label,
-    () => lay({ op: 'unhide', key: e.key }, () => renderArrange()))));
+    restore => lay({ op: 'unhide', key: e.key }, () => { renderPrefs(); renderArrange(); }, restore))));
 
   const gLive = el('div', 'wxgroup compact');
   gLive.appendChild(el('div', 'psub', t('live_grid_h')));
   const liveBody = el('div', 'pbody'); gLive.appendChild(liveBody);
   if (!liveHidden.length) liveBody.appendChild(el('p', 'pnote', t('hidden_live_none')));
   else liveHidden.forEach(s => liveBody.appendChild(row(liveThumb(s), s.name,
-    () => api('api/live-source/hide', { id: s.id, hide: '0' }).then(next => { take(next); renderArrange(); }).catch(() => {}))));
+    restore => api('api/live-source/hide', { id: s.id, hide: '0' }).then(next => { take(next); renderPrefs(); renderArrange(); }).catch(restore))));
 
   card.append(gApp, gLive);
   return card;
@@ -4282,12 +4286,12 @@ function warmIcon(url) { const p = new Image(); p.src = url; iconWarm.push(p); }
 // 直播图标地址: 带图标版本戳, 换图后戳变自动破缓存; 没戳的内置图走默认缓存。
 function liveIconUrl(s, mode) { return `${base}live-icon/${encodeURIComponent(s.id)}?v=${s.iconStamp || 0}${mode ? '&mode=' + encodeURIComponent(mode) : ''}`; }
 
-async function lay(params, done) {
+async function lay(params, done, fail) {
   try {
     const next = await api('api/layout', params);
     if (!next.saved) throw new Error('not saved');
     take(next); if (done) done(next);
-  } catch (e) { toast(t('toast_set_fail')); stateJson = ''; render(); }
+  } catch (e) { toast(t('toast_set_fail')); stateJson = ''; render(); if (fail) fail(); }
 }
 function folderNameOf(next, key) {
   const L = next.layout || {}; const f = Object.keys(L.folders || {}).find(id => (L.folders[id] || []).some(a => a.key === key));
@@ -4650,6 +4654,7 @@ function sortableGrid(grid, keys, onMove, onTap) {
 
     const lift = () => {
       lifted = true; arrDragging = true;
+      try { tile.blur(); } catch (e) {}
       try { tile.setPointerCapture(pid); } catch (e) {}
       document.addEventListener('touchmove', blockScroll, { passive: false });
       cells = tiles.map(t => ({ x: t.offsetLeft, y: t.offsetTop, w: t.offsetWidth, h: t.offsetHeight }));
