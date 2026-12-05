@@ -312,6 +312,20 @@ class PhoneServer private constructor(private val context: Context, private val 
                     if (removed) onMain { Wallpapers.videosChanged() }
                     json(state().put("removed", removed))
                 }
+                session.method == Method.POST && path == "/api/wallpaper/rename" -> {
+                    val f = form(session)
+                    val id = f["id"].orEmpty(); val name = f["name"].orEmpty()
+                    val saved = when {
+                        id.startsWith(Wallpapers.VIDEO_PREFIX) -> {
+                            val done = ScreensaverVideos.rename(context, id.removePrefix(Wallpapers.VIDEO_PREFIX), name)
+                            if (done) onMain { Wallpapers.videosChanged() }
+                            done
+                        }
+                        id.startsWith("photo:") -> { onMain { Wallpapers.renamePhoto(id, name) }; true }
+                        else -> false
+                    }
+                    json(state().put("saved", saved))
+                }
                 path.startsWith("/tile/") -> tile(java.net.URLDecoder.decode(path.removePrefix("/tile/"), "UTF-8"), own = session.parameters["art"]?.firstOrNull() == "own")
                 // 儿童与长辈窗口里的卡片封面: 候选表里有直播卡片, 不在 loaded/pinned 里, /tile/ 找不到它们。
                 path.startsWith("/kids/art/") -> kidsArt(java.net.URLDecoder.decode(path.removePrefix("/kids/art/"), "UTF-8"))

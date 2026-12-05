@@ -137,6 +137,19 @@ object ScreensaverVideos {
         return dir.isDirectory && dir.deleteRecursively()
     }
 
+    /** Rename a film's display name kept beside it; the file itself is untouched. */
+    @Synchronized
+    fun rename(context: Context, id: String, name: String): Boolean {
+        if (!idPattern.matches(id)) return false
+        val dir = File(directory(context), id)
+        val info = File(dir, "info.json").takeIf { it.isFile } ?: return false
+        val clean = name.trim().ifBlank { return false }
+        val obj = runCatching { JSONObject(info.readText()) }.getOrElse { JSONObject() }
+        obj.put("name", clean)
+        info.writeText(obj.toString())
+        return true
+    }
+
     private const val MAX_TITLE_LENGTH = 120
 
     /**

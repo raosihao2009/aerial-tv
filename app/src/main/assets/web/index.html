@@ -147,6 +147,7 @@
   .pcard .pnote { color: var(--secondary); font-size: 13px; line-height: 1.45; margin: 0; padding: 13px 16px 3px; }
   /* 隐藏卡: 标题、说明、按钮同在一张气泡里。 */
   .pcard .ptitle { padding: 15px 16px 0; font-size: 17px; font-weight: 600; color: var(--label); }
+  .pcard .ptitle.plain { font-weight: 400; }
   .pcard .pdesc { margin: 0; padding: 6px 16px 0; color: var(--secondary); font-size: 13px; line-height: 1.45; }
   /* 气泡里的内容区(卡片网格、按钮组): 左右留出与标题一致的边。 */
   .pcard .pbody { padding: 10px 12px 12px; }
@@ -425,7 +426,9 @@
   .wp .pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .wp:active .pic { transform: scale(.97); }
   .wp[aria-selected="true"] .pic { box-shadow: 0 0 0 2.5px var(--tint); }
-  .wp .t { font-size: 14px; font-weight: 500; margin: 7px 2px 0; width: 100%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wp .t { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 14px; font-weight: 500; margin: 7px 2px 0; width: 100%; white-space: nowrap; overflow: hidden; }
+  .wp .t .tt { overflow: hidden; text-overflow: ellipsis; }
+  .wp .t .rename { color: var(--tertiary); display: inline-flex; padding: 0; flex-shrink: 0; }
   /* 当前选中壁纸的说明: 固定在轮播条下方左侧, 不跟着卡片横滑移动。 */
   .wcap { font-size: 12px; color: var(--secondary); margin: 6px 2px 0; text-align: left; white-space: normal; overflow: visible; word-break: break-word; line-height: 1.45; }
   .check {
@@ -555,6 +558,7 @@
     box-shadow: 0 1px 2px rgba(0,0,0,.14); transition: transform .16s var(--ease-out), box-shadow .2s ease;
   }
   .atile .tpic img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
+  .atile.focused .tpic { outline: 2px solid var(--tint); outline-offset: -2px; }
   .atile .n { display: block; width: 100%; font-size: 10.5px; line-height: 1.25; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .atile .lbadge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 600; color: #fff; }
   .atile .lbadge.live { background: #007AFF; }
@@ -1838,8 +1842,8 @@ Object.assign(EXTRA.zh, {
   hidden_cards_h: '隐藏的卡片',
   hidden_cards_desc: '从主屏幕隐藏的卡片都收在这里，随时可以放回。',
   hidden_apps_h: '隐藏的应用卡片',
-  hidden_apps_n: '应用卡片·{n}',
-  hidden_live_n: '直播卡片·{n}',
+  hidden_apps_n: '应用卡片·{n} 个',
+  hidden_live_n: '直播卡片·{n} 个',
   count_none: '没有',
 });
 Object.assign(EXTRA.en, {
@@ -1929,7 +1933,8 @@ const ICON = {
   chev: '<svg class="chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l6 6-6 6"/></svg>',
   tick: '<svg class="tick" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   plus: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
-  play: '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>'
+  play: '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',
+  pencil: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>'
 };
 
 function toast(msg) {
@@ -2214,15 +2219,21 @@ function card(w) {
   const b = el('button', 'wp');
   b.dataset.cat = wpCatOf(w.kind);
   b.setAttribute('aria-selected', w.id === state.selected ? 'true' : 'false');
-  b.innerHTML = `<div class="pic"><img loading="lazy" alt=""><span class="check">${ICON.check}</span></div><div class="t"></div>`;
+  b.innerHTML = `<div class="pic"><img loading="lazy" alt=""><span class="check">${ICON.check}</span></div><div class="t"><span class="tt"></span></div>`;
   b.querySelector('img').src = `${base}thumb/${encodeURIComponent(w.id)}`;
-  b.querySelector('.t').textContent = w.title;
+  b.querySelector('.tt').textContent = w.title;
   b.onclick = async () => {
     if (w.id === state.selected) return;
     try { take(await api('api/wallpaper', { id: w.id })); toast(t('toast_wallpaper')); } catch (e) { toast(t('toast_set_fail')); }
   };
   // 轮播聚合卡(我的照片定时换 / 我的视频轮播)不是单张可删项, 不挂删除钮。
   const aggregate = w.id === 'videos:mine' || w.id === 'photos:rotate';
+  const renameable = w.kind === 'photo' || (w.kind === 'video' && !aggregate);
+  if (renameable) {
+    const p = el('button', 'rename'); p.innerHTML = ICON.pencil; p.setAttribute('aria-label', t('aria_rename'));
+    p.onclick = e => { e.stopPropagation(); renameWallpaperSheet(w); };
+    b.querySelector('.t').appendChild(p);
+  }
   if (w.kind === 'video' && !aggregate) {
     const d = el('button', 'badge'); d.innerHTML = ICON.close; d.setAttribute('aria-label', t('aria_delete'));
     d.onclick = e => {
@@ -2251,6 +2262,28 @@ function card(w) {
     b.querySelector('.pic').appendChild(d);
   }
   return b;
+}
+function renameWallpaperSheet(w) {
+  openSheet(body => {
+    const nm = el('div', 'list pcard'); body.appendChild(nm);
+    nm.appendChild(el('div', 'ptitle', t('sheet_name_h')));
+    const nf = el('form', 'pfield');
+    const input = el('input'); input.type = 'text'; input.value = w.title || ''; input.maxLength = 24;
+    input.placeholder = t('name_ph');
+    input.setAttribute('enterkeyhint', 'done'); input.autocomplete = 'off'; input.setAttribute('aria-label', t('aria_rename'));
+    const save = el('button', 'psave', t('save')); save.type = 'submit';
+    const sync = () => save.disabled = !input.value.trim() || input.value.trim() === (w.title || '');
+    input.oninput = sync; sync();
+    nf.append(input, save); nm.appendChild(nf);
+    nf.onsubmit = async ev => {
+      ev.preventDefault(); const name = input.value; closeSheet();
+      try {
+        const next = await api('api/wallpaper/rename', { id: w.id, name });
+        if (!next.saved) throw new Error('not saved');
+        take(next); toast(t('toast_renamed'));
+      } catch (err) { toast(t('toast_rename_fail')); }
+    };
+  });
 }
 function renderLive() {
   const box = $('#liveBody');
@@ -2284,8 +2317,9 @@ function renderLive() {
     }
     tile.append(pic, el('span', 'n', s.name));
     // 状态角标落在名称下方: 当前在看=蓝「直播中」, 已开播=绿「已开播」, 未开播=红「未开播」; 非 B 站流/未知状态不标。
+    const watching = watchingId === s.id;
+    if (watching) tile.classList.add('focused');
     if (s.bili !== false && s.status !== 0) {
-      const watching = watchingId === s.id;
       const bcls = s.status === 2 ? 'off' : watching ? 'live' : 'onair';
       const btxt = s.status === 2 ? t('live_off') : watching ? t('live_on') : t('live_onair');
       tile.appendChild(el('span', 'lbadge ' + bcls, btxt));
@@ -2398,60 +2432,51 @@ function hiddenGateCard(title, desc, label, onclick) {
   return card;
 }
 
-/* 主屏幕分组末尾的「隐藏的卡片」聚合卡: 左右两颗按钮分别进应用 / 直播隐藏列表弹窗。 */
+/* 主屏幕分组末尾的「隐藏的卡片」聚合卡: 应用 / 直播两颗 Tab 切换, 列表在卡内常显, 不再弹独立窗口。 */
 function hiddenCardsEntry() {
   const card = el('div', 'list pcard');
-  card.appendChild(el('div', 'ptitle', t('hidden_cards_h')));
+  card.appendChild(el('div', 'ptitle plain', t('hidden_cards_h')));
   card.appendChild(el('p', 'pdesc', t('hidden_cards_desc')));
+  let activeTab = 'apps';
+
   const L = (state && state.layout) || {};
   const nApp = L.hidden && L.hidden.length ? L.hidden.length : (L.locked ? (L.hiddenCount || 0) : 0);
   const nLive = ((state && state.liveSources) || []).filter(s => s.hidden).length;
   const appLabel = nApp ? t('hidden_apps_n', { n: nApp }) : `${t('app_grid_h')}·${t('count_none')}`;
   const liveLabel = nLive ? t('hidden_live_n', { n: nLive }) : `${t('live_grid_h')}·${t('count_none')}`;
-  const bApp = el('button', 'pact soft', appLabel); bApp.type = 'button'; bApp.onclick = () => hiddenCardSheet('apps');
-  const bLive = el('button', 'pact soft', liveLabel); bLive.type = 'button'; bLive.onclick = () => hiddenCardSheet('live');
-  const row = el('div', 'prow'); row.append(bApp, bLive);
-  const pr = el('div', 'prows'); pr.appendChild(row); card.appendChild(pr);
-  return card;
-}
 
-/* 隐藏列表弹窗: 样式照应用 / 直播菜单的隐藏名单; 弹窗内点行进不了详情, 「显示」后原地刷新弹窗不关。 */
-function hiddenCardSheet(kind) {
-  openSheet(body => {
-    const rebuild = () => {
-      body.replaceChildren();
-      const lk = (prefs && prefs.kids) || {};
-      const L = (state && state.layout) || {};
+  const tabs = el('div', 'ptabs');
+  const bApp = el('button', '', appLabel); bApp.type = 'button';
+  const bLive = el('button', '', liveLabel); bLive.type = 'button';
+  const paintTabs = () => {
+    bApp.setAttribute('aria-checked', activeTab === 'apps' ? 'true' : 'false');
+    bLive.setAttribute('aria-checked', activeTab === 'live' ? 'true' : 'false');
+  };
+  bApp.onclick = () => { activeTab = 'apps'; paintTabs(); paintList(); };
+  bLive.onclick = () => { activeTab = 'live'; paintTabs(); paintList(); };
+  tabs.append(bApp, bLive); card.appendChild(tabs);
+
+  const listBox = el('div'); card.appendChild(listBox);
+  const paintList = () => {
+    listBox.replaceChildren();
+    if (activeTab === 'apps') {
       const appsHidden = L.hidden || [];
-      const appsLocked = L.locked && (L.hiddenCount || 0) > 0;
+      if (!appsHidden.length) { listBox.appendChild(emptyHiddenCard(t('hidden_apps_h'), t('hidden_cards_desc'))); return; }
+      listBox.appendChild(hiddenListCard(t('hidden_apps_h'), appsHidden.map(e => ({
+        thumb: tileImg(e), label: e.label,
+        onShow: () => lay({ op: 'unhide', key: e.key }, () => paintList()),
+      })), t('show_app'), t('hidden_cards_desc')));
+    } else {
       const liveHidden = ((state && state.liveSources) || []).filter(s => s.hidden);
-
-      if (kind === 'apps') {
-        if (lk.pinSet && !hiddenUnlocked && (appsHidden.length || appsLocked)) {
-          body.appendChild(hiddenGateCard(t('hidden_apps_h'), t('hidden_pin_hint'), t('hidden_pin_show'),
-            () => pinSheet('verify', !!lk.pinArrows, () => { hiddenUnlocked = true; hiddenRetry = true; rebuild(); })));
-          return;
-        }
-        if (!appsHidden.length) { body.appendChild(emptyHiddenCard(t('hidden_apps_h'), t('hidden_cards_desc'))); return; }
-        body.appendChild(hiddenListCard(t('hidden_apps_h'), appsHidden.map(e => ({
-          thumb: tileImg(e), label: e.label,
-          onShow: () => lay({ op: 'unhide', key: e.key }, () => rebuild()),
-        })), t('show_app'), t('hidden_cards_desc')));
-      } else {
-        if (lk.pinSet && !hiddenUnlocked && liveHidden.length) {
-          body.appendChild(hiddenGateCard(t('hidden_live_h'), t('hidden_pin_hint'), t('hidden_pin_show'),
-            () => pinSheet('verify', !!lk.pinArrows, () => { hiddenUnlocked = true; rebuild(); })));
-          return;
-        }
-        if (!liveHidden.length) { body.appendChild(emptyHiddenCard(t('hidden_live_h'), t('hidden_cards_desc'))); return; }
-        body.appendChild(hiddenListCard(t('hidden_live_h'), liveHidden.map(s => ({
-          thumb: liveThumb(s), label: s.name,
-          onShow: () => api('api/live-source/hide', { id: s.id, hide: '0' }).then(next => { take(next); rebuild(); }).catch(() => {}),
-        })), t('show_app'), t('hidden_cards_desc')));
-      }
-    };
-    rebuild();
-  }, 'short');
+      if (!liveHidden.length) { listBox.appendChild(emptyHiddenCard(t('hidden_live_h'), t('hidden_cards_desc'))); return; }
+      listBox.appendChild(hiddenListCard(t('hidden_live_h'), liveHidden.map(s => ({
+        thumb: liveThumb(s), label: s.name,
+        onShow: () => api('api/live-source/hide', { id: s.id, hide: '0' }).then(next => { take(next); paintList(); }).catch(() => {}),
+      })), t('show_app'), t('hidden_cards_desc')));
+    }
+  };
+  paintTabs(); paintList();
+  return card;
 }
 
 function liveSheet(s) {
@@ -2529,10 +2554,10 @@ function liveSheet(s) {
     nm.appendChild(el('p', 'pdesc', protected_ ? '央视网快看不允许修改。' : t('sheet_name_desc_live')));
     const nf = el('form', 'pfield');
     const input = el('input'); input.type = 'text'; input.value = s.name; input.maxLength = 24;
-    input.placeholder = '名称'; input.disabled = protected_;
+    input.placeholder = '请输入卡片名称，不可为空'; input.disabled = protected_;
     const save = el('button', 'psave', t('save')); save.type = 'submit';
-    const syncN = () => save.disabled = protected_ || input.value.trim() === s.name;
-    input.oninput = syncN; syncN();
+    const syncN = () => save.disabled = protected_ || !input.value.trim() || input.value.trim() === s.name;
+    input.oninput = () => { syncN(); syncU(); }; syncN();
     nf.append(input, save); nm.appendChild(nf);
 
     // 直播地址: 同一套气泡。
@@ -2542,7 +2567,7 @@ function liveSheet(s) {
     const af = el('form', 'pfield');
     const uinput = el('input'); uinput.type = 'text'; uinput.value = s.url; uinput.placeholder = 'B站链接或m3u8地址'; uinput.disabled = protected_;
     const usave = el('button', 'psave', t('save')); usave.type = 'submit';
-    const syncU = () => usave.disabled = protected_ || uinput.value.trim() === (s.url || '');
+    const syncU = () => usave.disabled = protected_ || !input.value.trim() || uinput.value.trim() === (s.url || '');
     uinput.oninput = syncU; syncU();
     af.append(uinput, usave); ad.appendChild(af);
 
@@ -4356,6 +4381,7 @@ function tileGrid(entries, shelf) {
     tile.setAttribute('aria-label', e.label);
     const pic = el('div', 'tpic'); const img = el('img'); img.alt = ''; img.draggable = false;
     img.src = `${base}tile/${encodeURIComponent(e.key)}?v=${e.stamp}`; pic.appendChild(img);
+    if (e.boot) tile.classList.add('focused');
     tile.append(pic, el('span', 'n', e.label));
     grid.appendChild(tile);
   }
