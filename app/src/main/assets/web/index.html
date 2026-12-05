@@ -2530,7 +2530,7 @@ function liveSheet(s) {
       const iconChoices = [];
       if (s.hasAvatar) iconChoices.push({ mode: 'avatar', label: t('live_icon_avatar'), src: liveIconUrl(s, 'avatar') });
       if (s.hasOwn) iconChoices.push({ mode: 'own', label: t('live_icon_own'), src: liveIconUrl(s, 'own') });
-      if (iconChoices.length > 1) {
+      if (iconChoices.length >= 1) {
         const ic = el('div', 'list pcard'); const ib = el('div', 'pbody'); ic.appendChild(ib);
         const cl = el('div', ''); cl.setAttribute('role', 'radiogroup'); cl.setAttribute('aria-label', t('live_icon_h'));
         for (const c of iconChoices) {

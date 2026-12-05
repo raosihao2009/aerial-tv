@@ -103,7 +103,7 @@ object LiveAvatar {
             val raw = conn.inputStream.use { it.readBytes() }
             conn.disconnect()
             val bmp = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: run {
-                app.orchard.tv.system.DiagLog.i("头像: 下载内容解码失败 id=$id")
+                app.orchard.tv.system.DiagLog.i("头像: 下载内容解码失败 id=$id 字节=${raw.size}")
                 return@runCatching
             }
             val scaled = if (bmp.width > 480) {
@@ -112,6 +112,9 @@ object LiveAvatar {
             val out = File(context.filesDir, "live_avatar_$id.jpg")
             FileOutputStream(out).use { scaled.compress(Bitmap.CompressFormat.JPEG, 85, it) }
             if (scaled != bmp) scaled.recycle()
+            app.orchard.tv.system.DiagLog.i("头像: 已缓存 id=$id room=$roomId 字节=${out.length()}")
+        }.onFailure {
+            app.orchard.tv.system.DiagLog.i("头像: 下载写盘失败 id=$id: ${it.message ?: it::class.java.simpleName}")
         }
     }
 }

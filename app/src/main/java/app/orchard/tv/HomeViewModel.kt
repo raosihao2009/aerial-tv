@@ -314,7 +314,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             app.orchard.tv.apps.LiveAvatar.resolve(context, id)?.let { it.lastModified() } ?: 0L
         // 重建只刷新名称/地址/顺序等持久化项, 旧内存里的开播状态与配色要按 id 带过去,
         // 否则任一写操作后 liveStatus 归零, 网格角标全体消失, 得等下一轮轮询才恢复。
-        val oldById = (liveAll + hiddenLiveSources).associateBy { it.id }
+        // 注意只能从 liveSources(本轮轮询刚刷新过状态的可见集) + hiddenLiveSources(隐藏集) 取旧态;
+        // liveAll 是上一轮 reload 留下的陈旧副本, 轮询不会回写它的 liveStatus, 拿它当旧态等于把状态清零。
+        val oldById = (liveSources + hiddenLiveSources).associateBy { it.id }
         presetLiveSources.forEach { p ->
             val ov = overrides.optJSONObject(p.id)
             val name = ov?.optString("name")?.takeIf { it.isNotEmpty() } ?: p.name
@@ -394,7 +396,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                                 }
                                 // 只在最终URL是B站直播间时才查询状态, 其他源返回0(未知)
                                 if (!finalUrl.contains("live.bilibili.com")) return@runCatching 0
-                                val roomId = Regex("live\\.bilibili\\.com/(\\d+)").find(finalUrl)?.groupValues?.get(1)
+                                val roomId = Regex("live\\.bilibili\\.com/(?:h5/)?(\\d+)").find(finalUrl)?.groupValues?.get(1)
                                 if (roomId.isNullOrBlank()) return@runCatching 0
                                 // 用 play info 端点: 一次同时拿到开播状态和该房真实可选档(accept_qn),
                                 // 把档位收进缓存, 避免未取流的源在菜单里走兜底假档位(如只有原画的房
@@ -421,7 +423,13 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }.awaitAll()
                     results.forEach { (id, status) ->
-                        liveSources = liveSources.map { if (it.id == id) it.copy(liveStatus = status) else it }
+                        // 开播状态三处内存副本一起回写: 可见集、全量副本、隐藏集。只更可见集的话,
+                        // 全量/隐藏集里仍是旧状态, 下次 reload 从它们取旧态就会把状态带偏。
+                        fun stamp(list: List<LiveSource>) =
+                            list.map { if (it.id == id) it.copy(liveStatus = status) else it }
+                        liveSources = stamp(liveSources)
+                        liveAll = stamp(liveAll)
+                        hiddenLiveSources = stamp(hiddenLiveSources)
                     }
                     app.orchard.tv.system.DiagLog.i("直播状态: 一批完成 $results")
                 }
