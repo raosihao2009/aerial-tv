@@ -79,9 +79,9 @@
   section[data-tab="home"] #homeBody > .view > :first-child,
   section[data-tab="live"] #liveBody > :first-child { margin-top: -14px; }
   /* 个性化首卡: 不用负 margin 越过 section 上内边距(真机 WebView 折叠上穿不可靠),
-     改相对定位下站 2px; more 页 section 顶部避让单独置 0。 */
+     相对定位偏移归 0; 胶囊到首卡的 5px 缝由 more 态标题条下缘留白提供。 */
   section[data-tab="more"] .pgroup > .pcard:first-child,
-  section[data-tab="more"] .pgroup > :first-child > .pcard:first-child { position: relative; top: 2px; margin-top: 0; }
+  section[data-tab="more"] .pgroup > :first-child > .pcard:first-child { position: relative; top: 0; margin-top: 0; }
   /* 信号源气泡是与应用菜单平级的独立容器, 自身补上间距, 避免和上方隐藏卡片气泡贴在一起。 */
   #inputsBox { margin-top: 10px; }
   /* 吸顶标题下面那道 24px 渐隐会压住页面第一张气泡, 正文整体往下站一点。
@@ -384,10 +384,9 @@
 
   /* Wallpaper cards. */
   .hero { position: relative; margin-top: 0; border-radius: 16px; overflow: hidden; background: var(--fill); aspect-ratio: 16 / 9; }
-  /* 壁纸大图下站 2px, 与页签胶囊只留 2px 缝; secPT 已置 0, 不需要负向探进标题栏。
-     不用负 margin 越过 section 上内边距(真机 WebView 折叠上穿不可靠), 改相对定位偏移。
-     仅作用于壁纸页, 其他页签不受影响。 */
-  #prefsWallpaper .hero { top: 2px; }
+  /* 壁纸大图不再额外下站: 胶囊到首卡的 5px 缝由 more 态标题条下缘留白提供,
+     secPT 已置 0, 不需要负向探进标题栏; 仅作用于壁纸页, 其他页签不受影响。 */
+  #prefsWallpaper .hero { top: 0; }
   .hero img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .hero .cap {
     position: absolute; left: 0; right: 0; bottom: 0; padding: 32px 16px 12px; color: #fff;
@@ -692,8 +691,9 @@
     margin: 0 -16px; padding-left: 16px; padding-right: 16px;
     display: block; background: var(--bg); isolation: isolate;
   }
-  /* 个性化(更多)页: 标题条下缘那 6px 留白一并去掉, 胶囊灰条下沿到首卡只留 hero 自带的 2px 缝。 */
-  header.tab-more { padding-bottom: 0; }
+  /* 个性化(更多)页: 标题条下缘留 5px 缝, 与儿童长辈弹窗页签到首行卡片的间距一致;
+     静态首卡与滚动滑过时都留这段背景空档, 不再贴死。 */
+  header.tab-more { padding-bottom: 5px; }
   /* 第一行: 返回箭头 / 图标 / 大标题。分类选项卡也在 header 里, 两个吸顶就不会互相顶着抖。 */
   header .hrow { display: flex; align-items: center; gap: 10px; }
   /* 过渡层: 所有页面通用, 内容从大标题下面滑过去时下缘渐隐。
