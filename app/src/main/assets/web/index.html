@@ -340,7 +340,7 @@
   .ptabs button[aria-checked="true"] { background: var(--card); color: var(--label); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
   .kgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
   .kcard { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0; border: 0; background: none; border-radius: 0; min-width: 0; }
-  .kcard .kpic { width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--fill); }
+  .kcard .kpic { width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: var(--fill); }
   .kcard .kpic img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .5; }
   .kcard[disabled] .kpic img { opacity: .35; }
   .kcard .klock {
@@ -349,7 +349,7 @@
   }
   .kcard[aria-checked="true"] .kpic img { opacity: 1; }
   /* 选中描边只落在封面盒上, 不把下方标题文字也圈进框里。 */
-  .kcard[aria-checked="true"] .kpic { outline: 2px solid var(--tint); outline-offset: -2px; border-radius: 8px; }
+  .kcard[aria-checked="true"] .kpic { outline: 2px solid var(--tint); outline-offset: -2px; border-radius: 6px; }
   .knum {
     position: absolute; top: 4px; right: 4px; min-width: 18px; height: 18px; border-radius: 9px; padding: 0 4px;
     background: var(--tint); color: #fff; font-size: 11px; line-height: 18px; text-align: center; font-weight: 600;
@@ -367,7 +367,7 @@
   .item.tint { color: var(--tint); }
   .item.danger { color: var(--danger); }
   .item.center { justify-content: center; font-weight: 500; }
-  .item .thumb { width: 64px; aspect-ratio: 16 / 9; border-radius: 12px; object-fit: cover; background: var(--fill); flex-shrink: 0; }
+  .item .thumb { width: 64px; aspect-ratio: 16 / 9; border-radius: 6px; object-fit: cover; background: var(--fill); flex-shrink: 0; }
   .item:has(.thumb) + .item::before { left: 92px; }
   .tick { color: var(--tint); flex-shrink: 0; opacity: 0; transform: scale(.8); transition: opacity .15s ease, transform .2s var(--ease-out); }
   [aria-checked="true"] .tick { opacity: 1; transform: none; }
@@ -569,7 +569,7 @@
     touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   }
   .atile .tpic {
-    width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: var(--fill);
+    width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: var(--fill);
     box-shadow: 0 1px 2px rgba(0,0,0,.14); transition: transform .16s var(--ease-out), box-shadow .2s ease;
   }
   .atile .tpic img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
@@ -612,16 +612,16 @@
   /* 儿童与长辈的窗口矮一档(用户口径), 里面的细则和卡片自己滚。 */
   .sheet.short { max-height: calc(100% - 30vh); }
   .grab { width: 36px; height: 5px; border-radius: 3px; background: var(--tertiary); margin: 0 auto 14px; }
-  .sheet .pic { position: relative; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--fill); width: 62%; margin: 0 auto; }
+  .sheet .pic { position: relative; border-radius: 6px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--fill); width: 62%; margin: 0 auto; }
   .sheet .pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .live-badge { position: absolute; top: 8px; right: 8px; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff; }
   .live-badge.live { background: #007AFF; }
   .live-badge.onair { background: #34C759; }
   .live-badge.off { background: #FF3B30; }
   .libgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-height: 52vh; overflow-y: auto; padding: 2px; }
-  .libpic { padding: 0; border: 0; background: var(--fill); border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+  .libpic { padding: 0; border: 0; background: var(--fill); border-radius: 6px; overflow: hidden; aspect-ratio: 16 / 9; }
   .libpic img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .item .ithumb { width: 64px; aspect-ratio: 16 / 9; border-radius: 12px; object-fit: cover; margin-right: 12px; flex: none; background: var(--fill); }
+  .item .ithumb { width: 64px; aspect-ratio: 16 / 9; border-radius: 6px; object-fit: cover; margin-right: 12px; flex: none; background: var(--fill); }
   .sheet h3 { text-align: center; font-size: 17px; font-weight: 600; margin: 12px 0 2px; }
   .sheet .meta { text-align: center; font-size: 13px; color: var(--secondary); margin: 0 0 16px; }
   /* 守护弹窗: 配置卡与网格在同一滚动流里上下滚; 页签作为固定表头 sticky 钉在弹窗顶部。
@@ -892,7 +892,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1250;
+const PAGE_VER = 1251;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2075,7 +2075,7 @@ let moreUnlocked = false;
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   const go = b.dataset.go;
   // 进入守护模式后个性化页免验密码; 其余情形仍先核对家长密码。
-  if (go === 'more' && !moreUnlocked && !kidsMode().active) {
+  if (go === 'more' && !moreUnlocked && !masterUnlocked && !kidsMode().active) {
     const k = (prefs && prefs.kids) || {};
     if (k.pinSet) { verifyPin(!!k.pinArrows, () => { moreUnlocked = true; show('more'); }); return; }
   }
@@ -2399,7 +2399,7 @@ function renderLive() {
 
   // 已隐藏列表(照主屏幕: 图标+名称+显示按钮); 设过家长密码的要先验一次, 验过才列出来、才放得回去。
   const lk = (prefs && prefs.kids) || {};
-  if (lk.pinSet && !hiddenUnlocked && hidden.length) {
+  if (lk.pinSet && !hiddenUnlocked && !masterUnlocked && hidden.length) {
     box.appendChild(hiddenGateCard(t('hidden_live_h'), t('hidden_pin_hint'), t('hidden_pin_show'),
       () => verifyPin(!!lk.pinArrows, () => { hiddenUnlocked = true; renderLive(); })));
     return;
@@ -4396,7 +4396,7 @@ function buildHomeView(view, L) {
 
   // 设过密码的机器: 隐藏的卡片先验一次密码, 验过才列出来、才按得动。标题/说明/按钮同一张气泡。
   const hiddenKey = (prefs && prefs.kids) || {};
-  if (hiddenKey.pinSet && !hiddenUnlocked && (L.hidden.length || (L.locked && L.hiddenCount))) {
+  if (hiddenKey.pinSet && !hiddenUnlocked && !masterUnlocked && (L.hidden.length || (L.locked && L.hiddenCount))) {
     view.appendChild(hiddenGateCard(t('hidden_h'), t('hidden_pin_hint'), t('hidden_pin_show'),
       () => verifyPin(!!hiddenKey.pinArrows, () => { hiddenUnlocked = true; hiddenRetry = true; renderArrange(); })));
     return;
@@ -4551,7 +4551,7 @@ function tileSheet(e, inFolder, hidden) {
           choices.push(...library);
         }
         choices.push({ pick: 'own', on: a.icon === 'own', label: t('icon_own'), src: `${base}tile/${encodeURIComponent(a.key)}?art=own&v=${a.stamp}` });
-        if (a.custom) choices.push({ pick: 'custom', on: true, label: t('icon_custom'), src: `${base}tile/${encodeURIComponent(a.key)}?v=${a.stamp}` });
+        if (a.custom) choices.push({ pick: 'custom', on: a.icon === 'custom', label: t('icon_custom'), src: `${base}tile/${encodeURIComponent(a.key)}?custom=1&v=${a.stamp}` });
         const cl = el('div', ''); cl.setAttribute('role', 'radiogroup'); cl.setAttribute('aria-label', t('icon_h'));
         for (const c of choices) {
           const b = el('button', 'item'); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(c.on));
@@ -4559,7 +4559,7 @@ function tileSheet(e, inFolder, hidden) {
           b.append(img2, el('span', 'txt', c.label));
           if (c.by) b.append(el('span', 'val', c.by));
           b.insertAdjacentHTML('beforeend', ICON.tick);
-          if (c.pick !== 'custom') b.onclick = async () => {
+          b.onclick = async () => {
             closeSheet();
             if (c.on) return;
             try {

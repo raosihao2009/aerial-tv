@@ -338,7 +338,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                     }
                     json(state().put("saved", saved))
                 }
-                path.startsWith("/tile/") -> tile(java.net.URLDecoder.decode(path.removePrefix("/tile/"), "UTF-8"), own = session.parameters["art"]?.firstOrNull() == "own")
+                path.startsWith("/tile/") -> tile(java.net.URLDecoder.decode(path.removePrefix("/tile/"), "UTF-8"), own = session.parameters["art"]?.firstOrNull() == "own", previewCustom = session.parameters["custom"]?.firstOrNull() == "1")
                 // 儿童与长辈窗口里的卡片封面: 候选表里有直播卡片, 不在 loaded/pinned 里, /tile/ 找不到它们。
                 path.startsWith("/kids/art/") -> kidsArt(java.net.URLDecoder.decode(path.removePrefix("/kids/art/"), "UTF-8"))
                 path.startsWith("/library/") -> libraryPicture(java.net.URLDecoder.decode(path.removePrefix("/library/"), "UTF-8"), session.parameters["c"]?.firstOrNull())
@@ -436,6 +436,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                     // replaces a picture sent from the phone.
                     val f = form(session)
                     val pkg = f["app"].orEmpty()
+                    val customPick = f["pick"] == "custom"
                     val pick = when (f["pick"]) {
                         "library" -> IconLibrary.Pick.Library
                         "own" -> IconLibrary.Pick.Own
@@ -444,7 +445,9 @@ class PhoneServer private constructor(private val context: Context, private val 
                     val choice = f["choice"]?.takeIf { it.isNotEmpty() }
                     // Another app's picture, picked from the whole library (issue #1486).
                     val from = f["from"]?.takeIf { it.isNotEmpty() && it != pkg }
-                    val ok = installed(pkg) && pick != null && when {
+                    val ok = installed(pkg) && when {
+                        customPick -> CustomIcons.saved(pkg)
+                        pick == null -> false
                         pick != IconLibrary.Pick.Library -> true
                         from != null -> choice != null && IconLibrary.catalog()[from].orEmpty().any { it.id == choice }
                         else -> IconLibrary.choices(pkg).any { choice == null || it.id == choice }
@@ -456,10 +459,17 @@ class PhoneServer private constructor(private val context: Context, private val 
                         if (!IconLibrary.fetch(picture)) return@runCatching json(state().put("saved", false))
                     }
                     if (ok) {
-                        CustomIcons.clear(pkg)
-                        // Kept even for the library, which most apps use anyway: a firmware app
-                        // drawn as Aerial's own tile takes it only when picked.
-                        IconLibrary.choose(pkg, pick, choice, from)
+                        when {
+                            // 切回上传图: 只重新启用, 文件一直在候选里。
+                            customPick -> CustomIcons.enable(pkg)
+                            // 选自带/精选图: 停用上传图但保留文件, 候选仍在, 可再切回。
+                            else -> {
+                                CustomIcons.disable(pkg)
+                                // Kept even for the library, which most apps use anyway: a firmware app
+                                // drawn as Aerial's own tile takes it only when picked.
+                                IconLibrary.choose(pkg, pick, choice, from)
+                            }
+                        }
                         runBlocking(Dispatchers.Main) { CustomIcons.changed(); IconLibrary.changed() }
                     }
                     json(state().put("saved", ok))
@@ -694,7 +704,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                     val look = SourceLooks.of(src.id)
                     val label = look?.let { it.name ?: it.device?.let { d -> context.getString(d.label) } } ?: src.label
                     // The stamp makes the phone fetch the tile again once its picture changes.
-                    put(JSONObject().put("key", a.key).put("label", label).put("default", src.label).put("custom", CustomIcons.has(a.key)).put("stamp", CustomIcons.stamp(a.key))
+                    put(JSONObject().put("key", a.key).put("label", label).put("default", src.label).put("custom", CustomIcons.saved(a.key)).put("stamp", CustomIcons.stamp(a.key))
                         .put("source", true).put("port", src.label).put("name", look?.name ?: "").put("device", look?.device?.key ?: "").put("look", look.hashCode()))
                 }
                 apps.forEach { (a, label) ->
@@ -706,7 +716,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                         else -> "own"
                     }
                     put(JSONObject().put("key", a.key).put("label", label).put("default", a.label).put("name", AppNames.of(a.key) ?: "")
-                        .put("custom", CustomIcons.has(a.key)).put("library", IconLibrary.has(a.key)).put("icon", icon)
+                        .put("custom", CustomIcons.saved(a.key)).put("library", IconLibrary.has(a.key)).put("icon", icon)
                         .put("choices", libraryChoices(a.key, icon == "library"))
                         .put("stamp", CustomIcons.stamp(a.key) + IconLibrary.stamp(a.key) + icon.hashCode()))
                 }
@@ -885,7 +895,7 @@ class PhoneServer private constructor(private val context: Context, private val 
         pkg.isNotEmpty() && (AppCatalog.loaded.any { it.key == pkg } || AppCatalog.pinnedSources.any { it.key == pkg })
 
     /** The tile as Home shows it; with [own], as the app's own art would draw it. */
-    private fun tile(pkg: String, own: Boolean = false): Response {
+    private fun tile(pkg: String, own: Boolean = false, previewCustom: Boolean = false): Response {
         val app = (AppCatalog.pinnedSources + AppCatalog.loaded + AppCatalog.folders).firstOrNull { it.key == pkg } ?: return text(Response.Status.NOT_FOUND, "")
         // An upload or a pick replies before Home's asynchronous reload has finished. Draw from the
         // saved picture or the pick directly, so the phone cannot cache the old tile under the new
@@ -894,6 +904,7 @@ class PhoneServer private constructor(private val context: Context, private val 
         val library = isApp && !own && IconLibrary.has(pkg)
         val picked = when {
             own || !isApp -> null
+            previewCustom -> CustomIcons.loadSaved(pkg)
             else -> CustomIcons.load(pkg) ?: if (library && AppCatalog.usesLibrary(pkg)) IconLibrary.load(pkg) else null
         }
         val bmp = picked ?: run {
