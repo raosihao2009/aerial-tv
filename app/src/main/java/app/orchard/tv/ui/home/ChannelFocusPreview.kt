@@ -33,16 +33,22 @@ import app.orchard.tv.ui.components.liquidGlass
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.C
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.orchard.tv.LiveSource
 import app.orchard.tv.R
 import app.orchard.tv.ui.BootVeil
+import app.orchard.tv.wallpaper.Images
+import app.orchard.tv.wallpaper.Wallpapers
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.apps.BiliLiveApi
 import app.orchard.tv.apps.LiveQualityOptions
@@ -97,6 +103,9 @@ fun ChannelFocusPreview(
     val lifecycleOwner = LocalLifecycleOwner.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var surface by remember { mutableStateOf<TextureView?>(null) }
+    // 首帧模糊背景: 出帧后抓当前直播帧, 裁剪铺满设备比例再软模糊, 垫在 contain 留边的视频下方;
+    // 未出帧/抓帧失败时为 null, 透出下层壁纸。切源时清掉旧帧, 避免上一路画面留在背景里。
+    var blurFrame by remember { mutableStateOf<ImageBitmap?>(null) }
 
     var restartSignal by remember { mutableStateOf(0) }
     // 每次真正离开前台(ON_STOP)自增: 正在取流/加载的那条协程跟着取消, 免得在后台悄悄起播。
@@ -112,6 +121,23 @@ fun ChannelFocusPreview(
     fun showToast(msg: String) {
         st.toastMessage = msg
         toastTick++
+    }
+
+    // 抓当前直播帧做模糊背景: 裁剪铺满屏幕比例后软模糊; 抓不到/空帧就留 null 透出壁纸, 不抛错。
+    fun captureBlur() {
+        val s = surface ?: return
+        scope.launch {
+            kotlinx.coroutines.delay(120)
+            val bmp = try { s.bitmap } catch (t: Throwable) { null } ?: return@launch
+            if (bmp.width <= 0 || bmp.height <= 0) { runCatching { bmp.recycle() }; return@launch }
+            val w = Wallpapers.screenW.coerceAtLeast(1)
+            val h = Wallpapers.screenH.coerceAtLeast(1)
+            val covered = Images.cover(bmp, w, h)
+            val frosted = Images.frost(covered)
+            if (covered !== bmp) runCatching { covered.recycle() }
+            runCatching { bmp.recycle() }
+            blurFrame = frosted.asImageBitmap()
+        }
     }
 
     // 候选流缓存: 每个源对应一组有序候选(同 codec 的备用 CDN host 在前, 其它 codec 在后),
@@ -863,6 +889,8 @@ fun ChannelFocusPreview(
         }
 
         DiagLog.i("预览 effect 进入 id=${source.id} url=${source.url} player=${if (player != null) "已绑定" else "无"}")
+        // 切源清掉上一路的模糊背景帧, 新流出帧前先透出下层壁纸。
+        blurFrame = null
         // 切源并存计时: 进入新一轮取流即记起点, 待新流就绪、旧 player 释放时算两路解码器并存时长。
         val switchEnteredAt = System.currentTimeMillis()
         // 新一轮起流/重载/切源: 先撤掉上一路挂着的缓冲超时任务, 避免旧任务对新流误触发救场
@@ -983,6 +1011,9 @@ fun ChannelFocusPreview(
                     .build()
             )
             .build()
+        // 直播流保持原宽高比完整适配(contain), 不拉伸也不裁剪; 非 16:9 源在非 16:9 屏上两侧/上下留边,
+        // 留边处由下层模糊首帧背景与壁纸兜住, 不再把画面拽满整个 surface。
+        exo.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
         var readyListener: Player.Listener? = null
         try {
         lastFirstFrameAt = 0L
@@ -1009,6 +1040,7 @@ fun ChannelFocusPreview(
             override fun onRenderedFirstFrame() {
                 lastFirstFrameAt = System.currentTimeMillis()
                 DiagLog.i("直播预览: 首帧 id=${source.id} player=${if (player === exo) "已绑定" else "未绑定"}")
+                captureBlur()
                 // 出帧兜底: 真出画面后遮罩若仍残留, 主动撤下。重载/恢复真忙态保留; 嫌疑持有在出帧后解除。
                 if (!st.disposed && st.ready && !recovering.get() && !reloadBusy.get()) {
                     if (suspectHeld.get()) suspectHeld.set(false)
@@ -1567,10 +1599,20 @@ fun ChannelFocusPreview(
             playerListenerRef.value?.let { p?.removeListener(it) }
             playerListenerRef.value = null
             p?.release()
+            blurFrame = null
         }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
+        // 模糊首帧背景: 裁剪铺满设备比例, 垫在 contain 留边的直播视频下方; 未出帧/抓帧失败时为 null, 透出下层壁纸。
+        blurFrame?.let {
+            Image(
+                bitmap = it,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        }
         AndroidView(
             // 全灭待机时把视频层透明掉, 让下层壁纸透出来; 旧直播末帧也就不会挡在壁纸上。
             modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper) 0f else 1f),

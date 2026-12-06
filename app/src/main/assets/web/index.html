@@ -892,7 +892,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1259;
+const PAGE_VER = 1260;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2059,6 +2059,7 @@ function show(next, keepScroll) {
     return;
   }
   if (tab) scrolls[tab] = scrollY();
+  navLog('show ' + (tab || '?') + '→' + next);
   tab = next;
   document.querySelectorAll('section[data-tab]').forEach(s => s.hidden = s.dataset.tab !== tab);
   // 切页签不再播放左右滑入动画: 低端电视 WebView 上动画期间整页重绘, 会把底部导航带得一闪一闪。
@@ -2113,6 +2114,15 @@ function sheetLog(ev, src) {
     sheetTrace.push(Math.round(performance.now()) + ' ' + ev + ' src=' + (src || closeSource) +
       ' live=' + live + ' watchPoll=' + watchPolling);
     if (sheetTrace.length > 60) sheetTrace.shift();
+  } catch (e) {}
+}
+/* 页签变迁轨迹: 复现"切直播后跳回应用菜单首页", 记录每次 show() 的 from→to、观看按钮时刻与整页重载。 */
+const navTrace = [];
+function navLog(ev) {
+  try {
+    navTrace.push(Math.round(performance.now()) + ' ' + ev + ' tab=' + tab +
+      ' focusApp=' + (state && state.focusAppKey || '') + ' focusLive=' + (state && state.focusLiveId || ''));
+    if (navTrace.length > 60) navTrace.shift();
   } catch (e) {}
 }
 /* 弹窗打开时把顶部系统状态栏一起压成遮罩灰(与 .scrim 叠白底同色), 关闭后回到纯白;
@@ -2588,6 +2598,7 @@ function liveSheet(s) {
       watchBtn.onclick = async () => {
         watchBtn.disabled = true; watchBtn.textContent = t('watch_loading');
         watchPolling = true;
+        navLog('watch start id=' + s.id);
         try {
           await api('api/live-source/watch', { id: s.id });
           let ticks = 0;
@@ -4295,6 +4306,7 @@ $('#diagBtn').onclick = async () => {
       if (window.Android && typeof Android.barDiag === 'function') hookText += Android.barDiag();
       if (touchTrace.length) hookText += '--- touch trace ---\n' + touchTrace.join('\n') + '\n';
       if (sheetTrace.length) hookText += '--- sheet trace ---\n' + sheetTrace.join('\n') + '\n';
+      if (navTrace.length) hookText += '--- nav trace ---\n' + navTrace.join('\n') + '\n';
       diagText += '\n' + hookText;
       // 回传落后端快照, 下载/后端汇总的 diagnostics 报告也能带上壳链路状态。
       fetch(base + 'api/diag-hook', { method: 'POST', body: hookText }).catch(() => {});

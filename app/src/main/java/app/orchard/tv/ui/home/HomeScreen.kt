@@ -765,6 +765,18 @@ fun HomeScreen(
             backingSheet = false
             return@LaunchedEffect
         }
+        // 守卫: 焦点已落在直播预览载体卡上时, 浮层关闭不要再把焦点拉回普通应用卡,
+        // 避免远程切流后焦点被拽走、手机端跟着跳回应用菜单首页。
+        val onLivePreview = focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0
+        if (onLivePreview) {
+            DiagLog.i("控制中心调试: 焦点已在直播预览卡, 跳过拉回旧卡 focused=$focusedKey")
+            restoringFocus = false
+            savedOverlayKey = null
+            savedOverlayIndex = 0
+            overlayFromCard = false
+            backingSheet = false
+            return@LaunchedEffect
+        }
         val wanted = focusAfterOverlay
         focusAfterOverlay = null
         // 落点: 文件夹/卡片菜单自己指定过就听它的; 从卡片上打开的浮层回原卡片;
@@ -1289,9 +1301,10 @@ fun HomeScreen(
                     onStatusRefresh = { vm.checkLiveStatuses(); liveStatusTickState.value++ },
                     onSwitched = { vm.commitPendingLiveSource() },
                     onRevertFail = {
-                        // 新源失败回退到旧源时, 自动隐藏的 UI 可能还躲着, 把高亮拉回来
+                        // 新源失败回退到旧源时, 自动隐藏的 UI 可能还躲着, 把高亮拉回来;
+                        // 焦点已在直播预览载体卡上时不抢回普通应用卡。
                         vm.uiHidden = false
-                        focusApp(lastFocusedIndex)
+                        if (!(focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0)) focusApp(lastFocusedIndex)
                     },
                     onActuallyPlayingChange = { vm.liveActuallyPlaying = it },
                     // 卡住救场: 切到指定源(和菜单点选同一套, 新流真开播才提交)
