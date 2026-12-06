@@ -123,6 +123,11 @@ fun ChannelFocusPreview(
         toastTick++
     }
 
+    // 候选流缓存: 每个源对应一组有序候选(同 codec 的备用 CDN host 在前, 其它 codec 在后),
+    // 原地重载时依次轮换, 不再每次卡住都新建播放器、重拉整条流。
+    val streamCache = remember { mutableMapOf<String, StreamCandidates>() }
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
+
     // 抓当前直播帧做模糊背景: 裁剪铺满屏幕比例后软模糊; 抓不到/空帧就留 null 透出壁纸, 不抛错。
     fun captureBlur() {
         val s = surface ?: return
@@ -140,10 +145,6 @@ fun ChannelFocusPreview(
         }
     }
 
-    // 候选流缓存: 每个源对应一组有序候选(同 codec 的备用 CDN host 在前, 其它 codec 在后),
-    // 原地重载时依次轮换, 不再每次卡住都新建播放器、重拉整条流。
-    val streamCache = remember { mutableMapOf<String, StreamCandidates>() }
-    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
     var retryCount by remember { mutableStateOf(0) }
     // 原地重载进行中: 看门狗和播放器错误回调可能同时进来, 防重入
     val reloadBusy = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
