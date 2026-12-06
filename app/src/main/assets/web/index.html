@@ -892,7 +892,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1256;
+const PAGE_VER = 1257;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -4372,6 +4372,7 @@ function folderNameOf(next, key) {
 
 /* push: true going into a folder, 'back' coming out of one, false for no motion. */
 function renderArrange(push) {
+  if (!state) return;   // 首帧 show('home') 早于 refresh() 回包, state 还没到就等 render() 再来一次
   if (arrDragging) { arrPending = true; return; }
   const L = (state && state.layout) || { home: [], folders: {}, hidden: [] };
   if (arrView !== null && !(L.folders || {})[arrView]) arrView = null;   // ungrouped, or emptied
@@ -4381,7 +4382,8 @@ function renderArrange(push) {
   if (folderTile) buildFolderView(view, folderTile, L.folders[arrView] || []);
   else buildHomeView(view, L);
   $('#homeBody').replaceChildren(view);
-  $('#inputsBox').hidden = !(state.inputs || []).length || !!folderTile;
+  const inputs = (state && state.inputs) || [];
+  $('#inputsBox').hidden = !inputs.length || !!folderTile;
   if (tab) setTitle();
   placeShelves();
   if (push) setScrollY(0);
