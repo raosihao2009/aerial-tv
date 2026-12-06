@@ -607,6 +607,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                 }
                 session.method == Method.POST && path == "/api/live-source/watch" -> {
                     val id = form(session)["id"].orEmpty()
+                    app.orchard.tv.system.DiagLog.i("手机观看请求: id=$id")
                     if (id.isNotEmpty()) {
                         // 与电视端点选同一套: 先挂起, 新流真正开播才提交选中态。
                         // 空闲/屏保态下先唤回主屏, 否则预览层不激活、挂起的流没人消费。

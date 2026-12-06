@@ -478,14 +478,19 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 菜单里选中一个新源: 先挂起, 等新流真正开播才提交 */
     fun pickLiveSource(id: String) {
-        if (liveSources.none { it.id == id }) return
+        val exists = liveSources.any { it.id == id }
+        DiagLog.i("观看选源: id=$id 存在=$exists 旧pending=$pendingLiveSourceId current=$currentLiveSourceId playing=$livePlaying 焦点=$focusedAppKey")
+        if (!exists) return
         pendingLiveSourceId = id
     }
 
-    /** 手机端远程唤回主屏: 退出屏保/隐藏 UI 层, 让挂起待开播的直播预览能被激活起流。 */
+    /** 手机端远程唤回主屏: 退出屏保/隐藏 UI 层/收起浮层, 让挂起待开播的直播预览能被激活起流。 */
     fun wakeFromIdle() {
         screensaverVisible = false
         uiHidden = false
+        // 人在文件夹/菜单浮层里时, 网格不可聚焦、预览层不激活; 远程观看必须先退回主屏,
+        // 否则挂起的源没人消费, 手机端点了「在电视端观看」也不起流。
+        overlay = Overlay.None
     }
 
     /** 从当前记忆路出发, 挑列表索引距离最近的一路仍开播源; 全灭返回 null。 */
@@ -500,6 +505,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** 新流开播成功: 提交选中态并落盘 */
     fun commitPendingLiveSource() {
         val id = pendingLiveSourceId ?: return
+        DiagLog.i("观看选源: 开播成功提交 id=$id")
         currentLiveSourceId = id
         pendingLiveSourceId = null
         context.getSharedPreferences("live_sources", android.content.Context.MODE_PRIVATE)

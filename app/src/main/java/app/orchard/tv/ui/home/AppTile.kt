@@ -261,7 +261,9 @@ fun AppTile(
     // 不管浮层里发生什么, 这张卡的尺寸和亮度都不再变。
     var heldActive by remember { mutableStateOf(wantedActive) }
     if (!holdLook) heldActive = wantedActive
-    val active = if (forcedIdle) false else if (holdLook) heldActive else wantedActive
+    // 浮层冻结期间, 来源卡的预选态(preFocus)也要抬亮: 不能只靠打开前那一帧快照,
+    // 否则文件夹/菜单盖上来后, 主网格那张来源卡的蓝描边会先掉下去。
+    val active = if (forcedIdle) false else if (holdLook) heldActive || preFocus else wantedActive
     // 只写日志: 浮层打开/关闭那一刻冻结的是什么状态, 下次再报"卡片变大"时能直接对照。
     // 不再只打直播预览卡: 菜单内预设/自定义卡片不在 liveAppPackages 里, 之前被过滤成盲区,
     // 放大帧到底来自真实焦点、预选还是冻结值看不到。

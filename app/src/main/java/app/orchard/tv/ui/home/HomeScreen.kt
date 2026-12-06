@@ -681,11 +681,19 @@ fun HomeScreen(
     LaunchedEffect(vm.pendingLiveSourceId) {
         val pending = vm.pendingLiveSourceId ?: return@LaunchedEffect
         val idx = apps.indexOfFirst { it.packageName in AerialSettings.liveAppPackages }
+        // 远程观看打断"浮层关闭后回原卡"的恢复窗口: 人可能正停在文件夹/菜单里,
+        // 恢复流程会把焦点拉回来源卡、网格按住不放, 载体卡抢不到焦点、预览层不激活起流。
+        restoringFocus = false
+        focusAfterOverlay = null
+        savedOverlayKey = null
+        savedOverlayIndex = 0
+        overlayFromCard = false
+        DiagLog.i("观看选源: 落焦点到载体卡 idx=$idx pending=$pending")
         if (idx < 0) return@LaunchedEffect
         withFrameNanos { }
         withFrameNanos { }
         var tries = 0
-        while (tries < 3) {
+        while (tries < 5) {
             focusApp(idx)
             if (focusedKey == apps[idx].key) break
             withFrameNanos { }
