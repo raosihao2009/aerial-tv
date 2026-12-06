@@ -390,6 +390,17 @@ class PhoneServer private constructor(private val context: Context, private val 
                     }
                     json(state())
                 }
+                session.method == Method.POST && path == "/api/app/open" -> {
+                    val f = form(session)
+                    val key = f["app"].orEmpty()
+                    val entry = AppCatalog.home.firstOrNull { it.key == key }
+                        ?: AppCatalog.loaded.firstOrNull { it.key == key }
+                    // 立即打开: 直接在电视端拉起该应用; 仅普通已安装应用, 信号源/文件夹/快捷方式不参与。
+                    if (entry != null && entry.source == null && entry.folder == null && entry.shortcut == null) {
+                        runBlocking(Dispatchers.Main) { runCatching { context.startActivity(entry.launchIntent()) } }
+                    }
+                    json(state())
+                }
                 session.method == Method.POST && path == "/api/app/live-app" -> {
                     val f = form(session)
                     val key = f["app"].orEmpty()
@@ -574,9 +585,12 @@ class PhoneServer private constructor(private val context: Context, private val 
                     val qn = f["qn"]?.toIntOrNull() ?: -1
                     if (id.isNotEmpty()) {
                         onMain {
+                            val vm = HomeViewModel.instance
                             AerialSettings.chooseLiveQn(id, qn)
-                            // 与电视端菜单一致: 偏好写完让当前正在看的这一路重新取流, 画面才会换到新档。
-                            HomeViewModel.instance?.reloadLiveQuality()
+                            // 仅当前正在观看的这一路才重新取流换清晰度; 未在看的卡片只存偏好, 不触发电视端重载(与电视端菜单同规则)。
+                            if (vm != null && id == vm.currentLiveSourceId) {
+                                vm.reloadLiveQuality()
+                            }
                         }
                     }
                     json(state())

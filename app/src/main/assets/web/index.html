@@ -367,7 +367,7 @@
   .item.tint { color: var(--tint); }
   .item.danger { color: var(--danger); }
   .item.center { justify-content: center; font-weight: 500; }
-  .item .thumb { width: 64px; aspect-ratio: 16 / 9; border-radius: 6px; object-fit: cover; background: var(--fill); flex-shrink: 0; }
+  .item .thumb { width: 64px; aspect-ratio: 16 / 9; border-radius: 12px; object-fit: cover; background: var(--fill); flex-shrink: 0; }
   .item:has(.thumb) + .item::before { left: 92px; }
   .tick { color: var(--tint); flex-shrink: 0; opacity: 0; transform: scale(.8); transition: opacity .15s ease, transform .2s var(--ease-out); }
   [aria-checked="true"] .tick { opacity: 1; transform: none; }
@@ -569,7 +569,7 @@
     touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   }
   .atile .tpic {
-    width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: var(--fill);
+    width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: var(--fill);
     box-shadow: 0 1px 2px rgba(0,0,0,.14); transition: transform .16s var(--ease-out), box-shadow .2s ease;
   }
   .atile .tpic img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
@@ -621,7 +621,7 @@
   .libgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-height: 52vh; overflow-y: auto; padding: 2px; }
   .libpic { padding: 0; border: 0; background: var(--fill); border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
   .libpic img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .item .ithumb { width: 64px; aspect-ratio: 16 / 9; border-radius: 6px; object-fit: cover; margin-right: 12px; flex: none; background: var(--fill); }
+  .item .ithumb { width: 64px; aspect-ratio: 16 / 9; border-radius: 12px; object-fit: cover; margin-right: 12px; flex: none; background: var(--fill); }
   .sheet h3 { text-align: center; font-size: 17px; font-weight: 600; margin: 12px 0 2px; }
   .sheet .meta { text-align: center; font-size: 13px; color: var(--secondary); margin: 0 0 16px; }
   /* 守护弹窗: 配置卡与网格在同一滚动流里上下滚; 页签作为固定表头 sticky 钉在弹窗顶部。
@@ -892,7 +892,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1248;
+const PAGE_VER = 1249;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -913,6 +913,8 @@ const syncHeadScroll = () => { const m = scrollerEl(), h = document.querySelecto
 let state = null, stateJson = '';
 /* 本次会话已核对通过的家长密码: 守护开启后, 后端闸门要求每次改动都带这个头。 */
 let sessionPin = '';
+/* 会话内任意一处家长密码核对通过后置位: 其余门禁本次会话不再重复弹层输入。 */
+let masterUnlocked = false;
 
 /* 首帧纯白遮罩撤除: state 与 prefs 首次就绪各打一个标志, 都齐了再下一帧淡出移除; 另有超时兜底强撤。 */
 let bootStateReady = false, bootPrefsReady = false, bootVeilGone = false;
@@ -930,7 +932,7 @@ function maybeLiftBootVeil() {
 
 // The language: ?lang=ru in the address, else the one picked under More (kept on the phone), else the
 // first of the phone's preferred languages that has a table, else English. Keys are in KEYS, one array of texts per language.
-const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "diag_export", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_live", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "live_hint", "menu_boot_on", "menu_boot_off", "watch", "watch_loading", "watch_watching", "live_on", "live_off", "live_onair", "watch_not_entered", "watch_enter"];
+const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "diag_export", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_live", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "live_hint", "menu_boot_on", "menu_boot_off", "watch", "watch_loading", "watch_watching", "live_on", "live_off", "live_onair", "watch_not_entered", "watch_enter", "open_now"];
 const TEXTS = {
  "zh": [
   "屏幕保护程序",
@@ -1085,7 +1087,8 @@ const TEXTS = {
   "未开播",
   "已开播",
   "未进入直播",
-  "立即观看"
+  "在电视端观看",
+  "立即打开"
  ],
  "en": [
   "Screensaver",
@@ -1240,7 +1243,8 @@ const TEXTS = {
   "Offline",
   "On Air",
   "Not in live",
-  "Watch now"
+  "Watch on TV",
+  "Open now"
  ],
  "ru": [
   "Заставка",
@@ -1984,7 +1988,7 @@ async function api(path, body) {
 async function kidsVerifyPin(pin) {
   try {
     const r = await api('api/kids/unlock', { pin: pin });
-    if (r && r.pinRight === true) { sessionPin = pin; return true; }
+    if (r && r.pinRight === true) { sessionPin = pin; masterUnlocked = true; return true; }
     return false;
   } catch (e) { return false; }
 }
@@ -1992,7 +1996,7 @@ async function kidsVerifyPin(pin) {
 async function kidsSavePin(action, pin) {
   try {
     const r = await api('api/prefs', { key: 'pin', value: action + ':' + pin });
-    if (r && r.ok === true) { sessionPin = action === 'off' ? '' : pin; return true; }
+    if (r && r.ok === true) { sessionPin = action === 'off' ? '' : pin; masterUnlocked = action !== 'off'; return true; }
     return false;
   } catch (e) { return false; }
 }
@@ -2073,7 +2077,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   // 进入守护模式后个性化页免验密码; 其余情形仍先核对家长密码。
   if (go === 'more' && !moreUnlocked && !kidsMode().active) {
     const k = (prefs && prefs.kids) || {};
-    if (k.pinSet) { pinSheet('verify', !!k.pinArrows, () => { moreUnlocked = true; show('more'); }); return; }
+    if (k.pinSet) { verifyPin(!!k.pinArrows, () => { moreUnlocked = true; show('more'); }); return; }
   }
   show(go);
 });
@@ -2397,7 +2401,7 @@ function renderLive() {
   const lk = (prefs && prefs.kids) || {};
   if (lk.pinSet && !hiddenUnlocked && hidden.length) {
     box.appendChild(hiddenGateCard(t('hidden_live_h'), t('hidden_pin_hint'), t('hidden_pin_show'),
-      () => pinSheet('verify', !!lk.pinArrows, () => { hiddenUnlocked = true; renderLive(); })));
+      () => verifyPin(!!lk.pinArrows, () => { hiddenUnlocked = true; renderLive(); })));
     return;
   }
   if (!hidden.length) { box.appendChild(emptyHiddenCard(t('hidden_live_h'), t('hidden_live_none'))); return; }
@@ -2547,9 +2551,7 @@ function liveSheet(s) {
       watchBtn.type = 'button';
       const paintWatch = () => {
         const playing = state && state.playingLiveId === s.id;
-        const entered = !!(state && (state.playingLiveId || state.focusLiveId));
         if (playing) { watchBtn.textContent = t('watch_watching'); watchBtn.disabled = true; }
-        else if (!entered) { watchBtn.textContent = t('watch_not_entered'); watchBtn.disabled = true; }
         else if (s.status === 2) { watchBtn.textContent = t('live_off'); watchBtn.disabled = true; }
         else { watchBtn.textContent = t('watch_enter'); watchBtn.disabled = false; }
       };
@@ -2627,6 +2629,7 @@ function liveSheet(s) {
               const next = await api('api/live-source/quality', { id: s.id, qn: o.value });
               take(next);
               const ns = (next.liveSources || []).find(x => x.id === s.id) || s;
+              s.qn = ns.qn; s.qns = ns.qns;
               paintQn(ns.qn);
               // 回写主界面状态里的这一台, 下次再开气泡就是最新档。
               if (state && Array.isArray(state.liveSources)) {
@@ -2634,7 +2637,7 @@ function liveSheet(s) {
                 if (ref) { ref.qn = ns.qn; ref.qns = ns.qns; }
               }
             } catch (e) { toast(t('toast_set_fail')); }
-            btn.disabled = false;
+            finally { btn.disabled = false; }
           };
           qrow.appendChild(btn);
         });
@@ -3865,6 +3868,12 @@ function pinSheet(mode, arrowsDefault, done) {
   });
 }
 
+/* 核对门禁: 会话内已在任意一处解锁过就直接放行, 不再重复弹密码; 否则弹层核对通过后置位通用解锁态。 */
+function verifyPin(arrows, done) {
+  if (masterUnlocked) { done(); return; }
+  pinSheet('verify', arrows, () => { masterUnlocked = true; done(); });
+}
+
 /* 密码那一项: 打开就设一个新的, 关闭要先输现有的。 */
 function pinPick(on) {
   if (on) { pinSheet('create', false, null); return; }
@@ -4389,7 +4398,7 @@ function buildHomeView(view, L) {
   const hiddenKey = (prefs && prefs.kids) || {};
   if (hiddenKey.pinSet && !hiddenUnlocked && (L.hidden.length || (L.locked && L.hiddenCount))) {
     view.appendChild(hiddenGateCard(t('hidden_h'), t('hidden_pin_hint'), t('hidden_pin_show'),
-      () => pinSheet('verify', !!hiddenKey.pinArrows, () => { hiddenUnlocked = true; hiddenRetry = true; renderArrange(); })));
+      () => verifyPin(!!hiddenKey.pinArrows, () => { hiddenUnlocked = true; hiddenRetry = true; renderArrange(); })));
     return;
   }
   /* 原来这里不看名单就有没有, 只要电视还锁着就直接让人去电视上输入密码 ——
@@ -4529,17 +4538,19 @@ function tileSheet(e, inFolder, hidden) {
         b.onclick = () => deviceChooser(a, e);
         ib.appendChild(b);
       }
-      // 图标库里有这个应用的图: 每一张按来源命名, 另有应用自带的图、或从这里手机发过去的图。
-      if (!a.source && a.library) {
-        const lib = `${base}library/${encodeURIComponent(a.key)}`;
-        const from = by => (by && (by[LANG] || by.name)) || '';
-        const library = (a.choices && a.choices.length ? a.choices : [{ id: '', on: a.icon === 'library' }]).map(c => ({
-          pick: 'library', choice: c.id, from: c.from || '', on: c.on, label: t('icon_library'), by: from(c.by),
-          src: c.id ? `${lib}?c=${encodeURIComponent(c.id)}&v=${a.stamp}` : `${lib}?v=${a.stamp}`,
-        }));
-        const choices = [...library,
-          { pick: 'own', on: a.icon === 'own', label: t('icon_own'), src: `${base}tile/${encodeURIComponent(a.key)}?art=own&v=${a.stamp}` },
-        ];
+      // 图标候选: 图标库有的图 + 卡片自带; 手机换过图再追加。即便只有一张也列出可选。
+      if (!a.source) {
+        const choices = [];
+        if (a.library) {
+          const lib = `${base}library/${encodeURIComponent(a.key)}`;
+          const from = by => (by && (by[LANG] || by.name)) || '';
+          const library = (a.choices && a.choices.length ? a.choices : [{ id: '', on: a.icon === 'library' }]).map(c => ({
+            pick: 'library', choice: c.id, from: c.from || '', on: c.on, label: t('icon_library'), by: from(c.by),
+            src: c.id ? `${lib}?c=${encodeURIComponent(c.id)}&v=${a.stamp}` : `${lib}?v=${a.stamp}`,
+          }));
+          choices.push(...library);
+        }
+        choices.push({ pick: 'own', on: a.icon === 'own', label: t('icon_own'), src: `${base}tile/${encodeURIComponent(a.key)}?art=own&v=${a.stamp}` });
         if (a.custom) choices.push({ pick: 'custom', on: true, label: t('icon_custom'), src: `${base}tile/${encodeURIComponent(a.key)}?v=${a.stamp}` });
         const cl = el('div', ''); cl.setAttribute('role', 'radiogroup'); cl.setAttribute('aria-label', t('icon_h'));
         for (const c of choices) {
@@ -4567,6 +4578,14 @@ function tileSheet(e, inFolder, hidden) {
     const pc = el('div', 'list pcard'); body.appendChild(pc);
     const pr = el('div', 'prows'); pr.style.paddingTop = '12px'; pc.appendChild(pr);
     pr.appendChild(put(t('change_icon'), false, () => { iconFor = a; $('#iconFile').click(); closeSheet(); }));
+    // 立即打开: 在电视端直接拉起该应用; 仅普通已安装应用, 信号源/文件夹不参与。
+    if (!a.source && e.kind !== 'folder') {
+      const openBtn = put(t('open_now'), false, async () => {
+        closeSheet();
+        try { await api('api/app/open', { app: e.key }); } catch (err) { toast(t('toast_set_fail')); }
+      });
+      pr.appendChild(openBtn);
+    }
     // 开机时打开: 与电视端卡片菜单一致, 信号源或应用可设为开机目标, 再点取消; 文件夹不参与。
     if (e.kind !== 'folder') {
       const bootBtn = put(e.boot ? t('menu_boot_off') : t('menu_boot_on'), false, async () => {
