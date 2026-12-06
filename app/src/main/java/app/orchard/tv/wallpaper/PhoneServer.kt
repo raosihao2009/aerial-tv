@@ -112,6 +112,11 @@ class PhoneServer private constructor(private val context: Context, private val 
                     json(state().put("saved", can))
                 }
                 path == "/api/state" -> json(state())
+                // 仅回传遥控器当前停留的焦点卡键, 供前端高频轻量轮询跟随焦点描边, 不必等 2s 全量 state 整表重建。
+                path == "/api/focus-keys" -> json(JSONObject()
+                    .put("focusAppKey", HomeViewModel.instance?.focusedAppKey ?: "")
+                    .put("focusLiveId", HomeViewModel.instance?.focusedLiveId ?: "")
+                )
                 // 手机端「更多」: 默认把内容回到页面里显示, 带 download=1 才作为附件下载。
                 // 这两种是同一份文本, 区别只在响应头 —— 页面里看和存到手机上下载目录各走一条。
                 path == "/api/diagnostics" -> textFile(Diagnostics.report(context), "aerial-diag",

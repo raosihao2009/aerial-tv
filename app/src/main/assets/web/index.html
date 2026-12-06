@@ -890,7 +890,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1246;
+const PAGE_VER = 1247;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2329,6 +2329,7 @@ function renderLive() {
 
   // 可见源网格(照主屏幕: tileGrid + sortableGrid)
   const grid = el('div', 'agrid incard');
+  grid.dataset.kind = 'live';
   grid.style.setProperty('--cols', homeCols());
   grid.onselectstart = e => e.preventDefault();
   grid.addEventListener('contextmenu', e => e.preventDefault());
@@ -4848,11 +4849,39 @@ const initialTab = cachedActive === '1' ? 'more' : (startTab === 'more' ? 'home'
 show(initialTab, true);
 scrollerEl().addEventListener('scroll', syncHeadScroll, { passive: true });
 syncHeadScroll();
-async function refresh() { try { state = await api('api/state'); render(); loadSaver(); } catch (e) {} }
+async function refresh() { try { state = await api('api/state'); render(); syncFocusClasses(); loadSaver(); } catch (e) {} }
+
+// 焦点描边局部跟随: 不整表重建, 直接在现有卡片上挪 .focused 类。
+// 直播网格(.kind=live)对照 focusLiveId; 应用/文件夹网格对照 focusAppKey。
+function syncFocusClasses() {
+  if (!state) return;
+  const appKey = state.focusAppKey || '';
+  const liveKey = state.focusLiveId || '';
+  document.querySelectorAll('.agrid').forEach(grid => {
+    const want = grid.dataset.kind === 'live' ? liveKey : appKey;
+    grid.querySelectorAll('.atile').forEach(t => {
+      t.classList.toggle('focused', !!want && (t.dataset.key || '') === want);
+    });
+  });
+}
+let lastFocusAppKey = '', lastFocusLiveId = '';
+async function pollFocusKeys() {
+  try {
+    const f = await api('api/focus-keys');
+    const ak = f.focusAppKey || '', lk = f.focusLiveId || '';
+    if (ak === lastFocusAppKey && lk === lastFocusLiveId) return;
+    lastFocusAppKey = ak; lastFocusLiveId = lk;
+    if (state) { state.focusAppKey = ak; state.focusLiveId = lk; }
+    syncFocusClasses();
+  } catch (e) {}
+}
+
 refresh();
 loadPrefs();
 loadSaver();
 setInterval(() => { if (!document.hidden && sheet.hidden && !arrDragging) refresh(); }, 2000);
+// 焦点键高频轻量轮询: 遥控器切焦点后蓝描边半秒内跟随, 不等 2s 全量重建。
+setInterval(() => { if (!document.hidden && sheet.hidden && !arrDragging) pollFocusKeys(); }, 500);
 // 兜底: 任一接口长时间未回, 也不能让纯白首帧一直盖着。
 setTimeout(() => { bootStateReady = true; bootPrefsReady = true; maybeLiftBootVeil(); }, 1500);
 </script>
