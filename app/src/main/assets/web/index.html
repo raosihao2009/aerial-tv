@@ -4243,7 +4243,9 @@ $('#diagBtn').onclick = async () => {
   try {
     const r = await fetch(base + 'api/diagnostics');
     if (!r.ok) throw new Error(r.status);
-    $('#diag').textContent = await r.text();
+    let diagText = await r.text();
+    try { if (window.Android && typeof Android.barDiag === 'function') diagText += '\n' + Android.barDiag(); } catch (e) {}
+    $('#diag').textContent = diagText;
     $('#diag').hidden = false; $('#diagActions').hidden = false;
     shown = 'api/diagnostics';
     // 两个按钮始终显示: 只展开诊断区, 不隐藏诊断按钮本身(导出按钮也在同一卡片里)。
