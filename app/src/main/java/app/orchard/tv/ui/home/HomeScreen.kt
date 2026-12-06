@@ -470,23 +470,6 @@ fun HomeScreen(
         DiagLog.i("直播在看调试: focused=$focusedKey focusLive=${vm.focusedLiveId} current=${vm.currentLiveSourceId} playing=${vm.livePlaying} overlay=$overlay")
     }
 
-    // 选中一路直播(手机端点「在电视端观看」或电视端菜单点选): 挂起待开播时先把焦点落到被选的
-    // 那张直播预览卡, 再等新流加载; 等浮层关闭的恢复焦点跑完后再落焦, 避免被拉回旧停留卡。
-    LaunchedEffect(vm.pendingLiveSourceId) {
-        val pending = vm.pendingLiveSourceId ?: return@LaunchedEffect
-        val idx = apps.indexOfFirst { it.key == LIVE_KEY_PREFIX + pending }
-        if (idx < 0) return@LaunchedEffect
-        withFrameNanos { }
-        withFrameNanos { }
-        var tries = 0
-        while (tries < 3) {
-            focusApp(idx)
-            if (focusedKey == apps[idx].key) break
-            withFrameNanos { }
-            tries++
-        }
-    }
-
     // 揭罩轮询: 不管网格里有没有标记的直播预览卡, 都按普通节奏撤——数据加载完、首卡真的拿到
     // 焦点后才撤。直播预览在桌面里自行加载(浮层提示), 不再用遮罩等它出帧(这台盒子上预挂载
     // 会抢解码器/盖住壁纸, 已证伪)。每 150ms 读一次现场 State; 遮罩重挂时 generation 变了重启。
@@ -690,6 +673,23 @@ fun HomeScreen(
     fun focusApp(index: Int) {
         val app = apps.getOrNull(index.coerceIn(0, (apps.size - 1).coerceAtLeast(0))) ?: return
         runCatching { requester(app.key).requestFocus() }
+    }
+
+    // 选中一路直播(手机端点「在电视端观看」或电视端菜单点选): 挂起待开播时先把焦点落到被选的
+    // 那张直播预览卡, 再等新流加载; 等浮层关闭的恢复焦点跑完后再落焦, 避免被拉回旧停留卡。
+    LaunchedEffect(vm.pendingLiveSourceId) {
+        val pending = vm.pendingLiveSourceId ?: return@LaunchedEffect
+        val idx = apps.indexOfFirst { it.key == LIVE_KEY_PREFIX + pending }
+        if (idx < 0) return@LaunchedEffect
+        withFrameNanos { }
+        withFrameNanos { }
+        var tries = 0
+        while (tries < 3) {
+            focusApp(idx)
+            if (focusedKey == apps[idx].key) break
+            withFrameNanos { }
+            tries++
+        }
     }
 
     // 记住上一个浮层: 从二级菜单回到一级时要用它判断焦点落点; 进入浮层的那一刻快照下原卡片。
