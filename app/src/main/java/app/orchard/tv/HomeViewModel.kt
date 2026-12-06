@@ -126,6 +126,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         @Volatile var instance: HomeViewModel? = null
         fun notifyLiveSourcesChanged() { instance?.reloadLiveSources() }
         fun notifyRestrictedChanged() { instance?.refreshRestricted() }
+        fun fetchAvatarNow(id: String, url: String) { instance?.fetchAvatarNow(id, url) }
     }
 
     init {
@@ -290,6 +291,16 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** 儿童/长辈模式下只留选中的那几路; 没进模式时全给。 */
     private fun liveShown(s: LiveSource) = !Restricted.active || (LIVE_KEY_PREFIX + s.id) in Restricted.allowed
     var hiddenLiveSources by mutableStateOf<List<LiveSource>>(emptyList()); private set
+
+    /** 手机端刚保存/改了某路直播地址: 不等 30s 状态轮询, 即时异步拉一次主播头像; 落盘后重算图标时间戳刷新卡片。 */
+    fun fetchAvatarNow(id: String, url: String) {
+        if (!isBilibiliUrl(url)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val roomId = resolveBiliRoomId(url) ?: return@launch
+            runCatching { app.orchard.tv.apps.LiveAvatar.ensureCached(context, id, roomId) }
+            withContext(Dispatchers.Main) { reloadLiveSources() }
+        }
+    }
 
     init {
         reloadLiveSources()
@@ -1233,4 +1244,30 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         if (AppCatalog.pinSource == ::pinSourceById) AppCatalog.pinSource = null
         if (AppCatalog.layout === layoutOps) AppCatalog.layout = null
     }
+}
+
+/** 跟随短链/重定向到最终 B 站直播间地址, 提取房间号; 非 B 站或解析失败返回 null。 */
+private fun resolveBiliRoomId(url: String): Long? {
+    var redirectUrl = url
+    var finalUrl = url
+    repeat(5) {
+        runCatching {
+            val conn = java.net.URL(redirectUrl).openConnection() as java.net.HttpURLConnection
+            conn.instanceFollowRedirects = false
+            conn.connectTimeout = 5000; conn.readTimeout = 5000
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+            val code = conn.responseCode
+            val loc = conn.getHeaderField("Location")
+            conn.disconnect()
+            if (code in 301..308 && !loc.isNullOrBlank()) {
+                redirectUrl = if (loc.startsWith("http")) loc
+                else java.net.URL(java.net.URL(java.net.URL(url), loc), "").toString()
+                finalUrl = redirectUrl
+            } else {
+                finalUrl = redirectUrl
+            }
+        }.onFailure { return null }
+    }
+    if (!finalUrl.contains("live.bilibili.com")) return null
+    return Regex("live\\.bilibili\\.com/(?:h5/)?(\\d+)").find(finalUrl)?.groupValues?.get(1)?.toLongOrNull()
 }

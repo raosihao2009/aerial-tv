@@ -892,7 +892,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1261;
+const PAGE_VER = 1262;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2048,9 +2048,9 @@ function applyNavMode() {
   });
   // 模式态连内容页一并藏掉, 不只是底部按钮; 非模式态交给 show() 按当前页签显隐。
   if (active) document.querySelectorAll('section[data-tab]').forEach(s => { s.hidden = s.dataset.tab !== 'more'; });
-  if (active && tab !== 'more') show('more');
+  if (active && tab !== 'more') show('more', undefined, 'nav-mode');
 }
-function show(next, keepScroll) {
+function show(next, keepScroll, reason) {
   next = OLD_TABS[next] || next;
   if (!TABS.includes(next)) next = 'home';
   if (tab === next) {
@@ -2059,7 +2059,7 @@ function show(next, keepScroll) {
     return;
   }
   if (tab) scrolls[tab] = scrollY();
-  navLog('show ' + (tab || '?') + '→' + next);
+  navLog('show ' + (tab || '?') + '→' + next + (reason ? ' reason=' + reason : ''));
   tab = next;
   document.querySelectorAll('section[data-tab]').forEach(s => s.hidden = s.dataset.tab !== tab);
   // 切页签不再播放左右滑入动画: 低端电视 WebView 上动画期间整页重绘, 会把底部导航带得一闪一闪。
@@ -2089,9 +2089,9 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   // 进入守护模式后个性化页免验密码; 其余情形仍先核对家长密码。
   if (go === 'more' && !moreUnlocked && !masterUnlocked && !kidsMode().active) {
     const k = (prefs && prefs.kids) || {};
-    if (k.pinSet) { verifyPin(!!k.pinArrows, () => { moreUnlocked = true; show('more'); }); return; }
+    if (k.pinSet) { verifyPin(!!k.pinArrows, () => { moreUnlocked = true; show('more', undefined, 'pin-unlock'); }); return; }
   }
-  show(go);
+  show(go, undefined, 'nav-btn');
 });
 $('#homeBack').onclick = () => { arrView = null; renderArrange('back'); };
 
@@ -2162,9 +2162,9 @@ function openSheet(build, cls) {
   clearTimeout(openSheet.timer);
   openSheet.timer = setTimeout(() => { panel.scrollTop = 0; }, 280);
 }
-function closeSheet() {
+function closeSheet(src) {
   if (sheet.hidden || sheet.closing) return;
-  sheetLog('close', closeSource);
+  sheetLog('close', src || closeSource);
   closeSource = 'program';
   sheet.classList.remove('open');
   const prev = sheetStack.pop();
@@ -2687,7 +2687,7 @@ function liveSheet(s) {
 
     // 名称和地址一起提交, 和电视端一样是同一个接口。
     const submit = async () => {
-      closeSheet();
+      closeSheet('save-live');
       try { take(await api('api/live-source', { id: s.id, name: input.value, url: uinput.value })); } catch (e) {}
     };
     nf.onsubmit = ev => { ev.preventDefault(); submit(); };
@@ -2708,7 +2708,7 @@ function liveSheet(s) {
           b.append(img2, el('span', 'txt', c.label));
           b.insertAdjacentHTML('beforeend', ICON.tick);
           if (!on) b.onclick = async () => {
-            closeSheet();
+            closeSheet('icon-mode');
             try {
               const next = await api('api/live-source/icon', { id: s.id, mode: c.mode });
               const ns = (next.liveSources || []).find(x => x.id === s.id) || s;
@@ -2727,23 +2727,23 @@ function liveSheet(s) {
         const fi = el('input'); fi.type = 'file'; fi.accept = 'image/*';
         fi.onchange = () => {
           if (!fi.files[0]) return; const fd = new FormData(); fd.append('file', fi.files[0]);
-          fetch(base + 'live-icon/' + encodeURIComponent(s.id), { method: 'POST', body: fd }).then(r => r.json()).then(s2 => { take(s2); const ns = (s2.liveSources||[]).find(x=>x.id===s.id) || s; closeSheet(); liveSheet(ns); });
+          fetch(base + 'live-icon/' + encodeURIComponent(s.id), { method: 'POST', body: fd }).then(r => r.json()).then(s2 => { take(s2); const ns = (s2.liveSources||[]).find(x=>x.id===s.id) || s; closeSheet('icon-own'); liveSheet(ns); });
         };
         fi.click();
       }));
       rows.appendChild(put(s.hidden ? t('live_show') : t('live_hide'), !s.hidden, async () => {
-        closeSheet();
+        closeSheet('hide');
         try { take(await api('api/live-source/hide', { id: s.id, hide: s.hidden ? '0' : '1' })); } catch (e) {}
       }));
       rows.appendChild(put('删除', true, async () => {
-        closeSheet();
+        closeSheet('delete');
         if (!await confirmSheet('删除「' + s.name + '」？')) return;
         try { take(await api('api/live-source/delete', { id: s.id })); } catch (e) {}
       }));
     }
 
     // 取消不放进气泡。
-    const cxl = el('button', 'psolo', '取消'); cxl.type = 'button'; cxl.onclick = closeSheet; body.appendChild(cxl);
+    const cxl = el('button', 'psolo', '取消'); cxl.type = 'button'; cxl.onclick = () => closeSheet('cancel'); body.appendChild(cxl);
   }, 'short');
 }
 
@@ -3056,7 +3056,7 @@ window.addEventListener('drop', e => {
   const videos = files.filter(f => /^video\/(mp4|quicktime)$/.test(f.type) || /\.(mp4|mov)$/i.test(f.name));
   if (!photos.length && !videos.length) { toast(t('drop_none')); return; }
   // Both land in the wallpaper group: the photos at its top, the videos under the screensaver.
-  show('more', true);
+  show('more', true, 'drop');
   prefsTab = 'wallpaper'; applyPrefsTab(); renderTabs();
   if (photos.length) sendPhotos(photos);
   if (videos.length) sendVideos(videos);
@@ -4913,7 +4913,7 @@ if (cachedActive === '1') {
 }
 const startTab = (location.hash || '').slice(1) || (() => { try { return localStorage.getItem('aerial-tab'); } catch (e) { return null; } })();
 const initialTab = cachedActive === '1' ? 'more' : (startTab === 'more' ? 'home' : startTab);
-show(initialTab, true);
+show(initialTab, true, 'startup');
 scrollerEl().addEventListener('scroll', syncHeadScroll, { passive: true });
 syncHeadScroll();
 async function refresh() { try { state = await api('api/state'); render(); syncFocusClasses(); loadSaver(); } catch (e) { const m = String(e && e.message || e); try { localStorage.setItem('aerial-last-refresh-err', m); } catch (_) {} reportFeDiag('state', m); } }

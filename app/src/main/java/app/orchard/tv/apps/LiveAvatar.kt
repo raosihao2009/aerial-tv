@@ -36,6 +36,11 @@ object LiveAvatar {
     fun file(context: Context, id: String): File? =
         File(context.filesDir, "live_avatar_$id.jpg").takeIf { it.exists() }
 
+    /** 直播地址变更后清掉旧主播头像缓存, 避免新房主头像拉取前卡片还挂着上一路的头像。 */
+    fun invalidateAvatar(context: Context, id: String) {
+        runCatching { File(context.filesDir, "live_avatar_$id.jpg").takeIf { it.exists() }?.delete() }
+    }
+
     /** 用户上传图文件, 不存在返回 null。 */
     fun uploadFile(context: Context, id: String): File? =
         File(context.filesDir, "live_icon_$id.jpg").takeIf { it.exists() }

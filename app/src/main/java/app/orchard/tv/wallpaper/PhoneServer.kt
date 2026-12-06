@@ -511,11 +511,14 @@ class PhoneServer private constructor(private val context: Context, private val 
                     val f = form(session)
                     val prefs = context.getSharedPreferences("live_sources", Context.MODE_PRIVATE)
                     val id = f["id"].orEmpty()
+                    var savedId = id
+                    var oldUrl = ""
                     if (id.isNotEmpty()) {
                         if (id.startsWith("preset_")) {
                             // 预设源: 存name/url覆盖
                             val overrides = org.json.JSONObject(prefs.getString("overrides", "{}") ?: "{}")
                             val o = overrides.optJSONObject(id) ?: org.json.JSONObject()
+                            oldUrl = o.optString("url", "")
                             f["name"]?.let { o.put("name", it) }
                             f["url"]?.let { o.put("url", it.trim()) }
                             overrides.put(id, o)
@@ -525,6 +528,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                             for (i in 0 until list.length()) {
                                 if (list.getJSONObject(i).optString("id") == id) {
                                     val o = list.getJSONObject(i)
+                                    oldUrl = o.optString("url", "")
                                     f["name"]?.let { o.put("name", it) }
                                     f["url"]?.let { o.put("url", it.trim()) }
                                     break
@@ -534,9 +538,9 @@ class PhoneServer private constructor(private val context: Context, private val 
                         }
                     } else {
                         val list = org.json.JSONArray(prefs.getString("custom_list", "[]") ?: "[]")
-                        val newId = "custom_" + System.currentTimeMillis()
+                        savedId = "custom_" + System.currentTimeMillis()
                         list.put(org.json.JSONObject()
-                            .put("id", newId)
+                            .put("id", savedId)
                             .put("name", f["name"].orEmpty().ifBlank { "直播" })
                             .put("url", f["url"].orEmpty().trim())
                             .put("isBilibili", f["url"].orEmpty().contains("b23.tv") || f["url"].orEmpty().contains("live.bilibili.com"))
@@ -544,6 +548,13 @@ class PhoneServer private constructor(private val context: Context, private val 
                         prefs.edit().putString("custom_list", list.toString()).apply()
                     }
                     onMain { app.orchard.tv.HomeViewModel.notifyLiveSourcesChanged() }
+                    // 刚保存/改了地址: 不等 30s 状态轮询, 即时异步拉一次主播头像, 落盘后刷新卡片图标。
+                    val savedUrl = f["url"].orEmpty().trim()
+                    if (savedId.isNotEmpty() && savedUrl.isNotEmpty()) {
+                        // 地址换了: 先清上一路主播头像缓存, 再即时拉新房主头像。
+                        if (savedUrl != oldUrl) app.orchard.tv.apps.LiveAvatar.invalidateAvatar(context, savedId)
+                        app.orchard.tv.HomeViewModel.fetchAvatarNow(savedId, savedUrl)
+                    }
                     json(state())
                 }
                 session.method == Method.POST && path == "/api/live-source/delete" -> {

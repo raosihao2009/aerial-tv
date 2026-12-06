@@ -895,9 +895,8 @@ fun ChannelFocusPreview(
         }
 
         DiagLog.i("预览 effect 进入 id=${source.id} url=${source.url} player=${if (player != null) "已绑定" else "无"}")
-        // 切源清掉上一路的模糊背景帧, 新流出帧前先透出下层壁纸。
-        blurFrame = null
-        videoAspect = 0f
+        // 切源过渡: 保留上一路末帧的模糊截图与宽高比垫在留边处, 新流模糊帧/宽高比就绪后再覆盖。
+        // 这里不再清成 null/0: 清掉后加载期留边会透出下层壁纸, 且尺寸未知分支把旧帧拽满整屏(拉伸)。
         // 切源并存计时: 进入新一轮取流即记起点, 待新流就绪、旧 player 释放时算两路解码器并存时长。
         val switchEnteredAt = System.currentTimeMillis()
         // 新一轮起流/重载/切源: 先撤掉上一路挂着的缓冲超时任务, 避免旧任务对新流误触发救场
@@ -1046,8 +1045,11 @@ fun ChannelFocusPreview(
         readyListener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 // 记下源宽高比(含像素宽高比), 供视频层 contain 排版; 尺寸未知置 0 由布局先铺满。
-                videoAspect = if (videoSize.width > 0 && videoSize.height > 0)
-                    videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height else 0f
+                // 旋转 90/270° 的流显示时宽高要互换, 否则矩形偏窄/偏宽, 边缘露出未覆盖的解码器默认绿条。
+                val rotated = videoSize.unappliedRotationDegrees == 90 || videoSize.unappliedRotationDegrees == 270
+                val w = if (rotated) videoSize.height else videoSize.width
+                val h = if (rotated) videoSize.width else videoSize.height
+                videoAspect = if (w > 0 && h > 0) w * videoSize.pixelWidthHeightRatio / h else videoAspect
             }
             override fun onRenderedFirstFrame() {
                 lastFirstFrameAt = System.currentTimeMillis()
@@ -1616,7 +1618,9 @@ fun ChannelFocusPreview(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // 模糊首帧背景: 裁剪铺满设备比例, 垫在 contain 留边的直播视频下方; 未出帧/抓帧失败时为 null, 透出下层壁纸。
+        // 留边兜底: 先铺一层深色, 冷启动首帧前或模糊帧缺失时不透下层壁纸; 有模糊帧再叠在其上。
+        Box(Modifier.fillMaxSize().background(Color.Black))
+        // 模糊首帧背景: 裁剪铺满设备比例, 垫在 contain 留边的直播视频下方。
         blurFrame?.let {
             Image(
                 bitmap = it,
@@ -1633,6 +1637,9 @@ fun ChannelFocusPreview(
             val wide = cw / ch > ratio
             val vw = if (ratio <= 0f) cw else if (wide) ch * ratio else cw
             val vh = if (ratio <= 0f) ch else if (wide) ch else cw / ratio
+            // 视频矩形内打底: 同尺寸深色压住 TextureView/Surface 未被帧覆盖的边缘
+            // (解码器未初始化区域默认呈绿色, 竖窄幅源右缘一列最明显)。
+            Box(Modifier.align(Alignment.Center).size(vw, vh).background(Color.Black))
             AndroidView(
                 // 全灭待机时把视频层透明掉, 让下层壁纸透出来; 旧直播末帧也就不会挡在壁纸上。
                 modifier = Modifier.align(Alignment.Center).size(vw, vh).alpha(if (idleWallpaper) 0f else 1f),
