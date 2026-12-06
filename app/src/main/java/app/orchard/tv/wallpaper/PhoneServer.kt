@@ -756,6 +756,9 @@ class PhoneServer private constructor(private val context: Context, private val 
             .put("focusLiveId", HomeViewModel.instance?.focusedLiveId ?: "")
             // 主屏遥控器当前停留的应用/源/文件夹卡片 key; 供手机应用菜单标出焦点卡。
             .put("focusAppKey", HomeViewModel.instance?.focusedAppKey ?: "")
+            // 电视端当前打开的文件夹 id: 文件夹浮层盖着时焦点落在内部应用, 主网格入口要靠这个字段保持描边,
+            // 对齐电视端本机「关闭文件夹回到该卡」的选中态。
+            .put("openFolderId", (HomeViewModel.instance?.overlay as? app.orchard.tv.Overlay.Folder)?.id ?: "")
             // 正在播放的源: 播放器在播才给 currentLiveSourceId, 否则空串; 供手机端区分「在看 / 焦点在预览卡 / 完全没看」三态。
             .put("playingLiveId", if (HomeViewModel.instance?.livePlaying == true) HomeViewModel.instance?.currentLiveSourceId ?: "" else "")
     }

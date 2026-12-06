@@ -892,7 +892,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1257;
+const PAGE_VER = 1258;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -4469,12 +4469,15 @@ function tileGrid(entries, shelf) {
   if (shelf && entries.length) grid.appendChild(el('div', 'shelf'));
   for (const e of entries) {
     const tile = el('div', 'atile'); tile.dataset.key = e.key; tile.setAttribute('role', 'button'); tile.tabIndex = 0;
+    if (e.kind) tile.dataset.kind = e.kind;
+    if (e.id) tile.dataset.folderId = e.id;
     tile.setAttribute('aria-label', e.label);
     const pic = el('div', 'tpic'); const img = el('img'); img.alt = ''; img.draggable = false;
     img.src = `${base}tile/${encodeURIComponent(e.key)}?v=${e.stamp}`; pic.appendChild(img);
     tile.append(pic, el('span', 'n', e.label));
     // 电视遥控器当前停留的焦点卡: 持久高亮(类不依赖触屏 :focus), 与直播在看卡同一套蓝描边。
-    if (e.key === state.focusAppKey) tile.classList.add('focused');
+    // 文件夹浮层盖着时焦点落在内部应用, 主网格入口按 openFolderId 保持描边。
+    if (e.key === state.focusAppKey || (e.kind === 'folder' && e.id === state.openFolderId)) tile.classList.add('focused');
     grid.appendChild(tile);
   }
   return grid;
@@ -4891,10 +4894,14 @@ function syncFocusClasses() {
   if (!state) return;
   const appKey = state.focusAppKey || '';
   const liveKey = state.focusLiveId || '';
+  const openFolder = state.openFolderId || '';
   document.querySelectorAll('.agrid').forEach(grid => {
     const want = grid.dataset.kind === 'live' ? liveKey : appKey;
     grid.querySelectorAll('.atile').forEach(t => {
-      t.classList.toggle('focused', !!want && (t.dataset.key || '') === want);
+      const isFocus = !!want && (t.dataset.key || '') === want;
+      // 文件夹浮层盖着时焦点在内部应用, 主网格打开的那个文件夹入口仍保持描边。
+      const isOpenFolder = !!openFolder && t.dataset.kind === 'folder' && (t.dataset.folderId || '') === openFolder;
+      t.classList.toggle('focused', isFocus || isOpenFolder);
     });
   });
 }
