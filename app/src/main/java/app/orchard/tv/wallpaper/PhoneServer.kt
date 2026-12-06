@@ -78,6 +78,9 @@ class PhoneServer private constructor(private val context: Context, private val 
         val uri = session.uri
         val path = uri.removePrefix(prefix).ifEmpty { "/" }
         return runCatching {
+            if (session.method == Method.GET && (path == "/" || path == "/api/state" || path == "/api/prefs" || path == "/api/saver")) {
+                app.orchard.tv.system.DiagLog.i("手机首屏请求: GET $path")
+            }
             // In Kids and Elders mode the page changes nothing without the parental PIN: anyone on
             // the network with the address (a child with a phone) could otherwise undo the mode.
             // The page sends it with each change once it is entered (header X-Aerial-Pin).
@@ -111,7 +114,9 @@ class PhoneServer private constructor(private val context: Context, private val 
                     if (can) onMain { Restricted.start(); KidsWatch.poke(); app.orchard.tv.HomeViewModel.notifyRestrictedChanged() }
                     json(state().put("saved", can))
                 }
-                path == "/api/state" -> json(state())
+                path == "/api/state" -> runCatching { json(state()) }.getOrElse { e ->
+                    app.orchard.tv.system.DiagLog.e("state 序列化失败", e); json(org.json.JSONObject())
+                }
                 // 仅回传遥控器当前停留的焦点卡键, 供前端高频轻量轮询跟随焦点描边, 不必等 2s 全量 state 整表重建。
                 path == "/api/focus-keys" -> json(JSONObject()
                     .put("focusAppKey", HomeViewModel.instance?.focusedAppKey ?: "")
