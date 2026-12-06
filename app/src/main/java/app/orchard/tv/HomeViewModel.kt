@@ -495,10 +495,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         pendingLiveSourceId = id
     }
 
-    /** 手机端远程唤回主屏: 退出屏保/隐藏 UI 层/收起浮层, 让挂起待开播的直播预览能被激活起流。 */
+    /** 手机端远程唤回主屏: 退出屏保、收起浮层, 让挂起待开播的直播预览能被激活起流。
+     *  注意: 不改动 uiHidden(沉浸隐藏)。是否藏网格由"焦点在不在直播预览卡 + 既有沉浸态"决定,
+     *  远程切源前若正沉浸在直播预览卡上, 切完应继续藏着, 不该把网格强制亮出来(像手动调出应用菜单)。 */
     fun wakeFromIdle() {
+        DiagLog.i("远程唤起: 关屏保=${screensaverVisible} 隐藏UI=$uiHidden 浮层=$overlay 焦点=$focusedAppKey")
         screensaverVisible = false
-        uiHidden = false
         // 人在文件夹/菜单浮层里时, 网格不可聚焦、预览层不激活; 远程观看必须先退回主屏,
         // 否则挂起的源没人消费, 手机端点了「在电视端观看」也不起流。
         overlay = Overlay.None

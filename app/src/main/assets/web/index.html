@@ -892,7 +892,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1262;
+const PAGE_VER = 1263;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2084,12 +2084,14 @@ function show(next, keepScroll, reason) {
 function animateIn(el) { if (!el) return; el.classList.remove('push', 'pop'); void el.offsetWidth; el.classList.add('push'); }
 /* 个性化里有家长锁的东西, 设过密码就先核对一次; 同一会话核对过就不再问。 */
 let moreUnlocked = false;
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+document.querySelectorAll('nav button').forEach(b => b.onclick = ev => {
   const go = b.dataset.go;
+  // 入口打点: 记下触发坐标/目标/当前页签, 用于判断"切直播后跳应用菜单"是误触落到 more 按钮还是程序触发。
+  navLog('nav-btn click go=' + go + ' x=' + (ev && ev.clientX) + ' y=' + (ev && ev.clientY) + ' target=' + (ev && ev.target && ev.target.tagName) + ' tab=' + tab);
   // 进入守护模式后个性化页免验密码; 其余情形仍先核对家长密码。
   if (go === 'more' && !moreUnlocked && !masterUnlocked && !kidsMode().active) {
     const k = (prefs && prefs.kids) || {};
-    if (k.pinSet) { verifyPin(!!k.pinArrows, () => { moreUnlocked = true; show('more', undefined, 'pin-unlock'); }); return; }
+    if (k.pinSet) { verifyPin(!!k.pinArrows, 'nav-more', () => { moreUnlocked = true; show('more', undefined, 'pin-unlock'); }); return; }
   }
   show(go, undefined, 'nav-btn');
 });
@@ -2438,7 +2440,7 @@ function renderLive() {
   const lk = (prefs && prefs.kids) || {};
   if (lk.pinSet && !hiddenUnlocked && !masterUnlocked && hidden.length) {
     box.appendChild(hiddenGateCard(t('hidden_live_h'), t('hidden_pin_hint'), t('hidden_pin_show'),
-      () => verifyPin(!!lk.pinArrows, () => { hiddenUnlocked = true; renderLive(); })));
+      () => verifyPin(!!lk.pinArrows, 'hidden-live', () => { hiddenUnlocked = true; renderLive(); })));
     return;
   }
   if (!hidden.length) { box.appendChild(emptyHiddenCard(t('hidden_live_h'), t('hidden_live_none'))); return; }
@@ -3908,7 +3910,8 @@ function pinSheet(mode, arrowsDefault, done) {
 }
 
 /* 核对门禁: 会话内已在任意一处解锁过就直接放行, 不再重复弹密码; 否则弹层核对通过后置位通用解锁态。 */
-function verifyPin(arrows, done) {
+function verifyPin(arrows, source, done) {
+  navLog('verifyPin source=' + (source || '?') + ' tab=' + tab);
   if (masterUnlocked) { done(); return; }
   pinSheet('verify', arrows, () => { masterUnlocked = true; done(); });
 }
@@ -4441,7 +4444,7 @@ function buildHomeView(view, L) {
   const hiddenKey = (prefs && prefs.kids) || {};
   if (hiddenKey.pinSet && !hiddenUnlocked && !masterUnlocked && (L.hidden.length || (L.locked && L.hiddenCount))) {
     view.appendChild(hiddenGateCard(t('hidden_h'), t('hidden_pin_hint'), t('hidden_pin_show'),
-      () => verifyPin(!!hiddenKey.pinArrows, () => { hiddenUnlocked = true; hiddenRetry = true; renderArrange(); })));
+      () => verifyPin(!!hiddenKey.pinArrows, 'hidden-app', () => { hiddenUnlocked = true; hiddenRetry = true; renderArrange(); })));
     return;
   }
   /* 原来这里不看名单就有没有, 只要电视还锁着就直接让人去电视上输入密码 ——
