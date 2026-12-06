@@ -26,7 +26,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,7 +36,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.graphics.Bitmap
-import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.media3.common.MediaItem
@@ -105,7 +103,6 @@ fun ChannelFocusPreview(
     externalReload: Int = 0,
 ) {
     val context = LocalContext.current
-    val density = LocalDensity.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var surface by remember { mutableStateOf<TextureView?>(null) }
@@ -1052,13 +1049,7 @@ fun ChannelFocusPreview(
                 val rotated = videoSize.unappliedRotationDegrees == 90 || videoSize.unappliedRotationDegrees == 270
                 val w = if (rotated) videoSize.height else videoSize.width
                 val h = if (rotated) videoSize.width else videoSize.height
-                val ratio = if (w > 0 && h > 0) w * videoSize.pixelWidthHeightRatio / h else videoAspect
-                DiagLog.i(
-                    "直播预览: 视频尺寸 id=${source?.id} 原生=${videoSize.width}x${videoSize.height} " +
-                        "rot=${videoSize.unappliedRotationDegrees} pxRatio=${videoSize.pixelWidthHeightRatio} " +
-                        "互换=$rotated 显示=${w}x${h} ratio=$ratio"
-                )
-                videoAspect = ratio
+                videoAspect = if (w > 0 && h > 0) w * videoSize.pixelWidthHeightRatio / h else videoAspect
             }
             override fun onRenderedFirstFrame() {
                 lastFirstFrameAt = System.currentTimeMillis()
@@ -1646,15 +1637,6 @@ fun ChannelFocusPreview(
             val wide = cw / ch > ratio
             val vw = if (ratio <= 0f) cw else if (wide) ch * ratio else cw
             val vh = if (ratio <= 0f) ch else if (wide) ch else cw / ratio
-            val vwPx = with(density) { vw.toPx().roundToInt() }
-            val vhPx = with(density) { vh.toPx().roundToInt() }
-            val cwPx = with(density) { cw.toPx().roundToInt() }
-            val chPx = with(density) { ch.toPx().roundToInt() }
-            LaunchedEffect(ratio, vwPx, vhPx) {
-                DiagLog.i(
-                    "直播预览: 视频矩形 id=${source?.id} ratio=$ratio 容器=${cwPx}x${chPx} 矩形=${vwPx}x${vhPx}"
-                )
-            }
             // 视频矩形内打底: 同尺寸深色压住 TextureView/Surface 未被帧覆盖的边缘
             // (解码器未初始化区域默认呈绿色, 竖窄幅源右缘一列最明显)。
             Box(Modifier.align(Alignment.Center).size(vw, vh).background(Color.Black))
@@ -1668,21 +1650,10 @@ fun ChannelFocusPreview(
                     // Amlogic(TCL) 上表现为黑屏(当贝的显示管线会保留最后一帧, 所以在当贝看不到)。
                     it.isFocusable = false
                     it.isFocusableInTouchMode = false
-                    // 缓冲/纹理未被帧覆盖的区域先压黑, 不露出硬解 Surface 默认的绿底。
-                    it.setBackgroundColor(android.graphics.Color.BLACK)
                     surface = it
                 }},
                 onRelease = { surface = null },
             )
-            // 把 SurfaceTexture 缓冲尺寸对齐到视频矩形像素: 缓冲若按解码器原生帧宽建立、比
-            // 承载 View 宽, 右侧一列未覆盖缓冲会露出硬解默认绿(竖幅源最明显)。对齐后缓冲
-            // 不再外溢到 View 右缘。
-            LaunchedEffect(surface, vwPx, vhPx) {
-                val s = surface
-                if (s != null && vwPx > 0 && vhPx > 0) {
-                    runCatching { s.surfaceTexture?.setDefaultBufferSize(vwPx, vhPx) }
-                }
-            }
         }
         // player 或 surface 变化时重新绑定
         LaunchedEffect(player, surface) {
