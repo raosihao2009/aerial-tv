@@ -118,6 +118,13 @@ class PhoneServer private constructor(private val context: Context, private val 
                     download = queryOf(session.queryParameterString, "download") != null)
                 path == "/api/log" -> textFile(app.orchard.tv.system.DiagLog.exportText(), "aerial-log",
                     download = queryOf(session.queryParameterString, "download") != null)
+                // 手机页把壳桥存在性/壳版本/壳侧状态栏打点时序回传落后端快照, 供 diagnostics 报告附带。
+                session.method == Method.POST && path == "/api/diag-hook" -> {
+                    val len = session.headers["content-length"]?.toLongOrNull() ?: 0L
+                    val body = if (len in 1..16384) readBody(session, len.toInt()) else ""
+                    if (body.isNotEmpty()) app.orchard.tv.system.Diagnostics.hookSnapshot = body
+                    json(JSONObject().put("ok", true))
+                }
                 // 手机端「更多 → 备份」: 下载整机备份(zip), 或上传一个备份包覆盖本机
                 // 打包和下载拆成两步: 浏览器要等到响应头才会弹下载框, 若在同一步里边打边等,
                 // 用户看到的就是「点了没反应」。先打包(页面显示进度), 打完再让他去取现成的包。

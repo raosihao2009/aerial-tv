@@ -38,6 +38,9 @@ object Diagnostics {
     /** 诊断报告里最多列多少行历史日志; 完整 24 小时由「显示日志文件」承担。 */
     private const val LOG_CAP = 1200
 
+    /** 手机页(壳 WebView)回传的链路状态快照; 空串表示手机页尚未回传。诊断报告末尾附带。 */
+    @Volatile var hookSnapshot: String = ""
+
 
     /** Packages Aerial looks for somewhere, by what they mean for it. */
     private val VENDOR_PACKAGES = listOf(
@@ -177,6 +180,15 @@ object Diagnostics {
             appendLine("$pkg ${info.versionName}" + if (info.applicationInfo?.enabled == false) " (disabled)" else "")
         }
         appendLine("```")
+
+        // 手机页(壳 WebView)回传的链路状态: 桥是否注入、壳版本、壳侧状态栏打点时序。
+        if (hookSnapshot.isNotEmpty()) {
+            appendLine()
+            appendLine("**Shell hook**")
+            appendLine("```")
+            appendLine(hookSnapshot)
+            appendLine("```")
+        }
 
         // 崩溃记录放在日志前面: 黑屏之后最想看的就是它, 而手机端"复制诊断信息"也能直接带走。
         val crashes = DiagLog.crashes()
