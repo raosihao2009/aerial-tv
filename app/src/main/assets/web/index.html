@@ -890,7 +890,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1244;
+const PAGE_VER = 1245;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -4253,6 +4253,7 @@ $('#diagBtn').onclick = async () => {
       try { if (window.Android && typeof Android.shellVer === 'function') shell = Android.shellVer(); } catch (e2) { shell = 'err:' + e2; }
       hookText = feHead + '\nAndroid=' + androidType + ' barDiag=' + barType + ' shellVer=' + shell + '\n';
       if (window.Android && typeof Android.barDiag === 'function') hookText += Android.barDiag();
+      if (touchTrace.length) hookText += '--- touch trace ---\n' + touchTrace.join('\n') + '\n';
       diagText += '\n' + hookText;
       // 回传落后端快照, 下载/后端汇总的 diagnostics 报告也能带上壳链路状态。
       fetch(base + 'api/diag-hook', { method: 'POST', body: hookText }).catch(() => {});
@@ -4691,7 +4692,13 @@ function swallowNextClick() {
   setTimeout(() => document.removeEventListener('click', h, true), 700);
 }
 
+// 长按/拖拽手势轨迹打点: 区分两次 lift 来自哪个闭包、哪条触发路径。
+let touchSeq = 0;
+const touchTrace = [];
+
 function sortableGrid(grid, keys, onMove, onTap, src) {
+  const mySeq = ++touchSeq;
+  const tlog = (phase, note) => { try { touchTrace.push(Math.round(performance.now()) + ' ' + phase + ' seq=' + mySeq + ' src=' + src + (note ? ' ' + note : '')); if (touchTrace.length > 80) touchTrace.shift(); } catch (e) {} };
   grid.addEventListener('pointerdown', ev => {
     const tile = ev.target.closest('.atile'); if (!tile || arrDragging || ev.button > 0) return;
     const tiles = [...grid.querySelectorAll('.atile')]; const from = tiles.indexOf(tile);
@@ -4700,10 +4707,12 @@ function sortableGrid(grid, keys, onMove, onTap, src) {
     let x = sx, y = sy, lifted = false, ended = false, timer = 0, raf = 0, to = from;
     let cells = [], g0 = null;
     const blockScroll = e => { if (lifted) e.preventDefault(); };
+    tlog('down', 'from=' + from + ' pid=' + pid + ' touch=' + touch);
 
     const lift = () => {
       if (lifted) return;   // 防抖: 定时器与指针移动/二次事件重复进入时只抬起一次, 避免触感连发
       lifted = true; arrDragging = true;
+      tlog('lift', '');
       try { tile.blur(); } catch (e) {}
       try { tile.setPointerCapture(pid); } catch (e) {}
       document.addEventListener('touchmove', blockScroll, { passive: false });
@@ -4764,8 +4773,8 @@ function sortableGrid(grid, keys, onMove, onTap, src) {
       x = e.clientX; y = e.clientY;
       const far = Math.hypot(x - sx, y - sy);
       if (!lifted) {
-        if (touch && far > 8) { ended = true; finish(); }   // a swipe: the page scrolls
-        else if (!touch && far > 5) { lift(); place(); }
+        if (touch && far > 8) { tlog('swipe-cancel', 'far=' + far.toFixed(0)); ended = true; finish(); }
+        else if (!touch && far > 5) { tlog('lift-move', 'far=' + far.toFixed(0)); lift(); place(); }
         return;
       }
       place();
@@ -4773,14 +4782,17 @@ function sortableGrid(grid, keys, onMove, onTap, src) {
     const up = e => {
       if (e.pointerId !== pid || ended) return;
       ended = true; finish();
+      tlog('up', 'lifted=' + lifted);
       if (lifted) drop(); else { swallowNextClick(); onTap(from); }
     };
     const cancel = e => {
       if (e.pointerId !== pid || ended) return;
       ended = true; finish();
+      tlog('cancel', 'lifted=' + lifted);
       if (lifted) drop();
     };
-    if (touch) timer = setTimeout(() => { if (!ended) { lift(); place(); } }, 260);
+    if (touch) { timer = setTimeout(() => { if (!ended) { tlog('lift-timer', ''); lift(); place(); } }, 260); }
+    tlog('arm', '');
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', cancel);
   });
   // Keyboard: Enter on a focused tile is a tap.
