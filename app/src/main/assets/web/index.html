@@ -612,7 +612,7 @@
   /* 儿童与长辈的窗口矮一档(用户口径), 里面的细则和卡片自己滚。 */
   .sheet.short { max-height: calc(100% - 30vh); }
   .grab { width: 36px; height: 5px; border-radius: 3px; background: var(--tertiary); margin: 0 auto 14px; }
-  .sheet .pic { position: relative; border-radius: 6px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--fill); width: 62%; margin: 0 auto; }
+  .sheet .pic { position: relative; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--fill); width: 62%; margin: 0 auto; }
   .sheet .pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .live-badge { position: absolute; top: 8px; right: 8px; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff; }
   .live-badge.live { background: #007AFF; }
@@ -892,7 +892,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1251;
+const PAGE_VER = 1252;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2056,6 +2056,7 @@ function show(next, keepScroll) {
   setTitle();
   document.querySelector('header').classList.toggle('tab-more', tab === 'more');
   if (tab === 'home') placeShelves();   // measured while the tab shows
+  if (tab === 'home') renderArrange();
   if (tab === 'live') renderLive();
   if (prefsTimer) { clearInterval(prefsTimer); prefsTimer = 0; }
   // 这一页要跟着电视走: 电视面板上改了, 手机上三秒内就该看到。

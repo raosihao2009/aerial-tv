@@ -609,7 +609,8 @@ class PhoneServer private constructor(private val context: Context, private val 
                     val id = form(session)["id"].orEmpty()
                     if (id.isNotEmpty()) {
                         // 与电视端点选同一套: 先挂起, 新流真正开播才提交选中态。
-                        onMain { HomeViewModel.instance?.pickLiveSource(id) }
+                        // 空闲/屏保态下先唤回主屏, 否则预览层不激活、挂起的流没人消费。
+                        onMain { HomeViewModel.instance?.let { it.wakeFromIdle(); it.pickLiveSource(id) } }
                     }
                     json(state())
                 }

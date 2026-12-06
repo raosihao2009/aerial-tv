@@ -482,6 +482,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         pendingLiveSourceId = id
     }
 
+    /** 手机端远程唤回主屏: 退出屏保/隐藏 UI 层, 让挂起待开播的直播预览能被激活起流。 */
+    fun wakeFromIdle() {
+        screensaverVisible = false
+        uiHidden = false
+    }
+
     /** 从当前记忆路出发, 挑列表索引距离最近的一路仍开播源; 全灭返回 null。 */
     private fun nearestLiveFromCurrent(excludeId: String?): LiveSource? {
         val list = liveSources

@@ -675,11 +675,12 @@ fun HomeScreen(
         runCatching { requester(app.key).requestFocus() }
     }
 
-    // 选中一路直播(手机端点「在电视端观看」或电视端菜单点选): 挂起待开播时先把焦点落到被选的
-    // 那张直播预览卡, 再等新流加载; 等浮层关闭的恢复焦点跑完后再落焦, 避免被拉回旧停留卡。
+    // 选中一路直播(手机端点「在电视端观看」或电视端菜单点选): 直播源本身不在桌面网格里,
+    // 挂起待开播时先把焦点落到第一张「直播预览载体」应用卡上, 让预览层激活并起流这一路;
+    // 等浮层关闭的恢复焦点跑完后再落焦, 避免被拉回旧停留卡。没有载体卡就不抢焦点。
     LaunchedEffect(vm.pendingLiveSourceId) {
         val pending = vm.pendingLiveSourceId ?: return@LaunchedEffect
-        val idx = apps.indexOfFirst { it.key == LIVE_KEY_PREFIX + pending }
+        val idx = apps.indexOfFirst { it.packageName in AerialSettings.liveAppPackages }
         if (idx < 0) return@LaunchedEffect
         withFrameNanos { }
         withFrameNanos { }
