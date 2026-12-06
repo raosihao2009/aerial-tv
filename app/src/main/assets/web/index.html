@@ -14,6 +14,8 @@
     --fill-solid: #e4e4e9;
     --bar: rgba(249,249,249,.82); --bar-solid: #f9f9f9; --bar-line: rgba(0,0,0,.14); --scrim: rgba(0,0,0,.32); --sheet: #f2f2f7;
     --ease-out: cubic-bezier(.23,1,.32,1); --ease-drawer: cubic-bezier(.32,.72,0,1);
+    /* 焦点双层环: 紧贴封面一圈中性隔离缝(取卡片底色), 外套主题蓝环; 蓝/深色图标上也有清晰边界, 不与内容融色。 */
+    --focus-ring: 0 0 0 2px var(--card), 0 0 0 4.5px var(--tint);
     --tabbar: calc(50px + env(safe-area-inset-bottom));
   }
   @media (prefers-color-scheme: dark) {
@@ -571,15 +573,15 @@
     box-shadow: 0 1px 2px rgba(0,0,0,.14); transition: transform .16s var(--ease-out), box-shadow .2s ease;
   }
   .atile .tpic img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
-  /* 蓝描边: 仅 .focused 类标直播在看卡与遥控器焦点应用卡。触屏点击松手后浏览器会把焦点落回
-     被点卡片, 不能用 :focus/:focus-visible 伪类画环, 否则松手一瞬普通卡会多出常驻蓝描边。 */
-  .atile.focused .tpic { outline: 2px solid var(--tint); outline-offset: 0; }
-  /* 拖拽抬起时普通卡一律不描边; 仅在看/焦点这类 .focused 卡保留描边, 不随拖动消失。 */
-  .atile.lift .tpic { outline: none !important; }
-  .atile.lift.focused .tpic { outline: 2px solid var(--tint) !important; outline-offset: 0; }
-  /* 按下到抬起的空窗期普通卡同样不显示焦点环, 避免拖动起始一瞬闪现蓝描边; 仅在看/焦点卡保留。 */
-  .atile:active .tpic { outline: none !important; }
-  .atile:active.focused .tpic { outline: 2px solid var(--tint) !important; outline-offset: 0; }
+  /* 焦点高亮: 仅 .focused 类标直播在看卡与遥控器焦点应用卡。双层对比环(中性夹心缝 + 主题蓝外环),
+     不挑卡片自身颜色; 不用 :focus/:focus-visible 伪类, 避免触屏松手后普通卡多出常驻环。 */
+  .atile.focused .tpic { box-shadow: var(--focus-ring), 0 6px 16px rgba(0,0,0,.16); outline: none; }
+  /* 拖拽抬起时普通卡不显示焦点环; 焦点/在看卡保留环并叠加抬升投影。 */
+  .atile.lift .tpic { outline: none; }
+  .atile.lift.focused .tpic { box-shadow: var(--focus-ring), 0 14px 30px rgba(0,0,0,.32), 0 3px 8px rgba(0,0,0,.18) !important; }
+  /* 按下到抬起的空窗期普通卡不显示环, 避免拖动起始一瞬闪现; 焦点/在看卡保留。 */
+  .atile:active .tpic { outline: none; }
+  .atile:active.focused .tpic { box-shadow: var(--focus-ring) !important; }
   .atile .n { display: block; width: 100%; font-size: 10.5px; line-height: 1.25; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .atile .lbadge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 600; color: #fff; }
   .atile .lbadge.live { background: #007AFF; }
@@ -890,7 +892,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1247;
+const PAGE_VER = 1248;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
