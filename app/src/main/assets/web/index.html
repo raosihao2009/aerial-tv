@@ -890,7 +890,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1245;
+const PAGE_VER = 1246;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -4695,6 +4695,10 @@ function swallowNextClick() {
 // 长按/拖拽手势轨迹打点: 区分两次 lift 来自哪个闭包、哪条触发路径。
 let touchSeq = 0;
 const touchTrace = [];
+// 全局振动冷却: 同一根手指按住期间, WebView 可能把触点重发成第二个 pointer 序列,
+// 造成一次按压抬起两次; 冷却窗口内重发序列触发的 lift 不再重复振动。
+let lastLiftVibrateAt = 0;
+const HAPTIC_COOLDOWN_MS = 1800;
 
 function sortableGrid(grid, keys, onMove, onTap, src) {
   const mySeq = ++touchSeq;
@@ -4719,7 +4723,17 @@ function sortableGrid(grid, keys, onMove, onTap, src) {
       cells = tiles.map(t => ({ x: t.offsetLeft, y: t.offsetTop, w: t.offsetWidth, h: t.offsetHeight }));
       const r = grid.getBoundingClientRect(); g0 = { x: sx - r.left, y: sy - r.top };
       grid.classList.add('sorting'); tile.classList.add('lift');
-      try { if (window.Android && typeof Android.haptic === 'function') Android.haptic(src || '?'); else if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
+      try {
+        const now = performance.now();
+        const vGap = now - lastLiftVibrateAt;
+        if (vGap > HAPTIC_COOLDOWN_MS) {
+          lastLiftVibrateAt = now;
+          if (window.Android && typeof Android.haptic === 'function') Android.haptic(src || '?');
+          else if (navigator.vibrate) navigator.vibrate(10);
+        } else {
+          tlog('vibrate-cooldown', 'gap=' + Math.round(vGap));
+        }
+      } catch (e) {}
       raf = requestAnimationFrame(edge);
     };
     const slotAt = (px, py) => {
