@@ -57,6 +57,8 @@ fun FolderView(
     onLaunch: (AppEntry, Rect?) -> Unit,
     onLongPress: (AppEntry, Rect?) -> Unit,
     onDismiss: () -> Unit,
+    /** 文件夹内卡片获焦: 同步给主屏上报焦点键, 供手机端蓝描边与落点联动使用。 */
+    onFocusApp: ((AppEntry) -> Unit)? = null,
 ) {
     val shownName = rememberLatest(name) ?: return
     val shownApps = rememberLatest(apps.takeIf { it.isNotEmpty() }) ?: return
@@ -111,7 +113,7 @@ fun FolderView(
                                 focusRequester = requester(app.key),
                                 enabled = enabled,
                                 moving = app.key == movingKey,
-                                onFocused = { focusedKey = app.key },
+                                onFocused = { focusedKey = app.key; onFocusApp?.invoke(app) },
                                 // While an app moves, a tap opens nothing (OK ends the move on Home's keys).
                                 onClick = { bounds -> if (movingKey == null) onLaunch(app, bounds) },
                                 onLongPress = { bounds -> if (movingKey == null) { menuKey = app.key; onLongPress(app, bounds) } },

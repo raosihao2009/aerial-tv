@@ -1633,6 +1633,7 @@ fun HomeScreen(
             onLaunch = onLaunch,
             onLongPress = { app, bounds -> if (!vm.noteHomeLocked()) vm.overlay = Overlay.AppMenu(app.key, bounds ?: Rect.Zero, inFolder = openFolder) },
             onDismiss = { vm.overlay = Overlay.None },
+            onFocusApp = { app -> vm.setFocusedAppKey(app.key) },
         )
 
         val menu = overlay as? Overlay.AppMenu
