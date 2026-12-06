@@ -890,7 +890,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1243;
+const PAGE_VER = 1244;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2388,7 +2388,7 @@ function renderLive() {
       order.splice(ti, 0, order.splice(fi, 1)[0]);
       api('api/live-source/reorder', { order: order.join(',') }).then(take).catch(() => {});
     },
-    i => liveSheet(visible[i]));
+    i => liveSheet(visible[i]), 'live');
 
   // 已隐藏列表(照主屏幕: 图标+名称+显示按钮); 设过家长密码的要先验一次, 验过才列出来、才放得回去。
   const lk = (prefs && prefs.kids) || {};
@@ -4379,7 +4379,7 @@ function buildHomeView(view, L) {
   const grid = tileGrid(L.home, true); grid.classList.add('incard'); gb.appendChild(grid);
   sortableGrid(grid, L.home.map(e => e.key),
     (key, target) => lay({ op: 'move', key, target }),
-    i => { const e = L.home[i]; e.kind === 'folder' ? (arrView = e.id, renderArrange(true)) : tileSheet(e, null); });
+    i => { const e = L.home[i]; e.kind === 'folder' ? (arrView = e.id, renderArrange(true)) : tileSheet(e, null); }, 'home');
 
   // 设过密码的机器: 隐藏的卡片先验一次密码, 验过才列出来、才按得动。标题/说明/按钮同一张气泡。
   const hiddenKey = (prefs && prefs.kids) || {};
@@ -4423,7 +4423,7 @@ function buildFolderView(view, folder, apps) {
   c2.appendChild(el('p', 'pdesc', t('folder_hint')));
   const b2 = el('div', 'pbody'); c2.appendChild(b2);
   const grid = tileGrid(apps, false); grid.classList.add('incard'); b2.appendChild(grid);
-  sortableGrid(grid, apps.map(e => e.key), (key, target) => lay({ op: 'movein', key, target }), i => tileSheet(apps[i], folder));
+  sortableGrid(grid, apps.map(e => e.key), (key, target) => lay({ op: 'movein', key, target }), i => tileSheet(apps[i], folder), 'folder');
 
   // 解散文件夹: 卡外一块白, 红字。
   const dz = el('button', 'psolo danger', t('ungroup'));
@@ -4691,7 +4691,7 @@ function swallowNextClick() {
   setTimeout(() => document.removeEventListener('click', h, true), 700);
 }
 
-function sortableGrid(grid, keys, onMove, onTap) {
+function sortableGrid(grid, keys, onMove, onTap, src) {
   grid.addEventListener('pointerdown', ev => {
     const tile = ev.target.closest('.atile'); if (!tile || arrDragging || ev.button > 0) return;
     const tiles = [...grid.querySelectorAll('.atile')]; const from = tiles.indexOf(tile);
@@ -4710,7 +4710,7 @@ function sortableGrid(grid, keys, onMove, onTap) {
       cells = tiles.map(t => ({ x: t.offsetLeft, y: t.offsetTop, w: t.offsetWidth, h: t.offsetHeight }));
       const r = grid.getBoundingClientRect(); g0 = { x: sx - r.left, y: sy - r.top };
       grid.classList.add('sorting'); tile.classList.add('lift');
-      try { if (window.Android && typeof Android.haptic === 'function') Android.haptic(); else if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
+      try { if (window.Android && typeof Android.haptic === 'function') Android.haptic(src || '?'); else if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
       raf = requestAnimationFrame(edge);
     };
     const slotAt = (px, py) => {
