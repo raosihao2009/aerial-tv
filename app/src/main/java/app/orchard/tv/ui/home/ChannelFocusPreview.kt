@@ -863,6 +863,8 @@ fun ChannelFocusPreview(
         }
 
         DiagLog.i("预览 effect 进入 id=${source.id} url=${source.url} player=${if (player != null) "已绑定" else "无"}")
+        // 切源并存计时: 进入新一轮取流即记起点, 待新流就绪、旧 player 释放时算两路解码器并存时长。
+        val switchEnteredAt = System.currentTimeMillis()
         // 新一轮起流/重载/切源: 先撤掉上一路挂着的缓冲超时任务, 避免旧任务对新流误触发救场
         cancelStallWatch()
         cancelVeilDelay()
@@ -1279,6 +1281,9 @@ fun ChannelFocusPreview(
             // 存活(旧的只是 playWhenReady=false)会占住解码器, 新源直接 DECODER_INIT_FAILED /
             // FAILED_RUNTIME_CHECK, 一帧都出不来。曾试过"旧 player 留到新流首帧再放", 结果
             // 就是切源起不来。无缝画面要靠解码器自己保留最后一帧, 不能靠并存两个 player。
+            if (old != null) {
+                DiagLog.i("直播预览: 切源释放旧播放器 并存=${System.currentTimeMillis() - switchEnteredAt}ms 旧=$oldName 新=${source.id}")
+            }
             old?.release()
             player = exo
             // 跳到直播边缘(缓冲末尾), 避免音视频从不同位置开始导致画面超前声音

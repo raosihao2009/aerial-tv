@@ -892,7 +892,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1258;
+const PAGE_VER = 1259;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2102,6 +2102,19 @@ const sheet = $('#sheet');
 /* 弹层节点栈: 第二层弹层(如最晚时间选择)叠在守护窗口之上时, 保存上一层真实节点与事件,
    第二层关闭后原样恢复, 而不是清掉上一层。 */
 const sheetStack = [];
+/* 弹窗开合轨迹打点: 复现"点观看后详情弹窗莫名关闭"(595)时, 区分关闭来自遮罩/返回/手势/保存/程序调用。
+   closeSource 记录下一次 closeSheet 的触发来源; watchPolling 标记观看按钮轮询是否还在跑。 */
+const sheetTrace = [];
+let closeSource = 'program';
+let watchPolling = false;
+function sheetLog(ev, src) {
+  try {
+    const live = (state && (state.focusLiveId || state.playingLiveId || state.selectedLiveId)) || 'none';
+    sheetTrace.push(Math.round(performance.now()) + ' ' + ev + ' src=' + (src || closeSource) +
+      ' live=' + live + ' watchPoll=' + watchPolling);
+    if (sheetTrace.length > 60) sheetTrace.shift();
+  } catch (e) {}
+}
 /* 弹窗打开时把顶部系统状态栏一起压成遮罩灰(与 .scrim 叠白底同色), 关闭后回到纯白;
    深色模式本就黑底, 不动那条 meta。 */
 function applyBarDim(on) {
@@ -2124,6 +2137,7 @@ function openSheet(build, cls) {
   panel.scrollTop = 0;
   clearTimeout(openSheet.timer);
   sheet.hidden = false;
+  sheetLog('open', 'open');
   // 弹层打开时锁住背景滚动, 避免在灰罩上滑动时带动后面的页面。
   document.body.style.overflow = 'hidden';
   // 元素 hidden(display:none) 时写 scrollTop 不被采纳, 必须在显示、布局完成后的帧里再置顶一次,
@@ -2140,6 +2154,8 @@ function openSheet(build, cls) {
 }
 function closeSheet() {
   if (sheet.hidden || sheet.closing) return;
+  sheetLog('close', closeSource);
+  closeSource = 'program';
   sheet.classList.remove('open');
   const prev = sheetStack.pop();
   if (prev) {
@@ -2158,12 +2174,12 @@ function closeSheet() {
   document.body.style.overflow = '';
   clearTimeout(openSheet.timer); openSheet.timer = setTimeout(() => sheet.hidden = true, 220);
 }
-$('#scrim').onclick = closeSheet;
+$('#scrim').onclick = () => { closeSource = 'scrim'; closeSheet(); };
 
 /* 系统返回键 / 浏览器返回: 先关闭最上层弹窗, 再退回布局视图; 都没有再交还给浏览器默认后退。
    同时挂到 window.__aerialBack, 供内嵌 WebView 外壳在 onBackPressed 里主动调用。 */
 function aerialBack() {
-  if (!sheet.hidden) { closeSheet(); return true; }
+  if (!sheet.hidden) { closeSource = 'back'; closeSheet(); return true; }
   if (arrView !== null) { arrView = null; renderArrange('back'); return true; }
   return false;
 }
@@ -2243,7 +2259,7 @@ function confirmSheet(message, okLabel, danger) {
     const v = dy / Math.max(1, performance.now() - t0);
     // Back to the stylesheet's transitions: from where the finger left it, on to closed or open.
     panel.style.transition = ''; panel.style.transform = '';
-    if (v > 0.11 || dy > panel.offsetHeight / 3) closeSheet();
+    if (v > 0.11 || dy > panel.offsetHeight / 3) { closeSource = 'gesture'; closeSheet(); }
   };
   panel.addEventListener('touchend', end);
   panel.addEventListener('touchcancel', end);
@@ -2567,10 +2583,11 @@ function liveSheet(s) {
         else { watchBtn.textContent = t('watch_enter'); watchBtn.disabled = false; }
       };
       let watchTimer = null;
-      const stopWatchPoll = () => { if (watchTimer) { clearInterval(watchTimer); watchTimer = null; } };
+      const stopWatchPoll = () => { if (watchTimer) { clearInterval(watchTimer); watchTimer = null; } watchPolling = false; };
       paintWatch();
       watchBtn.onclick = async () => {
         watchBtn.disabled = true; watchBtn.textContent = t('watch_loading');
+        watchPolling = true;
         try {
           await api('api/live-source/watch', { id: s.id });
           let ticks = 0;
@@ -2583,7 +2600,7 @@ function liveSheet(s) {
               else if (ticks >= 12) { stopWatchPoll(); watchBtn.disabled = false; paintWatch(); paintBadge(); }
             } catch (e) {}
           }, 1200);
-        } catch (e) { toast(t('toast_set_fail')); watchBtn.disabled = false; paintWatch(); }
+        } catch (e) { watchPolling = false; toast(t('toast_set_fail')); watchBtn.disabled = false; paintWatch(); }
       };
       watchCard.appendChild(watchBtn); body.appendChild(watchCard);
     }
@@ -4277,6 +4294,7 @@ $('#diagBtn').onclick = async () => {
       hookText = feHead + '\nAndroid=' + androidType + ' barDiag=' + barType + ' shellVer=' + shell + '\n';
       if (window.Android && typeof Android.barDiag === 'function') hookText += Android.barDiag();
       if (touchTrace.length) hookText += '--- touch trace ---\n' + touchTrace.join('\n') + '\n';
+      if (sheetTrace.length) hookText += '--- sheet trace ---\n' + sheetTrace.join('\n') + '\n';
       diagText += '\n' + hookText;
       // 回传落后端快照, 下载/后端汇总的 diagnostics 报告也能带上壳链路状态。
       fetch(base + 'api/diag-hook', { method: 'POST', body: hookText }).catch(() => {});
