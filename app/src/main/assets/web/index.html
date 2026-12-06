@@ -4244,7 +4244,15 @@ $('#diagBtn').onclick = async () => {
     const r = await fetch(base + 'api/diagnostics');
     if (!r.ok) throw new Error(r.status);
     let diagText = await r.text();
-    try { if (window.Android && typeof Android.barDiag === 'function') diagText += '\n' + Android.barDiag(); } catch (e) {}
+    try {
+      const feHead = '--- diag hook ---\nFE diag-hook=ok PAGE_VER=' + PAGE_VER;
+      const androidType = typeof window.Android;
+      const barType = (window.Android && typeof Android.barDiag === 'function') ? 'function' : 'undefined';
+      let shell = 'n/a';
+      try { if (window.Android && typeof Android.shellVer === 'function') shell = Android.shellVer(); } catch (e2) { shell = 'err:' + e2; }
+      diagText += '\n' + feHead + '\nAndroid=' + androidType + ' barDiag=' + barType + ' shellVer=' + shell + '\n';
+      if (window.Android && typeof Android.barDiag === 'function') diagText += Android.barDiag();
+    } catch (e) {}
     $('#diag').textContent = diagText;
     $('#diag').hidden = false; $('#diagActions').hidden = false;
     shown = 'api/diagnostics';
