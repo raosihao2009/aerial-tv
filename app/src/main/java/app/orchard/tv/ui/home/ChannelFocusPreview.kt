@@ -8,8 +8,10 @@ import androidx.compose.foundation.Image
 import android.view.SurfaceView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -40,6 +42,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.C
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -106,6 +109,8 @@ fun ChannelFocusPreview(
     // 首帧模糊背景: 出帧后抓当前直播帧, 裁剪铺满设备比例再软模糊, 垫在 contain 留边的视频下方;
     // 未出帧/抓帧失败时为 null, 透出下层壁纸。切源时清掉旧帧, 避免上一路画面留在背景里。
     var blurFrame by remember { mutableStateOf<ImageBitmap?>(null) }
+    // 当前视频宽高比(宽/高), 0 表示尺寸未知; 视频层按它在容器内 contain 居中, 不把画面拽满整个 surface。
+    var videoAspect by remember { mutableStateOf(0f) }
 
     var restartSignal by remember { mutableStateOf(0) }
     // 每次真正离开前台(ON_STOP)自增: 正在取流/加载的那条协程跟着取消, 免得在后台悄悄起播。
@@ -892,6 +897,7 @@ fun ChannelFocusPreview(
         DiagLog.i("预览 effect 进入 id=${source.id} url=${source.url} player=${if (player != null) "已绑定" else "无"}")
         // 切源清掉上一路的模糊背景帧, 新流出帧前先透出下层壁纸。
         blurFrame = null
+        videoAspect = 0f
         // 切源并存计时: 进入新一轮取流即记起点, 待新流就绪、旧 player 释放时算两路解码器并存时长。
         val switchEnteredAt = System.currentTimeMillis()
         // 新一轮起流/重载/切源: 先撤掉上一路挂着的缓冲超时任务, 避免旧任务对新流误触发救场
@@ -1038,6 +1044,11 @@ fun ChannelFocusPreview(
             }
         }
         readyListener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                // 记下源宽高比(含像素宽高比), 供视频层 contain 排版; 尺寸未知置 0 由布局先铺满。
+                videoAspect = if (videoSize.width > 0 && videoSize.height > 0)
+                    videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height else 0f
+            }
             override fun onRenderedFirstFrame() {
                 lastFirstFrameAt = System.currentTimeMillis()
                 DiagLog.i("直播预览: 首帧 id=${source.id} player=${if (player === exo) "已绑定" else "未绑定"}")
@@ -1614,20 +1625,29 @@ fun ChannelFocusPreview(
                 contentScale = ContentScale.Crop,
             )
         }
-        AndroidView(
-            // 全灭待机时把视频层透明掉, 让下层壁纸透出来; 旧直播末帧也就不会挡在壁纸上。
-            modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper) 0f else 1f),
-            factory = { ctx -> TextureView(ctx).also {
-                // 必须是 TextureView 而不是 SurfaceView: 切源时旧 player release 后,
-                // TextureView 会把最后渲染的那一帧纹理留在原地, 新流首帧上来直接替换 ->
-                // 视觉上无缝。SurfaceView 是独立视频层, 解码器一停这一层就被清空,
-                // Amlogic(TCL) 上表现为黑屏(当贝的显示管线会保留最后一帧, 所以在当贝看不到)。
-                it.isFocusable = false
-                it.isFocusableInTouchMode = false
-                surface = it
-            }},
-            onRelease = { surface = null },
-        )
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // 按源宽高比在容器内 contain 居中: 容器更宽就按高定宽, 容器更高就按宽定高;
+            // 尺寸未知(首帧前)先铺满, 出尺寸后再收敛, 避免布局来回跳。
+            val ratio = videoAspect
+            val cw = maxWidth; val ch = maxHeight
+            val wide = cw / ch > ratio
+            val vw = if (ratio <= 0f) cw else if (wide) ch * ratio else cw
+            val vh = if (ratio <= 0f) ch else if (wide) ch else cw / ratio
+            AndroidView(
+                // 全灭待机时把视频层透明掉, 让下层壁纸透出来; 旧直播末帧也就不会挡在壁纸上。
+                modifier = Modifier.align(Alignment.Center).size(vw, vh).alpha(if (idleWallpaper) 0f else 1f),
+                factory = { ctx -> TextureView(ctx).also {
+                    // 必须是 TextureView 而不是 SurfaceView: 切源时旧 player release 后,
+                    // TextureView 会把最后渲染的那一帧纹理留在原地, 新流首帧上来直接替换 ->
+                    // 视觉上无缝。SurfaceView 是独立视频层, 解码器一停这一层就被清空,
+                    // Amlogic(TCL) 上表现为黑屏(当贝的显示管线会保留最后一帧, 所以在当贝看不到)。
+                    it.isFocusable = false
+                    it.isFocusableInTouchMode = false
+                    surface = it
+                }},
+                onRelease = { surface = null },
+            )
+        }
         // player 或 surface 变化时重新绑定
         LaunchedEffect(player, surface) {
             val p = player; val s = surface
