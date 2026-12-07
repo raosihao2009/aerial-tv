@@ -568,8 +568,8 @@
   .live-stage .stage-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #2a2a2e; overflow: hidden; cursor: pointer; }
   /* 垫图: 与海报同源的模糊放大衬底, 填住 video contain 后的留边(帧受 CORS 污染抓不到, 用海报兜底)。 */
   .live-stage .stage-blur { position: absolute; inset: -14%; background-size: cover; background-position: center; background-color: #161618; filter: blur(18px) saturate(1.1); z-index: 0; }
-  .live-stage .stage-video { position: absolute; left: -1px; top: -1px; width: calc(100% + 2px); height: calc(100% + 2px); display: block; object-fit: contain; background: transparent; z-index: 1; visibility: hidden; }
-  .live-stage .stage-video.ready { visibility: visible; }
+  .live-stage .stage-video { position: absolute; left: -1px; top: -1px; width: calc(100% + 2px); height: calc(100% + 2px); display: block; object-fit: contain; background: #2a2a2e; z-index: 1; visibility: hidden; opacity: 0; }
+  .live-stage .stage-video.ready { visibility: visible; opacity: 1; }
   /* 占位层: 不透明铺满盖住 video 原生默认大圆; 成品海报 16:9 cover 铺满窗口。 */
   .live-stage .stage-poster { position: absolute; left: -1px; top: -1px; width: calc(100% + 2px); height: calc(100% + 2px); background: #fff; z-index: 2; overflow: hidden; }
   .live-stage .stage-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -926,7 +926,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1286;
+const PAGE_VER = 1287;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2168,6 +2168,8 @@ let liveCandIdx = 0;
 let livePlaybackId = '';
 /* 当前 video 是否已出帧/在播; false = 处于图标+三角的占位遮挡态。 */
 let livePlaying = false;
+/* 是否已渲染出真实首帧: 区分「加载中」与「在播」。加载中点击不打断起流; 出帧后点击才暂停。 */
+let liveShown = false;
 /* 是否被用户点击/切后台主动暂停回占位; 再点会重新解析加载最新流。 */
 let livePaused = false;
 function sheetLog(ev, src) {
@@ -2434,6 +2436,7 @@ function destroyLivePlayback(keepCands) {
   }
   if (!keepCands) { liveCands = []; liveCandIdx = 0; livePaused = false; }
   livePlaying = false;
+  liveShown = false;
 }
 
 /* 在播中被点击 / 切后台: 暂停画面并回到图标+三角的占位遮挡态, 不销毁已挂流。 */
@@ -2463,6 +2466,12 @@ function attachLiveCandidate() {
   const video = liveVideo;
   if (liveHls) { try { liveHls.destroy(); } catch (e) {} liveHls = null; }
   if (liveFlv) { try { liveFlv.destroy(); } catch (e) {} liveFlv = null; }
+  // 挂新路前先回盖海报、撤 video ready: 上一路若已出帧, 换路销毁缓冲的间隙不能露出内核默认大圆。
+  liveShown = false;
+  if (livePoster) livePoster.classList.remove('off');
+  video.classList.remove('ready');
+  const pb = liveStageBox ? liveStageBox.querySelector('.stage-play') : null;
+  if (pb) { pb.classList.add('loading'); pb.style.display = ''; }
   video.muted = false;
   if (cand.kind === 'direct') {
     video.src = cand.url;
@@ -2480,7 +2489,10 @@ function attachLiveCandidate() {
       liveFlv = flv;
       flv.attachMedia(video);
       flv.on(flvjs.Events.MEDIA_ATTACHED, () => { try { flv.load(); } catch (e) {} });
-      flv.on(flvjs.Events.ERROR, () => nextLiveCandidate());
+      // 只在网络/媒体致命错误才换路; 直播追边、短暂抖动等非致命 ERROR 不中断当前路。
+      flv.on(flvjs.Events.ERROR, (type, detail) => {
+        if (detail === 'NETWORK_ERROR' || detail === 'MEDIA_ERROR') nextLiveCandidate();
+      });
       video.play().catch(() => nextLiveCandidate());
     } else {
       nextLiveCandidate();
@@ -2516,6 +2528,7 @@ function nextLiveCandidate() {
 
 function showLivePoster() {
   livePlaying = false;
+  liveShown = false;
   if (livePoster) {
     livePoster.classList.remove('off');
     const pb = liveStageBox ? liveStageBox.querySelector('.stage-play') : null;
@@ -2615,13 +2628,29 @@ function renderLive() {
     liveStageBox = stageBox; liveVideo = video; livePoster = poster;
 
     // 首帧真正到达再撤海报、显示 video; 未就绪前 video 隐藏, 不渲染内核默认占位圆。
-    const hidePoster = () => { livePaused = false; poster.classList.add('off'); video.classList.add('ready'); playBtn.classList.remove('loading'); playBtn.style.display = 'none'; };
-    video.addEventListener('canplay', hidePoster);
-    video.addEventListener('playing', hidePoster);
+    // 首帧真正渲染出来才撤海报、显示 video; canplay 只代表缓冲够起播、此刻未必有画面,
+    // 提前撤遮挡会露出内核默认大圆。用 RVFC 拿到首帧回调; 不支持则回退 playing + 播放进度推进。
+    const markShown = () => {
+      if (liveShown) return;
+      liveShown = true;
+      livePaused = false;
+      poster.classList.add('off');
+      video.classList.add('ready');
+      playBtn.classList.remove('loading');
+      playBtn.style.display = 'none';
+    };
+    if (typeof video.requestVideoFrameCallback === 'function') {
+      video.requestVideoFrameCallback(() => markShown());
+    }
+    video.addEventListener('playing', () => {
+      if (video.currentTime > 0) markShown();
+      else video.addEventListener('timeupdate', () => { if (video.currentTime > 0) markShown(); }, { once: true });
+    });
 
     // 重新解析拉取最新流: 清旧候选与旧 hls, 进加载转圈态。
     const startPlayback = () => {
       livePlaybackId = playingSrc.id;
+      liveShown = false;
       liveCands = []; liveCandIdx = 0;
       if (liveHls) { try { liveHls.destroy(); } catch (e) {} liveHls = null; }
       if (liveFlv) { try { liveFlv.destroy(); } catch (e) {} liveFlv = null; }
@@ -2651,9 +2680,10 @@ function renderLive() {
       // 新源尚未点击, 或处于被暂停遮挡态: 先停掉壳上一路, 回到占位。
       if (window.Android && Android.stopLive) Android.stopLive();
     }
-    // 点击分流: 在播 → 暂停回图标遮挡; 待播/遮挡态 → 重新加载最新流。
+    // 点击分流: 已出帧在播 → 暂停回图标遮挡; 加载中 → 不打断起流; 待播/遮挡态 → 重新加载最新流。
     stageBox.onclick = () => {
-      if (livePlaying) { pauseLiveToPoster(); return; }
+      if (livePlaying && liveShown) { pauseLiveToPoster(); return; }
+      if (livePlaying) { return; }
       livePaused = false;
       livePlaybackId = playingSrc.id;
       livePlaying = true;
