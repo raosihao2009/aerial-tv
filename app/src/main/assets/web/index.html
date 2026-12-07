@@ -565,16 +565,22 @@
   .agrid.incard .shelf { left: -6px; right: -6px; top: 0; }
   /* 手机端直拉直播: 内嵌 video + hls.js, 画面落在网页 DOM 层, 随布局/滚动/弹窗层级走, 不做原生悬浮叠加。 */
   .live-stage { margin-bottom: 10px; }
-  .live-stage .stage-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #000; overflow: hidden; cursor: pointer; }
-  /* 模糊垫底层: 同一封面 cover 铺满 + 高斯模糊放大压暗, 竖屏源左右不再露纯黑条。 */
-  .live-stage .stage-bg { position: absolute; inset: -10%; width: 120%; height: 120%; object-fit: cover; filter: blur(22px) brightness(.55); z-index: 0; }
+  .live-stage .stage-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #161618; overflow: hidden; cursor: pointer; }
   .live-stage .stage-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: transparent; z-index: 1; }
-  /* 待播/加载占位: 前景图标完整居中(contain 不裁切), 中央三角播放键; 首帧到达后撤下。 */
-  .live-stage .stage-poster { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.32); z-index: 2; }
-  .live-stage .stage-poster img { width: 86%; height: 86%; object-fit: contain; }
+  /* 待播/加载占位: 图标收进一张圆角白卡居中, 不做模糊 logo 背景避免两侧杂乱黑弧。 */
+  .live-stage .stage-poster { position: absolute; inset: 0; display: grid; place-items: center; z-index: 2; }
+  .live-stage .stage-poster .stage-cover { width: 60%; max-width: 320px; aspect-ratio: 16 / 10; background: #fff; border-radius: 12px; display: grid; place-items: center; padding: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.28); }
+  .live-stage .stage-poster .stage-cover img { width: 100%; height: 100%; object-fit: contain; }
   .live-stage .stage-poster.off { opacity: 0; pointer-events: none; }
-  .live-stage .stage-play { position: absolute; width: 58px; height: 58px; border-radius: 50%; background: rgba(0,0,0,.5); display: grid; place-items: center; }
+  .live-stage .stage-play { position: absolute; width: 58px; height: 58px; border-radius: 50%; background: rgba(0,0,0,.5); display: grid; place-items: center; transition: transform .12s ease; }
   .live-stage .stage-play svg { width: 28px; height: 28px; fill: #fff; }
+  /* 按压反馈: 整窗略压暗, 播放键回缩。 */
+  .live-stage .stage-box:active { filter: brightness(.92); }
+  .live-stage .stage-box:active .stage-play { transform: scale(.92); }
+  /* 起流加载态: 三角换成旋转圆环, 明确正在连接。 */
+  .live-stage .stage-play.loading::before { content: ''; width: 30px; height: 30px; border-radius: 50%; border: 3px solid rgba(255,255,255,.3); border-top-color: #fff; animation: stage-spin .8s linear infinite; }
+  .live-stage .stage-play.loading svg { display: none; }
+  @keyframes stage-spin { to { transform: rotate(360deg); } }
   .live-stage .stage-meta { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 0 2px; }
   .live-stage .stage-name { font-size: 15px; font-weight: 600; color: var(--label); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .live-stage .stage-badge { flex: none; }
@@ -908,7 +914,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1270;
+const PAGE_VER = 1271;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2458,7 +2464,11 @@ function nextLiveCandidate() {
 
 function showLivePoster() {
   livePlaying = false;
-  if (livePoster) livePoster.classList.remove('off');
+  if (livePoster) {
+    livePoster.classList.remove('off');
+    const pb = livePoster.querySelector('.stage-play');
+    if (pb) pb.classList.remove('loading');
+  }
 }
 
 function renderLive() {
@@ -2487,19 +2497,17 @@ function renderLive() {
     video.setAttribute('playsinline', ''); video.setAttribute('webkit-playsinline', '');
     video.setAttribute('disablepictureinpicture', '');
     video.oncontextmenu = e => e.preventDefault();
-    // 模糊垫底层: 同一封面铺满模糊压暗, 竖屏源左右不露纯黑条。
-    const bg = el('img', 'stage-bg'); bg.alt = ''; bg.draggable = false;
-    bg.src = liveIconUrl(playingSrc);
-    bg.onerror = () => { bg.remove(); };
-    // 待播/加载占位层: 前景图标完整居中(contain 不裁切) + 中央三角播放键。
+    // 待播/加载占位层: 图标收进圆角白卡居中 + 中央三角播放键。
     const poster = el('div', 'stage-poster');
+    const cover = el('div', 'stage-cover');
     const pimg = el('img'); pimg.alt = ''; pimg.draggable = false;
     pimg.src = liveIconUrl(playingSrc);
-    pimg.onerror = () => { poster.style.background = 'linear-gradient(135deg,#667eea,#764ba2)'; pimg.remove(); };
+    pimg.onerror = () => { cover.style.background = 'linear-gradient(135deg,#667eea,#764ba2)'; pimg.remove(); };
+    cover.appendChild(pimg);
     const playBtn = el('div', 'stage-play');
     playBtn.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
-    poster.append(pimg, playBtn);
-    stageBox.append(bg, video, poster);
+    poster.append(cover, playBtn);
+    stageBox.append(video, poster);
     const stageMeta = el('div', 'stage-meta');
     const stageName = el('span', 'stage-name', playingSrc.name || '');
     const stageBadge = el('span', 'stage-badge');
@@ -2521,12 +2529,14 @@ function renderLive() {
 
     const startPlayback = () => {
       // 不立即撤占位: 等 canplay/playing 首帧事件后 hidePoster; 期间占位盖住原生默认按钮。
+      playBtn.classList.add('loading');
       Android.resolveLive(JSON.stringify({ id: playingSrc.id, url: playingSrc.url }));
     };
 
     if (wasPlaying && liveCands.length) {
       // 候选仍在: 直接挂到新 video, 不重复走壳解析。
       livePlaying = true;
+      playBtn.classList.add('loading');
       attachLiveCandidate();
     } else if (wasPlaying) {
       // 候选已丢: 重新解析恢复这一路。
