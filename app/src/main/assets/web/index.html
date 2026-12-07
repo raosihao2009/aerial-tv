@@ -566,20 +566,14 @@
   /* 手机端直拉直播: 内嵌 video + hls.js, 画面落在网页 DOM 层, 随布局/滚动/弹窗层级走, 不做原生悬浮叠加。 */
   .live-stage { margin-bottom: 10px; }
   .live-stage .stage-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #161618; overflow: hidden; cursor: pointer; }
-  .live-stage .stage-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: transparent; z-index: 1; }
+  .live-stage .stage-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: transparent; z-index: 1; visibility: hidden; }
+  .live-stage .stage-video.ready { visibility: visible; }
   /* 占位层: 不透明铺满盖住 video 原生默认大圆; 成品海报 16:9 居中留白, 图标铺满窗口, 中央三角播放键。 */
   .live-stage .stage-poster { position: absolute; inset: 0; display: grid; place-items: center; background: #fff; z-index: 2; }
   .live-stage .stage-poster img { width: 100%; height: 100%; object-fit: cover; }
   .live-stage .stage-poster.off { opacity: 0; pointer-events: none; }
-  .live-stage .stage-play { position: absolute; width: 58px; height: 58px; border-radius: 50%; background: rgba(0,0,0,.5); display: grid; place-items: center; transition: transform .12s ease; }
-  .live-stage .stage-play svg { width: 28px; height: 28px; fill: #fff; }
-  /* 按压反馈: 整窗略压暗, 播放键回缩。 */
+  /* 按压反馈: 整窗略压暗。 */
   .live-stage .stage-box:active { filter: brightness(.92); }
-  .live-stage .stage-box:active .stage-play { transform: scale(.92); }
-  /* 起流加载态: 三角换成旋转圆环, 明确正在连接。 */
-  .live-stage .stage-play.loading::before { content: ''; width: 30px; height: 30px; border-radius: 50%; border: 3px solid rgba(255,255,255,.3); border-top-color: #fff; animation: stage-spin .8s linear infinite; }
-  .live-stage .stage-play.loading svg { display: none; }
-  @keyframes stage-spin { to { transform: rotate(360deg); } }
   .live-stage .stage-meta { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; padding: 0 2px; }
   .live-stage .stage-name { font-size: 15px; font-weight: 600; color: var(--label); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .live-stage .stage-badge { flex: none; }
@@ -913,7 +907,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1277;
+const PAGE_VER = 1278;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2446,7 +2440,13 @@ function attachLiveCandidate() {
     return;
   }
   if (window.Hls && Hls.isSupported()) {
-    const hls = new Hls({ maxBufferLength: 20, liveSyncDurationCount: 3 });
+    const hls = new Hls({
+      // 低延迟取向: 缓冲不囤积, 紧跟直播边缘(live edge), 缩小与 B 站官方直播的端到端延迟。
+      maxBufferLength: 8,
+      liveSyncDurationCount: 2,
+      backBufferLength: 0,
+      lowLatencyMode: true,
+    });
     liveHls = hls;
     hls.loadSource(cand.url);
     hls.attachMedia(video);
@@ -2470,9 +2470,8 @@ function showLivePoster() {
   livePlaying = false;
   if (livePoster) {
     livePoster.classList.remove('off');
-    const pb = livePoster.querySelector('.stage-play');
-    if (pb) pb.classList.remove('loading');
   }
+  if (liveVideo) liveVideo.classList.remove('ready');
 }
 
 function renderLive() {
@@ -2506,9 +2505,7 @@ function renderLive() {
     const pimg = el('img'); pimg.alt = ''; pimg.draggable = false;
     pimg.src = liveIconUrl(playingSrc);
     pimg.onerror = () => { poster.style.background = 'linear-gradient(135deg,#667eea,#764ba2)'; pimg.remove(); };
-    const playBtn = el('div', 'stage-play');
-    playBtn.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
-    poster.append(pimg, playBtn);
+    poster.append(pimg);
     stageBox.append(video, poster);
     const stageMeta = el('div', 'stage-meta');
     const stageName = el('span', 'stage-name', playingSrc.name || '');
@@ -2524,23 +2521,21 @@ function renderLive() {
     box.appendChild(stage);
     liveStageBox = stageBox; liveVideo = video; livePoster = poster;
 
-    // 首帧真正到达再撤占位; 加载期间占位一直盖住浏览器默认的大黑圈播放按钮。
-    const hidePoster = () => { livePaused = false; poster.classList.add('off'); };
+    // 首帧真正到达再撤海报、显示 video; 未就绪前 video 隐藏, 不渲染内核默认占位圆。
+    const hidePoster = () => { livePaused = false; poster.classList.add('off'); video.classList.add('ready'); };
     video.addEventListener('canplay', hidePoster);
     video.addEventListener('playing', hidePoster);
 
-    // 重新解析拉取最新流: 清旧候选与旧 hls, 进加载转圈态。
+    // 重新解析拉取最新流: 清旧候选与旧 hls。
     const startPlayback = () => {
       liveCands = []; liveCandIdx = 0;
       if (liveHls) { try { liveHls.destroy(); } catch (e) {} liveHls = null; }
-      playBtn.classList.add('loading');
       Android.resolveLive(JSON.stringify({ id: playingSrc.id, url: playingSrc.url }));
     };
 
     if (wasPlaying && liveCands.length && !livePaused) {
       // 候选仍在且未被主动暂停: 直接挂到新 video, 不重复走壳解析。
       livePlaying = true;
-      playBtn.classList.add('loading');
       attachLiveCandidate();
     } else if (wasPlaying && !livePaused) {
       // 候选已丢: 重新解析恢复这一路。
