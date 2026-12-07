@@ -565,7 +565,13 @@
   .agrid.incard .shelf { left: -6px; right: -6px; top: 0; }
   /* 手机端直拉直播小窗: 网格顶部 16:9 占位区, 壳原生 ExoPlayer 叠加在 .stage-box 之上, 标题/角标放在框下方不被盖住。 */
   .live-stage { margin-bottom: 10px; }
-  .live-stage .stage-box { width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #000; overflow: hidden; }
+  .live-stage .stage-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #000; overflow: hidden; cursor: pointer; }
+  /* 待播占位: 源图标铺满 + 中央三角播放键; 起播后隐藏露出原生画面。 */
+  .live-stage .stage-poster { position: absolute; inset: 0; display: grid; place-items: center; background: #000; }
+  .live-stage .stage-poster img { width: 100%; height: 100%; object-fit: cover; }
+  .live-stage .stage-poster.off { opacity: 0; pointer-events: none; }
+  .live-stage .stage-play { position: absolute; width: 58px; height: 58px; border-radius: 50%; background: rgba(0,0,0,.5); display: grid; place-items: center; }
+  .live-stage .stage-play svg { width: 28px; height: 28px; fill: #fff; }
   .live-stage .stage-meta { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 0 2px; }
   .live-stage .stage-name { font-size: 15px; font-weight: 600; color: var(--label); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .live-stage .stage-badge { flex: none; }
@@ -898,7 +904,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1267;
+const PAGE_VER = 1268;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2077,7 +2083,7 @@ function show(next, keepScroll, reason) {
   if (tab === 'home') placeShelves();   // measured while the tab shows
   if (tab === 'home') renderArrange();
   if (tab === 'live') renderLive();
-  else if (window.Android && Android.stopLive) { liveStageBox = null; Android.stopLive(); }
+  else if (window.Android && Android.stopLive) { liveStageBox = null; livePlaybackId = ''; Android.stopLive(); }
   if (prefsTimer) { clearInterval(prefsTimer); prefsTimer = 0; }
   // 这一页要跟着电视走: 电视面板上改了, 手机上三秒内就该看到。
   if (tab === 'more') { loadPrefs(); wireUpdate(); prefsTimer = setInterval(loadPrefs, 3000);
@@ -2121,6 +2127,8 @@ let closeSource = 'program';
 let watchPolling = false;
 /* 当前挂在直播网格顶部的直拉小窗占位元素; 滚动/尺寸变化时据此把坐标重报给壳原生播放器。 */
 let liveStageBox = null;
+/* 用户已手动点击起播顶部小窗的源 id; 空 = 仍是「图标 + 三角播放键」的待播占位态。 */
+let livePlaybackId = '';
 function sheetLog(ev, src) {
   try {
     const live = (state && (state.focusLiveId || state.playingLiveId || state.selectedLiveId)) || 'none';
@@ -2391,6 +2399,15 @@ function renderLive() {
   if (shellPlayer && playingSrc && playingSrc.url && String(playingSrc.url).trim()) {
     const stage = el('div', 'live-stage');
     const stageBox = el('div', 'stage-box');
+    // 待播占位层: 源图标铺满 + 中央三角播放键; 点击占位任意位置才起播。
+    const poster = el('div', 'stage-poster');
+    const pimg = el('img'); pimg.alt = ''; pimg.draggable = false;
+    pimg.src = liveIconUrl(playingSrc);
+    pimg.onerror = () => { poster.style.background = 'linear-gradient(135deg,#667eea,#764ba2)'; pimg.remove(); };
+    const playBtn = el('div', 'stage-play');
+    playBtn.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+    poster.append(pimg, playBtn);
+    stageBox.appendChild(poster);
     const stageMeta = el('div', 'stage-meta');
     const stageName = el('span', 'stage-name', playingSrc.name || '');
     const stageBadge = el('span', 'stage-badge');
@@ -2404,15 +2421,31 @@ function renderLive() {
     }
     box.appendChild(stage);
     liveStageBox = stageBox;
-    Android.playLive(JSON.stringify({ id: playingSrc.id, url: playingSrc.url }));
     const reportStage = () => {
       if (!liveStageBox) return;
       const r = liveStageBox.getBoundingClientRect();
       Android.placePlayer(r.left, r.top, r.width, r.height);
     };
-    requestAnimationFrame(reportStage);
-    setTimeout(reportStage, 120);
+    const startPlayback = () => {
+      poster.classList.add('off');
+      Android.playLive(JSON.stringify({ id: playingSrc.id, url: playingSrc.url }));
+      reportStage();
+    };
+    if (livePlaybackId === playingSrc.id) {
+      // 已手动起播过这一路: 隐藏占位, 继续原生画面。
+      startPlayback();
+      requestAnimationFrame(reportStage);
+      setTimeout(reportStage, 120);
+    } else {
+      // 新源尚未点击: 先停掉壳上一路, 回到待播占位。
+      if (window.Android && Android.stopLive) Android.stopLive();
+      stageBox.onclick = () => {
+        livePlaybackId = playingSrc.id;
+        startPlayback();
+      };
+    }
   } else if (window.Android && Android.stopLive) {
+    livePlaybackId = '';
     Android.stopLive();
   }
 
