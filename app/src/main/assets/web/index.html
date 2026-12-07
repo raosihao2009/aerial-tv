@@ -913,7 +913,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1276;
+const PAGE_VER = 1277;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2504,7 +2504,7 @@ function renderLive() {
     // 待播/暂停遮挡占位层: 裁紧成品图标 contain 完整居中 + 中央三角播放键。
     const poster = el('div', 'stage-poster');
     const pimg = el('img'); pimg.alt = ''; pimg.draggable = false;
-    pimg.src = liveIconUrl(playingSrc, null, true);
+    pimg.src = liveIconUrl(playingSrc);
     pimg.onerror = () => { poster.style.background = 'linear-gradient(135deg,#667eea,#764ba2)'; pimg.remove(); };
     const playBtn = el('div', 'stage-play');
     playBtn.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
@@ -4582,7 +4582,7 @@ function tileImg(e) { const i = el('img', 'thumb'); i.alt = ''; i.src = `${base}
 const iconWarm = [];
 function warmIcon(url) { const p = new Image(); p.src = url; iconWarm.push(p); }
 // 直播图标地址: 带图标版本戳, 换图后戳变自动破缓存; 没戳的内置图走默认缓存。
-function liveIconUrl(s, mode, trim) { return `${base}live-icon/${encodeURIComponent(s.id)}?v=${s.iconStamp || 0}${mode ? '&mode=' + encodeURIComponent(mode) : ''}${trim ? '&trim=1' : ''}`; }
+function liveIconUrl(s, mode, trim) { const stamp = s.iconStamp || PAGE_VER; return `${base}live-icon/${encodeURIComponent(s.id)}?v=${stamp}${mode ? '&mode=' + encodeURIComponent(mode) : ''}${trim ? '&trim=1' : ''}`; }
 
 async function lay(params, done, fail) {
   try {
