@@ -19,8 +19,8 @@ android {
         // Android 5.0. Compose 1.10 and later need 6.0, so the Compose BOM below stays on 1.9.
         minSdk = 21
         targetSdk = 34
-        versionCode = 1376
-        versionName = "4.275"
+        versionCode = 1377
+        versionName = "4.276"
         // 只保留中文和英文, 删掉其他语言资源减小包体
         resourceConfigurations += setOf("zh", "en")
         // `./gradlew -Pdiag ...`: a build for one reporter's TV whose logcat shows no app lines;
@@ -123,6 +123,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.8.1")
     implementation("androidx.media3:media3-datasource:1.8.1")
     implementation("androidx.media3:media3-database:1.8.1")
+    // 标准播放器视图: AspectRatioFrameLayout 负责 contain 缩放对齐, 对齐 BT/官方 PlayerView 做法。
+    implementation("androidx.media3:media3-ui:1.8.1")
     // Phone setup page (a tiny LAN web server) and the QR code that opens it.
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("com.google.zxing:core:3.5.3")

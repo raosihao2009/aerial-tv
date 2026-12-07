@@ -2,16 +2,13 @@ package app.orchard.tv.ui.home
 
 import android.net.Uri
 import android.view.TextureView
+import android.widget.FrameLayout
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import android.view.SurfaceView
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -23,21 +20,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.ui.AspectRatioFrameLayout
 import app.orchard.tv.ui.components.GlassToast
 import app.orchard.tv.ui.components.liquidGlass
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.graphics.Bitmap
-import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.media3.common.MediaItem
@@ -105,7 +100,6 @@ fun ChannelFocusPreview(
     externalReload: Int = 0,
 ) {
     val context = LocalContext.current
-    val density = LocalDensity.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var surface by remember { mutableStateOf<TextureView?>(null) }
@@ -142,6 +136,7 @@ fun ChannelFocusPreview(
         if (st.disposed) return
         val bmp = try { s.bitmap } catch (t: Throwable) { null } ?: return
         if (bmp.width <= 0 || bmp.height <= 0) { runCatching { bmp.recycle() }; return }
+        DiagLog.i("直播预览: 垫图抓帧 缓冲位图=${bmp.width}x${bmp.height} 视频比例=$videoAspect")
         val w = Wallpapers.screenW.coerceAtLeast(1)
         val h = Wallpapers.screenH.coerceAtLeast(1)
         val covered = Images.cover(bmp, w, h)
@@ -1635,7 +1630,6 @@ fun ChannelFocusPreview(
     Box(modifier = modifier.fillMaxSize()) {
         // 模糊首帧背景: 裁剪铺满设备比例, 垫在 contain 留边的直播视频下方。
         // 注意: 这里不铺整屏黑底——起流/切源加载期间要继续透出下层壁纸, 铺满黑底会把壁纸盖成黑屏。
-        // 视频矩形内另有同尺寸黑底打底, 仅用于压住解码器未初始化区域的绿边。
         blurFrame?.let {
             Image(
                 bitmap = it,
@@ -1644,54 +1638,36 @@ fun ChannelFocusPreview(
                 contentScale = ContentScale.Crop,
             )
         }
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            // 按源宽高比在容器内 contain 居中: 容器更宽就按高定宽, 容器更高就按宽定高;
-            // 尺寸未知(首帧前)先铺满, 出尺寸后再收敛, 避免布局来回跳。
-            val ratio = videoAspect
-            val cw = maxWidth; val ch = maxHeight
-            val wide = cw / ch > ratio
-            val vw = if (ratio <= 0f) cw else if (wide) ch * ratio else cw
-            val vh = if (ratio <= 0f) ch else if (wide) ch else cw / ratio
-            val vwPx = with(density) { vw.toPx().roundToInt() }
-            val vhPx = with(density) { vh.toPx().roundToInt() }
-            val cwPx = with(density) { cw.toPx().roundToInt() }
-            val chPx = with(density) { ch.toPx().roundToInt() }
-            LaunchedEffect(ratio, vwPx, vhPx) {
-                DiagLog.i(
-                    "直播预览: 视频矩形 id=${source?.id} ratio=$ratio 容器=${cwPx}x${chPx} 矩形=${vwPx}x${vhPx}"
-                )
-            }
-            // 视频矩形内打底: 同尺寸深色压住 TextureView/Surface 未被帧覆盖的边缘
-            // (解码器未初始化区域默认呈绿色, 竖窄幅源右缘一列最明显)。
-            // 比例未知(首帧前)先不画: 此刻矩形按容器铺满整屏, 不透明黑底会把下层壁纸
-            // 整个盖成黑屏; 等 onVideoSizeChanged 拿到宽高比后, 再只在视频矩形内上黑底压绿边。
-            if (videoAspect > 0f) {
-                Box(Modifier.align(Alignment.Center).size(vw, vh).background(Color.Black))
-            }
-            AndroidView(
-                // 全灭待机时把视频层透明掉, 让下层壁纸透出来; 旧直播末帧也就不会挡在壁纸上。
-                modifier = Modifier.align(Alignment.Center).size(vw, vh).alpha(if (idleWallpaper) 0f else 1f),
-                factory = { ctx -> TextureView(ctx).also {
+        // 标准播放器视图(对齐 BT/官方 PlayerView): AspectRatioFrameLayout 按视频宽高比
+        // FIT contain 居中, 缓冲与缩放由框架按帧对齐; 不再自绘 contain 矩形、不手设
+        // setDefaultBufferSize(裸 TextureView 自算矩形+手设缓冲是右缘绿/黑缝的根源)。
+        AndroidView(
+            // 全灭待机时把视频层透明掉, 让下层壁纸透出来; 旧直播末帧也就不会挡在壁纸上。
+            modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper) 0f else 1f),
+            factory = { ctx ->
+                val frame = AspectRatioFrameLayout(ctx).apply {
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                }
+                val tv = TextureView(ctx).apply {
                     // 必须是 TextureView 而不是 SurfaceView: 切源时旧 player release 后,
                     // TextureView 会把最后渲染的那一帧纹理留在原地, 新流首帧上来直接替换 ->
                     // 视觉上无缝。SurfaceView 是独立视频层, 解码器一停这一层就被清空,
                     // Amlogic(TCL) 上表现为黑屏(当贝的显示管线会保留最后一帧, 所以在当贝看不到)。
-                    it.isFocusable = false
-                    it.isFocusableInTouchMode = false
-                    surface = it
-                }},
-                onRelease = { surface = null },
-            )
-            // 把 SurfaceTexture 缓冲尺寸对齐到视频矩形像素: 缓冲若按解码器原生帧宽建立、比
-            // 承载 View 宽, 右侧一列未覆盖缓冲会露出硬解默认绿(竖幅源最明显)。对齐后缓冲
-            // 不再外溢到 View 右缘。注意: TextureView 不支持背景, 不能调 setBackgroundColor。
-            LaunchedEffect(surface, vwPx, vhPx) {
-                val s = surface
-                if (s != null && vwPx > 0 && vhPx > 0) {
-                    runCatching { s.surfaceTexture?.setDefaultBufferSize(vwPx, vhPx) }
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    surface = this
                 }
-            }
-        }
+                frame.addView(tv, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT))
+                frame
+            },
+            update = { frame ->
+                // 比例未知(首帧前)保持铺满; 出尺寸后交给标准视图按比例 contain 收敛。
+                if (videoAspect > 0f) frame.setAspectRatio(videoAspect)
+            },
+            onRelease = { surface = null },
+        )
         // player 或 surface 变化时重新绑定
         LaunchedEffect(player, surface) {
             val p = player; val s = surface
