@@ -1067,11 +1067,14 @@ class PhoneServer private constructor(private val context: Context, private val 
     private fun liveIcon(idRaw: String, session: IHTTPSession? = null): Response {
         val id = idRaw.substringBefore('?')
         val params = session?.parameters
-        val forcedBuiltin = params?.get("forced")?.firstOrNull() == "builtin"
+        val qs = session?.queryParameterString
+        // GET 的 query 串在 queryParameterString, parameters 主要是 POST 表单; 两处合并取值, 避免 query 参数取不到。
+        fun qp(key: String): String? = params?.get(key)?.firstOrNull()?.takeIf { it.isNotEmpty() } ?: queryOf(qs, key).ifEmpty { null }
+        val forcedBuiltin = qp("forced") == "builtin"
         // 候选预览按来源取图: avatar 只取主播头像缓存, own 只取上传图; 缺省仍按当前模式解析。
-        val previewMode = params?.get("mode")?.firstOrNull()
+        val previewMode = qp("mode")
         // trim=1: 顶部待播海报用, 裁掉内置白底横标的大片留白, 让 logo 在 16:9 窗内完整居中且尽量大; 网格/详情仍用原图口径。
-        val trimIcon = params?.get("trim")?.firstOrNull() == "1"
+        val trimIcon = qp("trim") == "1"
         val cacheKey = if (trimIcon) "$id#trim" else id
         // 按图标来源模式解析: 上传 > 主播头像 > 内置图(各模式见 LiveAvatar 说明); forced=builtin 用于候选列表预览内置图。
         if (!forcedBuiltin) {
