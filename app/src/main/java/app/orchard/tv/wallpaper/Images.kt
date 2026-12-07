@@ -19,6 +19,10 @@ import kotlin.random.Random
 /** Bitmap helpers shared by the wallpaper code. All of it runs off the main thread. */
 object Images {
 
+    /** 直播 / 应用卡片图标统一成品规格: 16:9, 出图时居中裁剪到此尺寸, 各展示位置共用。 */
+    const val ICON_W = 1280
+    const val ICON_H = 720
+
     /** Decodes [file] no larger than needed for [w]×[h], upright, then centre-crops it to exactly that size. */
     fun decodeCover(file: File, w: Int, h: Int): Bitmap? = decodeUpright(file, w, h)?.let { src ->
         cover(src, w, h).also { if (it !== src) src.recycle() }

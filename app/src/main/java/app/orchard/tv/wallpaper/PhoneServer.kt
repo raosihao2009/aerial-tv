@@ -937,7 +937,10 @@ class PhoneServer private constructor(private val context: Context, private val 
             previewCustom -> CustomIcons.loadSaved(pkg)
             else -> CustomIcons.load(pkg) ?: if (library && AppCatalog.usesLibrary(pkg)) IconLibrary.load(pkg) else null
         }
-        val bmp = picked ?: run {
+        val bmp = picked?.let { p ->
+            // 用户上传 / 图标库图片统一居中裁剪到 16:9 成品规格; 系统与自有 art 仍走原生 TileArt 渲染。
+            Images.cover(p, Images.ICON_W, Images.ICON_H).also { if (it !== p) p.recycle() }
+        } ?: run {
             // The app's own art when asked for, or when the library has a picture it does not use.
             val art = if (isApp && (own || library)) AppCatalog.ownArt(context, app) ?: app.art else app.art
             TileArtFactory.flatten(art)
@@ -1085,6 +1088,17 @@ class PhoneServer private constructor(private val context: Context, private val 
             }
             file?.let { file ->
                 if (file.exists()) {
+                    // 上传图 / 主播头像统一居中裁剪到 16:9 成品规格, 与内置海报、各展示位置口径一致; 解码失败再兜底原样字节。
+                    val poster = Images.decodeCover(file, Images.ICON_W, Images.ICON_H)
+                    if (poster != null) {
+                        val out = ByteArrayOutputStream()
+                        poster.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                        poster.recycle()
+                        val bytes = out.toByteArray()
+                        return newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(bytes), bytes.size.toLong()).apply {
+                            addHeader("Cache-Control", "public, max-age=86400")
+                        }
+                    }
                     val bytes = file.readBytes()
                     // 与内置图标一样可缓存: 之前 no-store 会让手机端每次重建网格都重新取图解码,
                     // 自定义卡片图标反复闪烁。换图后文件时间戳变, 前端 URL 带新 stamp 自动破缓存。
@@ -1103,10 +1117,11 @@ class PhoneServer private constructor(private val context: Context, private val 
             "preset_5" -> "live_dengzi"
             else -> return text(Response.Status.NOT_FOUND, "")
         }
-        // trim=1 优先读预置的 16:9 海报成品(白底横标已裁紧居中); 无成品的满铺底色图回退原图再运行时裁边。
+        // 六张内置图统一预置 16:9 海报成品(res live_*_poster.png): 网格/详情/候选/顶部各处都直出同一张成品;
+        // 仅当某内置图无成品时回退原图, 再按 trim 运行时裁边。
         var resId = context.resources.getIdentifier("${baseRes}_poster", "drawable", context.packageName)
         var usePoster = false
-        if (trimIcon && resId != 0) {
+        if (resId != 0) {
             usePoster = true
         } else {
             resId = context.resources.getIdentifier(baseRes, "drawable", context.packageName)
