@@ -1070,6 +1070,9 @@ class PhoneServer private constructor(private val context: Context, private val 
         val forcedBuiltin = params?.get("forced")?.firstOrNull() == "builtin"
         // 候选预览按来源取图: avatar 只取主播头像缓存, own 只取上传图; 缺省仍按当前模式解析。
         val previewMode = params?.get("mode")?.firstOrNull()
+        // trim=1: 顶部待播海报用, 裁掉内置白底横标的大片留白, 让 logo 在 16:9 窗内完整居中且尽量大; 网格/详情仍用原图口径。
+        val trimIcon = params?.get("trim")?.firstOrNull() == "1"
+        val cacheKey = if (trimIcon) "$id#trim" else id
         // 按图标来源模式解析: 上传 > 主播头像 > 内置图(各模式见 LiveAvatar 说明); forced=builtin 用于候选列表预览内置图。
         if (!forcedBuiltin) {
             val file = when (previewMode) {
@@ -1100,7 +1103,7 @@ class PhoneServer private constructor(private val context: Context, private val 
         val resId = context.resources.getIdentifier(resName, "drawable", context.packageName)
         if (resId == 0) return text(Response.Status.NOT_FOUND, "")
         // 命中内存缓存就直出, 不再重复解码压缩。
-        liveIconCache[id]?.let { bytes ->
+        liveIconCache[cacheKey]?.let { bytes ->
             return newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(bytes), bytes.size.toLong()).apply {
                 addHeader("Cache-Control", "public, max-age=86400")
             }
@@ -1109,14 +1112,40 @@ class PhoneServer private constructor(private val context: Context, private val 
         android.graphics.BitmapFactory.decodeResource(context.resources, resId, opts)
         opts.inSampleSize = (opts.outWidth / 480).coerceAtLeast(1)
         opts.inJustDecodeBounds = false
-        val bmp = android.graphics.BitmapFactory.decodeResource(context.resources, resId, opts)
+        val raw = android.graphics.BitmapFactory.decodeResource(context.resources, resId, opts)
+        val bmp = if (trimIcon) trimWhiteBorder(raw) else raw
         val out = ByteArrayOutputStream()
         bmp.compress(Bitmap.CompressFormat.JPEG, 80, out)
         val bytes = out.toByteArray()
-        liveIconCache[id] = bytes
+        liveIconCache[cacheKey] = bytes
         return newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(bytes), bytes.size.toLong()).apply {
             addHeader("Cache-Control", "public, max-age=86400")
         }
+    }
+
+    /** 裁掉白底图四周的纯白边, 按非白像素包围盒留 6% 边距; 非白底满铺图直接原样返回。 */
+    private fun trimWhiteBorder(src: android.graphics.Bitmap): android.graphics.Bitmap {
+        val w = src.width; val h = src.height
+        var l = w; var t = h; var r = -1; var b = -1
+        val px = IntArray(w * h)
+        src.getPixels(px, 0, w, 0, 0, w, h)
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val c = px[row + x]
+                val red = c ushr 16 and 0xFF; val green = c ushr 8 and 0xFF; val blue = c and 0xFF
+                if (red < 240 || green < 240 || blue < 240) {
+                    if (x < l) l = x; if (x > r) r = x
+                    if (y < t) t = y; if (y > b) b = y
+                }
+            }
+        }
+        if (r < l || b < t) return src
+        val padX = ((r - l) * 0.06).toInt(); val padY = ((b - t) * 0.06).toInt()
+        l = (l - padX).coerceAtLeast(0); t = (t - padY).coerceAtLeast(0)
+        r = (r + padX).coerceAtMost(w - 1); b = (b + padY).coerceAtMost(h - 1)
+        if (r - l < 8 || b - t < 8) return src
+        return android.graphics.Bitmap.createBitmap(src, l, t, r - l + 1, b - t + 1)
     }
 
     private fun upload(session: IHTTPSession): Response {
