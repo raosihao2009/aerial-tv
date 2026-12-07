@@ -484,6 +484,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                     if (installed(pkg)) { CustomIcons.clear(pkg); onMain { CustomIcons.changed() } }
                     json(state())
                 }
+                session.method == Method.GET && path.startsWith("/vendor/") -> vendorAsset(path.removePrefix("/vendor/"))
                 session.method == Method.GET && path == "/api/weather/regions" -> regions()
                 session.method == Method.POST && path == "/api/weather/city" -> {
                     val f = form(session)
@@ -659,6 +660,14 @@ class PhoneServer private constructor(private val context: Context, private val 
         Response.Status.OK, "application/json; charset=utf-8",
         context.assets.open("web/pca.json").bufferedReader().use { it.readText() }
     )
+
+    /** 网页第三方库(hls.js 等)离线内置在 assets/web/vendor/; 白名单文件名, 拦路径穿越。 */
+    private fun vendorAsset(name: String): Response {
+        val safe = name.substringBefore('?').substringBefore('#')
+        if (safe != "hls.min.js") return text(Response.Status.NOT_FOUND, "Not found")
+        val body = context.assets.open("web/vendor/$safe").bufferedReader().use { it.readText() }
+        return newFixedLengthResponse(Response.Status.OK, "application/javascript; charset=utf-8", body)
+    }
 
     /** 手机页「关于 Aerial」那张卡要看的东西: 版本、有没有新版、检查中、下载到哪一步。 */
     private fun updateState(): JSONObject {
