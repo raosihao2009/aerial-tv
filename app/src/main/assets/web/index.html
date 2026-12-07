@@ -564,27 +564,33 @@
   .agrid.incard { background: none; border-radius: 0; padding: 6px 0 6px; }
   .agrid.incard .shelf { left: -6px; right: -6px; top: 0; }
   /* 手机端直拉直播: 内嵌 video + hls.js, 画面落在网页 DOM 层, 随布局/滚动/弹窗层级走, 不做原生悬浮叠加。 */
-  .live-stage { margin-bottom: 10px; }
+  .live-card .live-stage { padding: 2px 12px 12px; }
   .live-stage .stage-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #161618; overflow: hidden; cursor: pointer; }
-  .live-stage .stage-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: transparent; z-index: 1; visibility: hidden; }
+  .live-stage .stage-video { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; background: transparent; z-index: 1; visibility: hidden; }
   .live-stage .stage-video.ready { visibility: visible; }
-  /* 占位层: 不透明铺满盖住 video 原生默认大圆; 成品海报 16:9 居中留白, 图标铺满窗口, 中央三角播放键。 */
-  .live-stage .stage-poster { position: absolute; inset: 0; display: grid; place-items: center; background: #fff; z-index: 2; }
-  .live-stage .stage-poster img { width: 100%; height: 100%; object-fit: cover; }
+  /* 占位层: 不透明铺满盖住 video 原生默认大圆; 成品海报 16:9 cover 铺满窗口。 */
+  .live-stage .stage-poster { position: absolute; inset: 0; background: #fff; z-index: 2; overflow: hidden; }
+  .live-stage .stage-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
   .live-stage .stage-poster.off { opacity: 0; pointer-events: none; }
-  /* 中央三角播放键: 待播/暂停态提示可点; 起流中转加载圆环。 */
-  .live-stage .stage-play { position: absolute; width: 58px; height: 58px; border-radius: 50%; background: rgba(0,0,0,.5); display: grid; place-items: center; transition: transform .12s ease; }
-  .live-stage .stage-play svg { width: 28px; height: 28px; fill: #fff; }
+  /* 右下角播放键: 待播/暂停态提示可点; 起流中转加载圆环。 */
+  .live-stage .stage-play { position: absolute; right: 12px; bottom: 12px; width: 48px; height: 48px; border-radius: 50%; background: rgba(0,0,0,.5); display: grid; place-items: center; z-index: 3; transition: transform .12s ease; }
+  .live-stage .stage-play svg { width: 24px; height: 24px; fill: #fff; }
   /* 按压反馈: 整窗略压暗, 播放键回缩。 */
   .live-stage .stage-box:active { filter: brightness(.92); }
   .live-stage .stage-box:active .stage-play { transform: scale(.92); }
   /* 起流加载态: 三角换成旋转圆环, 明确正在连接。 */
-  .live-stage .stage-play.loading::before { content: ''; width: 30px; height: 30px; border-radius: 50%; border: 3px solid rgba(255,255,255,.3); border-top-color: #fff; animation: stage-spin .8s linear infinite; }
+  .live-stage .stage-play.loading::before { content: ''; width: 26px; height: 26px; border-radius: 50%; border: 3px solid rgba(255,255,255,.3); border-top-color: #fff; animation: stage-spin .8s linear infinite; }
   .live-stage .stage-play.loading svg { display: none; }
   @keyframes stage-spin { to { transform: rotate(360deg); } }
-  .live-stage .stage-meta { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; padding: 0 2px; }
+  /* 播放器下方一行: 居左名称+直播标, 居右声音/弹幕按钮。 */
+  .live-stage .stage-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding: 0 2px; }
+  .live-stage .meta-left { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
   .live-stage .stage-name { font-size: 15px; font-weight: 600; color: var(--label); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .live-stage .stage-badge { flex: none; }
+  .live-stage .meta-right { flex: none; display: flex; align-items: center; gap: 8px; }
+  .live-stage .meta-btn { width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--fill); color: var(--label); display: grid; place-items: center; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .live-stage .meta-btn svg { width: 20px; height: 20px; fill: currentColor; }
+  .live-stage .meta-btn[disabled] { opacity: .45; cursor: default; }
   .agrid .shelf { position: absolute; left: 4px; right: 4px; top: 4px; border-radius: 11px; background: var(--fill); pointer-events: none; }
   .atile {
     position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; cursor: grab;
@@ -736,35 +742,30 @@
      底色不透明并且左右铺到屏幕边(内容横向溢出时不会从两侧漏出来), 下缘不留渐隐 ——
      过渡层放在分类选项卡的下方。 */
   header {
-    position: sticky; top: 0; z-index: 12; padding-bottom: 6px;
-    /* 背景左右铺到屏幕边: main 留了 16px 水平内边距, 标题条若只铺到内容宽, 壁纸横滑条负边距
-       探出的窄条会从标题左右两侧漏出来。这里用负边距把背景撑开, 再用内边距把内容推回原位。 */
-    margin: 0 -16px; padding-left: 16px; padding-right: 16px;
-    display: block; background: var(--bg); isolation: isolate;
+    display: block; padding-bottom: 6px;
   }
   /* 个性化(更多)页: 标题条下缘留 5px 缝, 与儿童长辈弹窗页签到首行卡片的间距一致;
      静态首卡与滚动滑过时都留这段背景空档, 不再贴死。 */
   header.tab-more { padding-bottom: 5px; }
-  /* 第一行: 返回箭头 / 图标 / 大标题。分类选项卡也在 header 里, 两个吸顶就不会互相顶着抖。 */
+  /* 第一行: 返回箭头 / 图标 / 大标题, 普通流随正文滚动, 不吸顶。 */
   header .hrow { display: flex; align-items: center; gap: 10px; }
-  /* 过渡层: 所有页面通用, 内容从大标题下面滑过去时下缘渐隐。
-     只在页面已经滚离顶部(.scrolled)时显示: 常驻首屏时首卡(壁纸大图/设置卡)就贴在标题下缘,
-     这条 10px 渐隐若一直压着, 会把首卡顶部蒙出一条灰带; 未滚动时隐藏, 向下滑过内容后再显现。 */
-  header::after {
+  /* 分类选项卡通栏条: 仅个性化页显示, 滑到顶部时吸顶; 大标题本身不吸顶, 随正文一起滚走。 */
+  .gtabs-wrap { position: sticky; top: 0; z-index: 12; background: var(--bg); margin: 0 -16px; padding: 6px 16px; isolation: isolate; }
+  /* 过渡层: 分类条吸顶后, 内容从它下面滑过时下缘渐隐; 未滚离顶部时隐藏, 避免首卡顶部蒙灰带。 */
+  .gtabs-wrap::after {
     content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 10px; z-index: -1;
     background: var(--bg);
     -webkit-mask-image: linear-gradient(180deg, #000 0, #000 50%, transparent); mask-image: linear-gradient(180deg, #000 0, #000 50%, transparent);
     pointer-events: none; display: none;
   }
-  header.scrolled::after { display: block; }
-  /* 个性化(更多)页取消标题下缘过渡层: 不论是否滚离顶部都不显示, 不再压一道渐隐。 */
-  header.tab-more::after { display: none; }
+  header.scrolled .gtabs-wrap::after { display: block; }
   header .ticon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: 0; flex: none; color: var(--secondary); }
   header h1 { display: block; margin: 0; }
   header .ticon[hidden] { display: none; }
   /* 选项卡在 header 里, 跟着 header 一起吸顶; 底色由 header 提供, 这里只管自己这一行。 */
-  #gtabs { margin: 6px 0 0; overflow: visible; }
+  #gtabs { margin: 0; overflow: visible; }
   #gtabs[hidden] { display: none; }
+  #gtabsWrap[hidden] { display: none; }
   @media (prefers-reduced-motion: reduce) {
     .sheet, .sheet-wrap.open .sheet { transition: none; }
     .view.push, .view.pop { animation: none; }
@@ -785,8 +786,10 @@
     <span class="ticon" id="titleIcon" hidden></span>
     <h1 id="title"></h1>
   </div>
-  <div class="gtabs" id="gtabs" role="tablist"></div>
 </header>
+<div class="gtabs-wrap" id="gtabsWrap" hidden>
+  <div class="gtabs" id="gtabs" role="tablist"></div>
+</div>
 
 <!-- Home screen: the TV's tiles, arranged here -->
 <section data-tab="home" hidden>
@@ -916,7 +919,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1281;
+const PAGE_VER = 1282;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -1888,6 +1891,8 @@ Object.assign(EXTRA.zh, {
   wx_place_h: '设置城市的显示名称',
   app_grid_h: '应用卡片',
   live_grid_h: '直播卡片',
+  live_preview: '直播预览',
+  danmaku: '弹幕',
   sheet_name_h: '卡片名称',
   sheet_name_desc: '改成你想在电视上看到的名字，留空恢复「{name}」。',
   sheet_name_desc_live: '改成你想在电视上看到的名字。',
@@ -1938,6 +1943,8 @@ Object.assign(EXTRA.en, {
   wx_place_h: 'Display name for the city',
   app_grid_h: 'App cards',
   live_grid_h: 'Live cards',
+  live_preview: 'Live preview',
+  danmaku: 'Danmaku',
   sheet_name_h: 'Card name',
   sheet_name_desc: 'The name shown on the TV. Leave it empty to restore “{name}”.',
   sheet_name_desc_live: 'The name shown on the TV.',
@@ -2063,6 +2070,7 @@ function setTitle() {
   $('#homeBack').hidden = !folder;
   // 分类选项卡只属于「个性化」这一页, 它现在住在 header 里, 换页时要跟着显隐。
   const bar = $('#gtabs'); if (bar) bar.hidden = tab !== 'more';
+  const wrap = $('#gtabsWrap'); if (wrap) wrap.hidden = tab !== 'more';
   measureHead();
 }
 /* 模式中: 底部只留「个性化」, 隐藏应用/直播; 并把默认页落到个性化(该页免验密码)。 */
@@ -2501,8 +2509,8 @@ function showLivePoster() {
   livePlaying = false;
   if (livePoster) {
     livePoster.classList.remove('off');
-    const pb = livePoster.querySelector('.stage-play');
-    if (pb) pb.classList.remove('loading');
+    const pb = liveStageBox ? liveStageBox.querySelector('.stage-play') : null;
+    if (pb) { pb.classList.remove('loading'); pb.style.display = ''; }
   }
   if (liveVideo) liveVideo.classList.remove('ready');
 }
@@ -2526,6 +2534,8 @@ function renderLive() {
     const wasPlaying = livePlaybackId === playingSrc.id;
     // 重建 stage 前先销毁上一路绑定; 已起播的路保留候选池, 恢复时直接挂新 video, 不重复走壳解析。
     destroyLivePlayback(wasPlaying);
+    const card = el('div', 'list pcard live-card');
+    card.appendChild(el('div', 'ptitle', t('live_preview')));
     const stage = el('div', 'live-stage');
     const stageBox = el('div', 'stage-box');
     const video = el('video', 'stage-video');
@@ -2533,31 +2543,48 @@ function renderLive() {
     video.setAttribute('playsinline', ''); video.setAttribute('webkit-playsinline', '');
     video.setAttribute('disablepictureinpicture', '');
     video.oncontextmenu = e => e.preventDefault();
-    // 待播/暂停遮挡占位层: 裁紧成品图标 contain 完整居中 + 中央三角播放键。
+    // 待播/暂停遮挡占位层: 成品海报 cover 铺满窗口。
     const poster = el('div', 'stage-poster');
     const pimg = el('img'); pimg.alt = ''; pimg.draggable = false;
     pimg.src = liveIconUrl(playingSrc);
     pimg.onerror = () => { poster.style.background = 'linear-gradient(135deg,#667eea,#764ba2)'; pimg.remove(); };
+    // 右下角三角播放键: 独立于占位层, 出帧/暂停由 loading 与显隐控制。
     const playBtn = el('div', 'stage-play');
-    playBtn.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
-    poster.append(pimg, playBtn);
-    stageBox.append(video, poster);
+    playBtn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+    poster.append(pimg);
+    stageBox.append(video, poster, playBtn);
     const stageMeta = el('div', 'stage-meta');
+    const metaLeft = el('div', 'meta-left');
     const stageName = el('span', 'stage-name', playingSrc.name || '');
     const stageBadge = el('span', 'stage-badge');
-    stageMeta.append(stageName, stageBadge);
-    stage.append(stageBox, stageMeta);
+    metaLeft.append(stageName, stageBadge);
+    const metaRight = el('div', 'meta-right');
+    // 声音: 静音/恢复切换。
+    const svgSound = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18 6a8.5 8.5 0 0 1 0 12"/></svg>';
+    const svgMute = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="m16 9 5 6M21 9l-5 6"/></svg>';
+    const muteBtn = el('button', 'meta-btn'); muteBtn.type = 'button';
+    const syncMute = () => { muteBtn.innerHTML = video.muted ? svgMute : svgSound; muteBtn.setAttribute('aria-checked', String(video.muted)); muteBtn.setAttribute('aria-label', video.muted ? t('unmute') : t('mute')); };
+    muteBtn.onclick = e => { e.stopPropagation(); video.muted = !video.muted; syncMute(); };
+    syncMute();
+    // 弹幕开关: 占位, 后续推出。
+    const danBtn = el('button', 'meta-btn'); danBtn.type = 'button'; danBtn.disabled = true;
+    danBtn.setAttribute('aria-label', t('danmaku')); danBtn.title = t('danmaku');
+    danBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg>';
+    metaRight.append(muteBtn, danBtn);
+    stageMeta.append(metaLeft, metaRight);
+    stage.appendChild(stageBox); stage.appendChild(stageMeta);
+    card.appendChild(stage);
     if (playingSrc.bili !== false && playingSrc.status !== 0) {
       const bcls = playingSrc.status === 2 ? 'off' : 'live';
       const btxt = playingSrc.status === 2 ? t('live_off') : t('live_on');
       stageBadge.className = 'lbadge ' + bcls;
       stageBadge.textContent = btxt;
     }
-    box.appendChild(stage);
+    box.appendChild(card);
     liveStageBox = stageBox; liveVideo = video; livePoster = poster;
 
     // 首帧真正到达再撤海报、显示 video; 未就绪前 video 隐藏, 不渲染内核默认占位圆。
-    const hidePoster = () => { livePaused = false; poster.classList.add('off'); video.classList.add('ready'); playBtn.classList.remove('loading'); };
+    const hidePoster = () => { livePaused = false; poster.classList.add('off'); video.classList.add('ready'); playBtn.classList.remove('loading'); playBtn.style.display = 'none'; };
     video.addEventListener('canplay', hidePoster);
     video.addEventListener('playing', hidePoster);
 
@@ -2566,6 +2593,7 @@ function renderLive() {
       liveCands = []; liveCandIdx = 0;
       if (liveHls) { try { liveHls.destroy(); } catch (e) {} liveHls = null; }
       if (liveFlv) { try { liveFlv.destroy(); } catch (e) {} liveFlv = null; }
+      playBtn.style.display = '';
       playBtn.classList.add('loading');
       Android.resolveLive(JSON.stringify({ id: playingSrc.id, url: playingSrc.url }));
     };
@@ -2573,6 +2601,7 @@ function renderLive() {
     if (wasPlaying && liveCands.length && !livePaused) {
       // 候选仍在且未被主动暂停: 直接挂到新 video, 不重复走壳解析。
       livePlaying = true;
+      playBtn.style.display = '';
       playBtn.classList.add('loading');
       attachLiveCandidate();
     } else if (wasPlaying && !livePaused) {
