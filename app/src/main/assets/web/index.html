@@ -566,6 +566,8 @@
   /* 手机端直拉直播: 内嵌 video + hls.js, 画面落在网页 DOM 层, 随布局/滚动/弹窗层级走, 不做原生悬浮叠加。 */
   .live-card .live-stage { padding: 2px 12px 12px; }
   .live-stage .stage-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #161618; overflow: hidden; cursor: pointer; }
+  /* 垫图: 与海报同源的模糊放大衬底, 填住 video contain 后的留边(帧受 CORS 污染抓不到, 用海报兜底)。 */
+  .live-stage .stage-blur { position: absolute; inset: -14%; background-size: cover; background-position: center; background-color: #161618; filter: blur(18px) saturate(1.1); z-index: 0; }
   .live-stage .stage-video { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; background: transparent; z-index: 1; visibility: hidden; }
   .live-stage .stage-video.ready { visibility: visible; }
   /* 占位层: 不透明铺满盖住 video 原生默认大圆; 成品海报 16:9 cover 铺满窗口。 */
@@ -587,10 +589,15 @@
   .live-stage .meta-left { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
   .live-stage .stage-name { font-size: 15px; font-weight: 600; color: var(--label); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .live-stage .stage-badge { flex: none; }
-  .live-stage .meta-right { flex: none; display: flex; align-items: center; gap: 8px; }
-  .live-stage .meta-btn { width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--fill); color: var(--label); display: grid; place-items: center; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-  .live-stage .meta-btn svg { width: 20px; height: 20px; fill: currentColor; }
-  .live-stage .meta-btn[disabled] { opacity: .45; cursor: default; }
+  .live-stage .meta-right { flex: none; display: flex; align-items: flex-start; gap: 12px; }
+  .live-stage .mbtn { display: flex; flex-direction: column; align-items: center; gap: 5px; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .live-stage .meta-btn { width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--fill); color: var(--label); display: grid; place-items: center; cursor: pointer; }
+  .live-stage .meta-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .live-stage .mbtn[disabled] { cursor: default; }
+  .live-stage .mbtn[disabled] .meta-btn, .live-stage .mbtn[disabled] .mlabel { opacity: .45; }
+  .live-stage .mlabel { font-size: 11px; line-height: 1; color: var(--secondary); white-space: nowrap; }
+  .live-stage .mbtn.on .meta-btn { background: var(--tint); color: #fff; }
+  .live-stage .mbtn.on .mlabel { color: var(--tint); }
   .agrid .shelf { position: absolute; left: 4px; right: 4px; top: 4px; border-radius: 11px; background: var(--fill); pointer-events: none; }
   .atile {
     position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; cursor: grab;
@@ -919,7 +926,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1282;
+const PAGE_VER = 1283;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -1741,6 +1748,7 @@ const EXTRA = {
         kids_action_pref: "模式首选项",
         kids_action_pref_hint: "勾选要在桌面保留的应用与直播卡片；开启后退出模式需输入家长密码。",
         mute: "静音", unmute: "恢复声音", unit_min: "分钟", kids_open: "打开设置",
+        auto_play: "自动播放", refresh: "刷新", live_preview_hint: "跟随电视当前在播的直播间",
         pin_new: "设置家长密码", pin_off_title: "关闭家长密码", pin_ph: "4 位数字",
         backup_hint: "含全部设置、直播源、壁纸与照片影片；导入会覆盖本机设置并自动重启。",
         backup_confirm: "导入会覆盖这台电视上的全部设置，确定继续？", backup_restoring: "正在导入…",
@@ -1773,6 +1781,7 @@ const EXTRA = {
         kids_action_pref: "Mode Preferences",
         kids_action_pref_hint: "Pick the apps and live cards kept on the home screen; leaving the mode needs the parental PIN.",
         mute: "Mute", unmute: "Sound on", unit_min: "min", kids_open: "Open settings",
+        auto_play: "Auto play", refresh: "Refresh", live_preview_hint: "Follows the TV's current live channel",
         pin_new: "Set the parental PIN", pin_off_title: "Turn off the parental PIN", pin_ph: "4 digits",
         backup_hint: "Holds every setting, live source, wallpaper, photo and video. Importing replaces all settings on this TV and restarts it.",
         backup_confirm: "Importing replaces all settings on this TV. Continue?", backup_restoring: "Importing…",
@@ -2536,6 +2545,7 @@ function renderLive() {
     destroyLivePlayback(wasPlaying);
     const card = el('div', 'list pcard live-card');
     card.appendChild(el('div', 'ptitle', t('live_preview')));
+    card.appendChild(el('div', 'psub', t('live_preview_hint')));
     const stage = el('div', 'live-stage');
     const stageBox = el('div', 'stage-box');
     const video = el('video', 'stage-video');
@@ -2551,26 +2561,47 @@ function renderLive() {
     // 右下角三角播放键: 独立于占位层, 出帧/暂停由 loading 与显隐控制。
     const playBtn = el('div', 'stage-play');
     playBtn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+    const blur = el('div', 'stage-blur');
+    blur.style.backgroundImage = `url("${pimg.src}")`;
     poster.append(pimg);
-    stageBox.append(video, poster, playBtn);
+    stageBox.append(blur, video, poster, playBtn);
     const stageMeta = el('div', 'stage-meta');
     const metaLeft = el('div', 'meta-left');
     const stageName = el('span', 'stage-name', playingSrc.name || '');
     const stageBadge = el('span', 'stage-badge');
     metaLeft.append(stageName, stageBadge);
     const metaRight = el('div', 'meta-right');
+    // 带文字标签的圆钮: wrap(button) 内包圆钮 span + 居中标签 span。
+    const mkMetaBtn = (label, disabled) => {
+      const wrap = el('button', 'mbtn'); wrap.type = 'button';
+      const btn = el('span', 'meta-btn');
+      const lab = el('span', 'mlabel', label);
+      wrap.append(btn, lab);
+      if (disabled) wrap.disabled = true;
+      return { wrap, btn, lab };
+    };
     // 声音: 静音/恢复切换。
-    const svgSound = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18 6a8.5 8.5 0 0 1 0 12"/></svg>';
-    const svgMute = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="m16 9 5 6M21 9l-5 6"/></svg>';
-    const muteBtn = el('button', 'meta-btn'); muteBtn.type = 'button';
-    const syncMute = () => { muteBtn.innerHTML = video.muted ? svgMute : svgSound; muteBtn.setAttribute('aria-checked', String(video.muted)); muteBtn.setAttribute('aria-label', video.muted ? t('unmute') : t('mute')); };
-    muteBtn.onclick = e => { e.stopPropagation(); video.muted = !video.muted; syncMute(); };
+    const svgSound = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.4 9.4 0 0 1 0 13"/></svg>';
+    const svgMute = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="m16.5 9.5 5 5M21.5 9.5l-5 5"/></svg>';
+    const mute = mkMetaBtn(t('mute'));
+    const syncMute = () => { mute.btn.innerHTML = video.muted ? svgMute : svgSound; mute.wrap.setAttribute('aria-checked', String(video.muted)); };
+    mute.wrap.onclick = e => { e.stopPropagation(); video.muted = !video.muted; syncMute(); };
     syncMute();
     // 弹幕开关: 占位, 后续推出。
-    const danBtn = el('button', 'meta-btn'); danBtn.type = 'button'; danBtn.disabled = true;
-    danBtn.setAttribute('aria-label', t('danmaku')); danBtn.title = t('danmaku');
-    danBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg>';
-    metaRight.append(muteBtn, danBtn);
+    const dan = mkMetaBtn(t('danmaku'), true);
+    dan.btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg>';
+    // 自动播放开关: 选择记本地, 下次进入沿用。
+    let autoOn = localStorage.getItem('liveAutoPlay') !== '0';
+    const svgAuto = '<svg viewBox="0 0 24 24"><path d="M7 5l10 7-10 7z" fill="currentColor" stroke="none"/></svg>';
+    const auto = mkMetaBtn(t('auto_play'));
+    const syncAuto = () => { auto.btn.innerHTML = svgAuto; auto.wrap.classList.toggle('on', autoOn); auto.wrap.setAttribute('aria-checked', String(autoOn)); };
+    auto.wrap.onclick = e => { e.stopPropagation(); autoOn = !autoOn; localStorage.setItem('liveAutoPlay', autoOn ? '1' : '0'); syncAuto(); };
+    syncAuto();
+    // 刷新: 重新解析拉取最新流。
+    const refresh = mkMetaBtn(t('refresh'));
+    refresh.btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v5h-5"/></svg>';
+    refresh.wrap.onclick = e => { e.stopPropagation(); startPlayback(); };
+    metaRight.append(mute.wrap, dan.wrap, auto.wrap, refresh.wrap);
     stageMeta.append(metaLeft, metaRight);
     stage.appendChild(stageBox); stage.appendChild(stageMeta);
     card.appendChild(stage);
@@ -2606,6 +2637,10 @@ function renderLive() {
       attachLiveCandidate();
     } else if (wasPlaying && !livePaused) {
       // 候选已丢: 重新解析恢复这一路。
+      livePlaying = true;
+      startPlayback();
+    } else if (!livePaused && autoOn) {
+      // 自动播放: 进预览即起流(开关关闭或被主动暂停时回占位)。
       livePlaying = true;
       startPlayback();
     } else {
@@ -3753,7 +3788,7 @@ function renderTabs() {
     b.setAttribute('aria-checked', g.key === prefsTab ? 'true' : 'false');
     b.appendChild(groupIcon(g.key));
     if (g.key === prefsTab) b.appendChild(el('span', 'glabel', g.title));
-    b.onclick = () => { if (prefsTab === g.key) return; prefsTab = g.key; applyPrefsTab(); renderTabs(); setScrollY(0); };
+    b.onclick = () => { if (prefsTab === g.key) return; prefsTab = g.key; applyPrefsTab(); renderTabs(); const h = document.querySelector('header'); setScrollY(h ? h.offsetHeight : 0); };
     bar.appendChild(b);
   }
   applyPrefsTab();
