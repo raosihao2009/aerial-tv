@@ -1627,9 +1627,9 @@ fun ChannelFocusPreview(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // 留边兜底: 先铺一层深色, 冷启动首帧前或模糊帧缺失时不透下层壁纸; 有模糊帧再叠在其上。
-        Box(Modifier.fillMaxSize().background(Color.Black))
         // 模糊首帧背景: 裁剪铺满设备比例, 垫在 contain 留边的直播视频下方。
+        // 注意: 这里不铺整屏黑底——起流/切源加载期间要继续透出下层壁纸, 铺满黑底会把壁纸盖成黑屏。
+        // 视频矩形内另有同尺寸黑底打底, 仅用于压住解码器未初始化区域的绿边。
         blurFrame?.let {
             Image(
                 bitmap = it,
