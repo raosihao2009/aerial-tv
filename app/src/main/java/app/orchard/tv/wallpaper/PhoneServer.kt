@@ -1094,7 +1094,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                 }
             }
         }
-        val resName = when (id) {
+        val baseRes = when (id) {
             "preset_0" -> "live_cctv"
             "preset_1" -> "live_yangshipin"
             "preset_2" -> "live_cctvkuikan"
@@ -1103,7 +1103,14 @@ class PhoneServer private constructor(private val context: Context, private val 
             "preset_5" -> "live_dengzi"
             else -> return text(Response.Status.NOT_FOUND, "")
         }
-        val resId = context.resources.getIdentifier(resName, "drawable", context.packageName)
+        // trim=1 优先读预置的 16:9 海报成品(白底横标已裁紧居中); 无成品的满铺底色图回退原图再运行时裁边。
+        var resId = context.resources.getIdentifier("${baseRes}_poster", "drawable", context.packageName)
+        var usePoster = false
+        if (trimIcon && resId != 0) {
+            usePoster = true
+        } else {
+            resId = context.resources.getIdentifier(baseRes, "drawable", context.packageName)
+        }
         if (resId == 0) return text(Response.Status.NOT_FOUND, "")
         // 命中内存缓存就直出, 不再重复解码压缩。
         liveIconCache[cacheKey]?.let { bytes ->
@@ -1116,7 +1123,11 @@ class PhoneServer private constructor(private val context: Context, private val 
         opts.inSampleSize = (opts.outWidth / 480).coerceAtLeast(1)
         opts.inJustDecodeBounds = false
         val raw = android.graphics.BitmapFactory.decodeResource(context.resources, resId, opts)
-        val bmp = if (trimIcon) trimWhiteBorder(raw) else raw
+        val bmp = when {
+            usePoster -> raw
+            trimIcon -> trimWhiteBorder(raw)
+            else -> raw
+        }
         val out = ByteArrayOutputStream()
         bmp.compress(Bitmap.CompressFormat.JPEG, 80, out)
         val bytes = out.toByteArray()
