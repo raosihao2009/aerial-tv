@@ -572,8 +572,16 @@
   .live-stage .stage-poster { position: absolute; inset: 0; display: grid; place-items: center; background: #fff; z-index: 2; }
   .live-stage .stage-poster img { width: 100%; height: 100%; object-fit: cover; }
   .live-stage .stage-poster.off { opacity: 0; pointer-events: none; }
-  /* 按压反馈: 整窗略压暗。 */
+  /* 中央三角播放键: 待播/暂停态提示可点; 起流中转加载圆环。 */
+  .live-stage .stage-play { position: absolute; width: 58px; height: 58px; border-radius: 50%; background: rgba(0,0,0,.5); display: grid; place-items: center; transition: transform .12s ease; }
+  .live-stage .stage-play svg { width: 28px; height: 28px; fill: #fff; }
+  /* 按压反馈: 整窗略压暗, 播放键回缩。 */
   .live-stage .stage-box:active { filter: brightness(.92); }
+  .live-stage .stage-box:active .stage-play { transform: scale(.92); }
+  /* 起流加载态: 三角换成旋转圆环, 明确正在连接。 */
+  .live-stage .stage-play.loading::before { content: ''; width: 30px; height: 30px; border-radius: 50%; border: 3px solid rgba(255,255,255,.3); border-top-color: #fff; animation: stage-spin .8s linear infinite; }
+  .live-stage .stage-play.loading svg { display: none; }
+  @keyframes stage-spin { to { transform: rotate(360deg); } }
   .live-stage .stage-meta { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; padding: 0 2px; }
   .live-stage .stage-name { font-size: 15px; font-weight: 600; color: var(--label); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .live-stage .stage-badge { flex: none; }
@@ -908,7 +916,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1280;
+const PAGE_VER = 1281;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2241,7 +2249,7 @@ function confirmSheet(message, okLabel, danger) {
     const finish = ok => {
       if (done) return; done = true;
       $('#scrim').onclick = oldScrim;
-      closeSheet();
+      closeSheet('confirm');
       setTimeout(() => resolve(ok), 200);
     };
     openSheet(body => {
@@ -2378,7 +2386,7 @@ function wallpaperSheet(w) {
       try {
         const next = await api('api/wallpaper/rename', { id: w.id, name });
         if (!next.saved) throw new Error('not saved');
-        take(next); toast(t('toast_renamed')); closeSheet();
+        take(next); toast(t('toast_renamed')); closeSheet('wp-rename');
       } catch (err) { toast(t('toast_rename_fail')); }
     };
 
@@ -2386,7 +2394,7 @@ function wallpaperSheet(w) {
       const del = el('button', 'pact danger', t('aria_delete'));
       del.style.marginTop = '10px';
       del.onclick = () => {
-        closeSheet();
+        closeSheet('wp-delete');
         if (w.kind === 'video') api('api/videos/delete', { id: w.id.replace(/^video:/, '') }).then(take).catch(() => toast(t('toast_video_bad')));
         else api('api/delete', { id: w.id }).then(take).catch(() => toast(t('toast_set_fail')));
       };
@@ -2493,6 +2501,8 @@ function showLivePoster() {
   livePlaying = false;
   if (livePoster) {
     livePoster.classList.remove('off');
+    const pb = livePoster.querySelector('.stage-play');
+    if (pb) pb.classList.remove('loading');
   }
   if (liveVideo) liveVideo.classList.remove('ready');
 }
@@ -2528,7 +2538,9 @@ function renderLive() {
     const pimg = el('img'); pimg.alt = ''; pimg.draggable = false;
     pimg.src = liveIconUrl(playingSrc);
     pimg.onerror = () => { poster.style.background = 'linear-gradient(135deg,#667eea,#764ba2)'; pimg.remove(); };
-    poster.append(pimg);
+    const playBtn = el('div', 'stage-play');
+    playBtn.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+    poster.append(pimg, playBtn);
     stageBox.append(video, poster);
     const stageMeta = el('div', 'stage-meta');
     const stageName = el('span', 'stage-name', playingSrc.name || '');
@@ -2545,21 +2557,23 @@ function renderLive() {
     liveStageBox = stageBox; liveVideo = video; livePoster = poster;
 
     // 首帧真正到达再撤海报、显示 video; 未就绪前 video 隐藏, 不渲染内核默认占位圆。
-    const hidePoster = () => { livePaused = false; poster.classList.add('off'); video.classList.add('ready'); };
+    const hidePoster = () => { livePaused = false; poster.classList.add('off'); video.classList.add('ready'); playBtn.classList.remove('loading'); };
     video.addEventListener('canplay', hidePoster);
     video.addEventListener('playing', hidePoster);
 
-    // 重新解析拉取最新流: 清旧候选与旧 hls。
+    // 重新解析拉取最新流: 清旧候选与旧 hls, 进加载转圈态。
     const startPlayback = () => {
       liveCands = []; liveCandIdx = 0;
       if (liveHls) { try { liveHls.destroy(); } catch (e) {} liveHls = null; }
       if (liveFlv) { try { liveFlv.destroy(); } catch (e) {} liveFlv = null; }
+      playBtn.classList.add('loading');
       Android.resolveLive(JSON.stringify({ id: playingSrc.id, url: playingSrc.url }));
     };
 
     if (wasPlaying && liveCands.length && !livePaused) {
       // 候选仍在且未被主动暂停: 直接挂到新 video, 不重复走壳解析。
       livePlaying = true;
+      playBtn.classList.add('loading');
       attachLiveCandidate();
     } else if (wasPlaying && !livePaused) {
       // 候选已丢: 重新解析恢复这一路。
@@ -3838,7 +3852,7 @@ async function afterKidsChange(closeSheetAfter = false) {
     // 进入/回到模式后直接收起弹窗: 清掉重建钩子与上层快照栈, 避免旧层弹回或异步重建把弹窗又画出来。
     window.__kidsRebuild = null;
     sheetStack.length = 0;
-    closeSheet();
+    closeSheet('kids-change');
     return;
   }
   if (!sheet.hidden && window.__kidsRebuild) window.__kidsRebuild();
@@ -4069,7 +4083,7 @@ function pinSheet(mode, arrowsDefault, done) {
         await loadPrefs();
       }
       if (!ok) { if (mode !== 'create') toast(t('pin_wrong')); typed = ''; paintDots(); return; }
-      closeSheet();
+      closeSheet('pin-submit');
       if (done) done();
     };
     const enter = ch => {
@@ -4269,7 +4283,7 @@ function openRegionSheet() {
     }
     confirm.onclick = () => {
       if (!canConfirm()) return;
-      closeSheet();
+      closeSheet('region-confirm');
       submitRegion();
     };
     body.appendChild(tabs); body.appendChild(list); body.appendChild(confirm);
@@ -4290,7 +4304,7 @@ function openTimeSheet(mins, onPick) {
     confirm.onclick = () => {
       const nh = parseInt(hIn.value, 10), nm = parseInt(mIn.value, 10);
       if (isNaN(nh) || nh < 0 || nh > 23 || isNaN(nm) || nm < 0 || nm > 59) { toast(t('toast_set_fail')); return; }
-      closeSheet(); onPick(nh * 60 + nm);
+      closeSheet('time-confirm'); onPick(nh * 60 + nm);
     };
     body.appendChild(wrap);
     body.appendChild(confirm);
@@ -4780,7 +4794,7 @@ function tileSheet(e, inFolder, hidden) {
     input.oninput = sync; sync();
     nf.append(input, save); nm.appendChild(nf);
     nf.onsubmit = async ev => {
-      ev.preventDefault(); const name = input.value; closeSheet();
+      ev.preventDefault(); const name = input.value; closeSheet('app-rename');
       try {
         const next = await api('api/app/name', { app: a.key, name });
         if (!next.saved) throw new Error('not saved');
@@ -4821,7 +4835,7 @@ function tileSheet(e, inFolder, hidden) {
           if (c.by) b.append(el('span', 'val', c.by));
           b.insertAdjacentHTML('beforeend', ICON.tick);
           b.onclick = async () => {
-            closeSheet();
+            closeSheet('icon-pick');
             if (c.on) return;
             try {
               const next = await api('api/icon/pick', { app: a.key, pick: c.pick, choice: c.choice || '', from: c.from || '' });
@@ -4838,11 +4852,11 @@ function tileSheet(e, inFolder, hidden) {
     /* 放在哪儿: 一张气泡 — 选一张图片 / 恢复默认图标 / 放进文件夹 / 从应用菜单隐藏 / 在应用菜单显示。 */
     const pc = el('div', 'list pcard'); body.appendChild(pc);
     const pr = el('div', 'prows'); pr.style.paddingTop = '12px'; pc.appendChild(pr);
-    pr.appendChild(put(t('change_icon'), false, () => { iconFor = a; $('#iconFile').click(); closeSheet(); }));
+    pr.appendChild(put(t('change_icon'), false, () => { iconFor = a; $('#iconFile').click(); closeSheet('change-icon'); }));
     // 立即打开: 在电视端直接拉起该应用; 仅普通已安装应用, 信号源/文件夹不参与。
     if (!a.source && e.kind !== 'folder') {
       const openBtn = put(t('open_now'), false, async () => {
-        closeSheet();
+        closeSheet('open-now');
         try { await api('api/app/open', { app: e.key }); } catch (err) { toast(t('toast_set_fail')); }
       });
       pr.appendChild(openBtn);
@@ -4850,7 +4864,7 @@ function tileSheet(e, inFolder, hidden) {
     // 开机时打开: 与电视端卡片菜单一致, 信号源或应用可设为开机目标, 再点取消; 文件夹不参与。
     if (e.kind !== 'folder') {
       const bootBtn = put(e.boot ? t('menu_boot_off') : t('menu_boot_on'), false, async () => {
-        closeSheet();
+        closeSheet('boot-target');
         try { take(await api('api/app/boot-target', { app: e.key })); } catch (err) { toast(t('toast_set_fail')); }
       });
       bootBtn.setAttribute('aria-checked', e.boot ? 'true' : 'false');
@@ -4859,22 +4873,22 @@ function tileSheet(e, inFolder, hidden) {
     // 直播预览触发应用: 与电视端卡片菜单一致, 仅普通已安装应用可加入/移出; 信号源、文件夹不参与。
     if (!a.source && e.kind !== 'folder') {
       const liveBtn = put(e.liveApp ? t('live_app_off') : t('live_app_on'), false, async () => {
-        closeSheet();
+        closeSheet('live-app');
         try { take(await api('api/app/live-app', { app: e.key })); } catch (err) { toast(t('toast_set_fail')); }
       });
       liveBtn.setAttribute('aria-checked', e.liveApp ? 'true' : 'false');
       pr.appendChild(liveBtn);
     }
     if (a.custom) pr.appendChild(put(t('aria_reset_icon'), false, async () => {
-      closeSheet();
+      closeSheet('icon-reset');
       try { take(await api('api/icon/reset', { app: a.key })); toast(t('toast_icon_reset')); } catch (err) { toast(t('toast_set_fail')); }
     }));
     if (hidden) {
-      pr.appendChild(put(t('show_on_home'), false, () => { closeSheet(); lay({ op: 'unhide', key: e.key }); }));
+      pr.appendChild(put(t('show_on_home'), false, () => { closeSheet('unhide'); lay({ op: 'unhide', key: e.key }); }));
     } else {
       pr.appendChild(put(t('to_folder'), false, () => folderChooser(e, folders)));
-      if (inFolder) pr.appendChild(put(t('out_of_folder'), false, () => { closeSheet(); lay({ op: 'unfolder', key: e.key }, () => toast(t('toast_out_folder'))); }));
-      pr.appendChild(put(t('hide_app'), true, () => { closeSheet(); lay({ op: 'hide', key: e.key }); }));
+      if (inFolder) pr.appendChild(put(t('out_of_folder'), false, () => { closeSheet('unfolder'); lay({ op: 'unfolder', key: e.key }, () => toast(t('toast_out_folder'))); }));
+      pr.appendChild(put(t('hide_app'), true, () => { closeSheet('hide'); lay({ op: 'hide', key: e.key }); }));
     }
 
     // 取消不放进气泡。
@@ -4892,7 +4906,7 @@ async function libraryChooser(a) {
   const grid = el('div', 'libgrid'); body.appendChild(grid);
   const foot = body.appendChild(el('p', 'foot', t('icon_more_hint'))); foot.style.marginBottom = '12px';
   const c = el('div', 'list'); body.appendChild(c);
-  action(c, t('cancel'), 'tint', closeSheet).style.fontWeight = '600';
+  action(c, t('cancel'), 'tint', () => closeSheet('cancel')).style.fontWeight = '600';
   let lib;
   try { lib = await api('api/library/all'); } catch (err) { foot.textContent = t('icon_more_fail'); return; }
   // This app's own pictures first, then every other app's.
@@ -4903,7 +4917,7 @@ async function libraryChooser(a) {
     img.onerror = () => b.remove();
     b.appendChild(img);
     b.onclick = async () => {
-      closeSheet(); toast(t('toast_sending_icon'));
+      closeSheet('icon-library'); toast(t('toast_sending_icon'));
       try {
         const next = await api('api/icon/pick', { app: a.key, pick: 'library', choice: pic.id, from: app.app === a.key ? '' : app.app });
         if (!next.saved) throw new Error('not saved');
@@ -4925,7 +4939,7 @@ function deviceChooser(a, e) {
     b.appendChild(txt); b.insertAdjacentHTML('beforeend', ICON.tick);
     b.setAttribute('aria-checked', (a.device || '') === d.key ? 'true' : 'false');
     b.onclick = async () => {
-      closeSheet();
+      closeSheet('device-pick');
       if ((a.device || '') === d.key) return;
       try {
         const next = await api('api/source/device', { app: a.key, device: d.key });
@@ -4937,19 +4951,19 @@ function deviceChooser(a, e) {
   }
   body.appendChild(el('p', 'foot', t('source_device_hint'))).style.marginBottom = '12px';
   const c = el('div', 'list'); body.appendChild(c);
-  action(c, t('cancel'), 'tint', closeSheet).style.fontWeight = '600';
+  action(c, t('cancel'), 'tint', () => closeSheet('cancel')).style.fontWeight = '600';
 }
 function folderChooser(e, folders) {
   const body = $('#sheetBody'); body.replaceChildren();
   body.appendChild(el('h3', '', t('to_folder'))); body.appendChild(el('p', 'meta', e.label));
   const l = el('div', 'list'); body.appendChild(l);
-  const go = id => { closeSheet(); lay({ op: 'folder', key: e.key, folder: id || '' }, next => toast(t('toast_in_folder', { name: folderNameOf(next, e.key) }))); };
+  const go = id => { closeSheet('folder-pick'); lay({ op: 'folder', key: e.key, folder: id || '' }, next => toast(t('toast_in_folder', { name: folderNameOf(next, e.key) }))); };
   for (const f of folders) {
     const b = el('button', 'item'); b.append(tileImg(f), el('span', 'txt', f.label)); b.onclick = () => go(f.id); l.appendChild(b);
   }
   const n = el('button', 'item tint'); n.innerHTML = ICON.plus; n.appendChild(el('span', 'txt', t('new_folder'))); n.onclick = () => go(''); l.appendChild(n);
   const c = el('div', 'list'); body.appendChild(c);
-  action(c, t('cancel'), 'tint', closeSheet).style.fontWeight = '600';
+  action(c, t('cancel'), 'tint', () => closeSheet('cancel')).style.fontWeight = '600';
 }
 
 /*
