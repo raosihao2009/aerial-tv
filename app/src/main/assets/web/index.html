@@ -2052,7 +2052,7 @@ async function kidsSavePin(action, pin) {
     return false;
   } catch (e) { return false; }
 }
-function take(next) { state = next; stateJson = ''; render(); if (typeof paintTrigger === 'function') paintTrigger(); bootStateReady = true; maybeLiftBootVeil(); }
+function take(next) { state = next; stateJson = ''; if (sheet && !sheet.hidden) sheetLog('render', 'take-open'); render(); if (typeof paintTrigger === 'function') paintTrigger(); bootStateReady = true; maybeLiftBootVeil(); }
 
 /* Tabs. The tab is kept in the address (#home) and on the phone, and each tab keeps its own scroll. */
 const TABS = ['home', 'live', 'more'];
@@ -2175,8 +2175,10 @@ let livePaused = false;
 function sheetLog(ev, src) {
   try {
     const live = (state && (state.focusLiveId || state.playingLiveId || state.selectedLiveId)) || 'none';
+    let ae = 'none';
+    try { const a = document.activeElement; if (a) ae = a.tagName + '.' + String(a.className || '').slice(0, 24); } catch (e) {}
     sheetTrace.push(Math.round(performance.now()) + ' ' + ev + ' src=' + (src || closeSource) +
-      ' live=' + live + ' watchPoll=' + watchPolling);
+      ' live=' + live + ' watchPoll=' + watchPolling + ' ae=' + ae + ' stack=' + sheetStack.length);
     if (sheetTrace.length > 60) sheetTrace.shift();
   } catch (e) {}
 }
@@ -2203,7 +2205,7 @@ function openSheet(build, cls) {
   if (!sheet.hidden && !sheet.closing) sheetStack.push({ nodes: [...body.childNodes], cls: sheet.querySelector('.sheet').className });
   sheet.closing = false;
   body.replaceChildren();
-  try { build(body); } catch (err) { console.error('sheet build failed:', err); toast(t('toast_set_fail')); }
+  try { build(body); } catch (err) { console.error('sheet build failed:', err); sheetLog('open-error', String(err && err.message || err).slice(0, 40)); toast(t('toast_set_fail')); }
   // 每个弹层重新定一次样式类, 上一个弹层的(比如儿童长辈那种矮窗口)不会带到下一个。
   const panel = sheet.querySelector('.sheet');
   panel.className = 'sheet' + (cls ? ' ' + cls : '');

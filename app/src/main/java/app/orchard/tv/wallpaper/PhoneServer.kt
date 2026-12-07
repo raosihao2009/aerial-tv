@@ -578,7 +578,8 @@ class PhoneServer private constructor(private val context: Context, private val 
                         prefs.edit().putString("custom_list", newList.toString()).apply()
                     }
                     onMain {
-                        app.orchard.tv.HomeViewModel.instance?.onLiveSourceDeleted(id)
+                        val verb = if (id.startsWith("preset_")) "隐藏" else "删除"
+                        app.orchard.tv.HomeViewModel.instance?.onLiveSourceDeleted(id, verb)
                         app.orchard.tv.HomeViewModel.notifyLiveSourcesChanged()
                     }
                     json(state())
@@ -594,7 +595,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                     if (hide) hidden.add(id) else hidden.remove(id)
                     prefs.edit().putStringSet("hidden", hidden).apply()
                     onMain {
-                        if (hide) app.orchard.tv.HomeViewModel.instance?.onLiveSourceDeleted(id)
+                        if (hide) app.orchard.tv.HomeViewModel.instance?.onLiveSourceDeleted(id, "隐藏")
                         app.orchard.tv.HomeViewModel.notifyLiveSourcesChanged()
                     }
                     json(state())

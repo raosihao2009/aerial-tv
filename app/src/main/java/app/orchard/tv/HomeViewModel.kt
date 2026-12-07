@@ -515,6 +515,24 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             .minByOrNull { (i, _) -> kotlin.math.abs(i - origin) }?.value
     }
 
+    /**
+     * 当前在播源被删除/隐藏后的收尾: 按下播同款就近顺延到一路仍开播的源(挑不到再退第一个可见源),
+     * 不再硬磕 preset_2; 提示按操作类型区分「已被删除 / 已被隐藏」, 不用"已下播"措辞。
+     * @param verb "删除" / "隐藏"
+     */
+    private fun reselectAfterRemoved(removedId: String, removedName: String, verb: String) {
+        if (currentLiveSourceId != removedId) return
+        val next = nearestLiveFromCurrent(excludeId = removedId) ?: liveSources.firstOrNull()
+        currentLiveSourceId = next?.id ?: "preset_2"
+        pendingLiveSourceId = null
+        context.getSharedPreferences("live_sources", android.content.Context.MODE_PRIVATE)
+            .edit().putString("selected_id", currentLiveSourceId).apply()
+        val msg = if (next != null) "「$removedName」已被$verb，请观看「${next.name}」"
+                  else "「$removedName」已被$verb，暂无可观看的直播"
+        showToast(msg)
+        DiagLog.i("在播源被$verb: id=$removedId 顺延到=${next?.id ?: "无"}")
+    }
+
     /** 新流开播成功: 提交选中态并落盘 */
     fun commitPendingLiveSource() {
         val id = pendingLiveSourceId ?: return
@@ -528,8 +546,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** 新源失败: 丢弃挂起, 选中态留在旧源 */
     fun cancelPendingLiveSource() { pendingLiveSourceId = null }
 
-    fun onLiveSourceDeleted(id: String) {
-        if (currentLiveSourceId == id) currentLiveSourceId = "preset_2"
+    fun onLiveSourceDeleted(id: String, verb: String = "删除") {
+        val name = (liveSources + hiddenLiveSources).find { it.id == id }?.name ?: id
+        reselectAfterRemoved(id, name, verb)
     }
 
     fun addCustomLiveSource(name: String, url: String) {
@@ -550,8 +569,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val s = liveSources.find { it.id == id } ?: return
         if (s.isPreset) return
         liveSources = liveSources - s
-        if (currentLiveSourceId == id) currentLiveSourceId = "preset_2"
         saveCustomList()
+        reselectAfterRemoved(id, s.name, "删除")
     }
 
     fun moveLiveSource(from: Int, to: Int) {
@@ -568,12 +587,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val source = liveSources.find { it.id == id } ?: return
         hiddenLiveSources = hiddenLiveSources + source
         liveSources = liveSources.filter { it.id != id }
-        if (currentLiveSourceId == id) currentLiveSourceId = "preset_2"
         val prefs = context.getSharedPreferences("live_sources", android.content.Context.MODE_PRIVATE)
         val hidden = (prefs.getStringSet("hidden", emptySet()) ?: emptySet()).toMutableSet()
         hidden.add(id)
         prefs.edit().putStringSet("hidden", hidden).commit()
         notifyLiveSourcesChanged()
+        reselectAfterRemoved(id, source.name, "隐藏")
     }
 
     fun unhideLiveSource(id: String) {
