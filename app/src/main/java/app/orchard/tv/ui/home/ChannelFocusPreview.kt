@@ -136,21 +136,27 @@ fun ChannelFocusPreview(
     val streamCache = remember { mutableMapOf<String, StreamCandidates>() }
     val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
 
-    // 抓当前直播帧做模糊背景: 裁剪铺满屏幕比例后软模糊; 抓不到/空帧就留 null 透出壁纸, 不抛错。
+    // 抓当前直播帧做模糊背景: 裁剪铺满屏幕比例后软模糊; 抓不到/空帧就保留上一张垫图,
+    // 不把背景清成黑/绿, 也不抛错。
+    fun grabBlurFrame(s: TextureView) {
+        if (st.disposed) return
+        val bmp = try { s.bitmap } catch (t: Throwable) { null } ?: return
+        if (bmp.width <= 0 || bmp.height <= 0) { runCatching { bmp.recycle() }; return }
+        val w = Wallpapers.screenW.coerceAtLeast(1)
+        val h = Wallpapers.screenH.coerceAtLeast(1)
+        val covered = Images.cover(bmp, w, h)
+        val frosted = Images.frost(covered)
+        if (covered !== bmp) runCatching { covered.recycle() }
+        runCatching { bmp.recycle() }
+        blurFrame = frosted.asImageBitmap()
+    }
     fun captureBlur() {
         val s = surface ?: return
-        scope.launch {
-            kotlinx.coroutines.delay(120)
-            val bmp = try { s.bitmap } catch (t: Throwable) { null } ?: return@launch
-            if (bmp.width <= 0 || bmp.height <= 0) { runCatching { bmp.recycle() }; return@launch }
-            val w = Wallpapers.screenW.coerceAtLeast(1)
-            val h = Wallpapers.screenH.coerceAtLeast(1)
-            val covered = Images.cover(bmp, w, h)
-            val frosted = Images.frost(covered)
-            if (covered !== bmp) runCatching { covered.recycle() }
-            runCatching { bmp.recycle() }
-            blurFrame = frosted.asImageBitmap()
-        }
+        // 两次抓帧让垫图尽快与新画面对齐: 第一次紧跟首帧(约一帧)先替下旧垫图,
+        // 第二次在画面稳定后复核一次, 避免首帧瞬间读到的还是旧末帧、垫图一直停在旧画面。
+        // 切源过渡期旧垫图/旧末帧一直保留兜底; 任一帧抓不到都不覆盖背景。
+        scope.launch { kotlinx.coroutines.delay(32); grabBlurFrame(s) }
+        scope.launch { kotlinx.coroutines.delay(250); grabBlurFrame(s) }
     }
 
     var retryCount by remember { mutableStateOf(0) }
@@ -1657,7 +1663,11 @@ fun ChannelFocusPreview(
             }
             // 视频矩形内打底: 同尺寸深色压住 TextureView/Surface 未被帧覆盖的边缘
             // (解码器未初始化区域默认呈绿色, 竖窄幅源右缘一列最明显)。
-            Box(Modifier.align(Alignment.Center).size(vw, vh).background(Color.Black))
+            // 比例未知(首帧前)先不画: 此刻矩形按容器铺满整屏, 不透明黑底会把下层壁纸
+            // 整个盖成黑屏; 等 onVideoSizeChanged 拿到宽高比后, 再只在视频矩形内上黑底压绿边。
+            if (videoAspect > 0f) {
+                Box(Modifier.align(Alignment.Center).size(vw, vh).background(Color.Black))
+            }
             AndroidView(
                 // 全灭待机时把视频层透明掉, 让下层壁纸透出来; 旧直播末帧也就不会挡在壁纸上。
                 modifier = Modifier.align(Alignment.Center).size(vw, vh).alpha(if (idleWallpaper) 0f else 1f),
