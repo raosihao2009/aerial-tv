@@ -585,12 +585,12 @@
   .live-stage .stage-play.loading svg { display: none; }
   @keyframes stage-spin { to { transform: rotate(360deg); } }
   /* 播放器下方一行: 居左名称+直播标, 居右声音/弹幕按钮。 */
-  .live-stage .stage-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding: 0 2px; }
-  .live-stage .meta-left { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
-  .live-stage .stage-name { font-size: 15px; font-weight: 600; color: var(--label); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .live-stage .stage-meta { display: flex; align-items: center; margin-top: 10px; padding: 0 2px; }
+  .live-card .phead { display: flex; align-items: center; gap: 8px; padding: 15px 16px 0; }
+  .live-card .phead .stage-name { font-size: 17px; font-weight: 600; color: var(--label); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .live-stage .stage-badge { flex: none; }
-  .live-stage .meta-right { flex: none; display: flex; align-items: flex-start; gap: 12px; }
-  .live-stage .mbtn { display: flex; flex-direction: column; align-items: center; gap: 5px; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .live-stage .meta-right { flex: 1; display: flex; align-items: flex-start; }
+  .live-stage .mbtn { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 5px; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .live-stage .meta-btn { width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--fill); color: var(--label); display: grid; place-items: center; cursor: pointer; }
   .live-stage .meta-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
   .live-stage .mbtn[disabled] { cursor: default; }
@@ -926,7 +926,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1283;
+const PAGE_VER = 1284;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -1748,7 +1748,7 @@ const EXTRA = {
         kids_action_pref: "模式首选项",
         kids_action_pref_hint: "勾选要在桌面保留的应用与直播卡片；开启后退出模式需输入家长密码。",
         mute: "静音", unmute: "恢复声音", unit_min: "分钟", kids_open: "打开设置",
-        auto_play: "自动播放", refresh: "刷新", live_preview_hint: "跟随电视当前在播的直播间",
+        auto_play: "自动播放", refresh: "刷新", live_preview_hint: "这里会跟随电视上当前正在播放的直播间；点选卡片或刷新，即可重新拉取最新画面。",
         pin_new: "设置家长密码", pin_off_title: "关闭家长密码", pin_ph: "4 位数字",
         backup_hint: "含全部设置、直播源、壁纸与照片影片；导入会覆盖本机设置并自动重启。",
         backup_confirm: "导入会覆盖这台电视上的全部设置，确定继续？", backup_restoring: "正在导入…",
@@ -1781,7 +1781,7 @@ const EXTRA = {
         kids_action_pref: "Mode Preferences",
         kids_action_pref_hint: "Pick the apps and live cards kept on the home screen; leaving the mode needs the parental PIN.",
         mute: "Mute", unmute: "Sound on", unit_min: "min", kids_open: "Open settings",
-        auto_play: "Auto play", refresh: "Refresh", live_preview_hint: "Follows the TV's current live channel",
+        auto_play: "Auto play", refresh: "Refresh", live_preview_hint: "This follows whatever channel the TV is playing right now. Tap a card or refresh to reload the latest stream.",
         pin_new: "Set the parental PIN", pin_off_title: "Turn off the parental PIN", pin_ph: "4 digits",
         backup_hint: "Holds every setting, live source, wallpaper, photo and video. Importing replaces all settings on this TV and restarts it.",
         backup_confirm: "Importing replaces all settings on this TV. Continue?", backup_restoring: "Importing…",
@@ -2544,7 +2544,11 @@ function renderLive() {
     // 重建 stage 前先销毁上一路绑定; 已起播的路保留候选池, 恢复时直接挂新 video, 不重复走壳解析。
     destroyLivePlayback(wasPlaying);
     const card = el('div', 'list pcard live-card');
-    card.appendChild(el('div', 'ptitle', t('live_preview')));
+    const phead = el('div', 'phead');
+    const stageName = el('span', 'stage-name', playingSrc.name || '');
+    const stageBadge = el('span', 'stage-badge');
+    phead.append(stageName, stageBadge);
+    card.appendChild(phead);
     card.appendChild(el('div', 'psub', t('live_preview_hint')));
     const stage = el('div', 'live-stage');
     const stageBox = el('div', 'stage-box');
@@ -2566,10 +2570,6 @@ function renderLive() {
     poster.append(pimg);
     stageBox.append(blur, video, poster, playBtn);
     const stageMeta = el('div', 'stage-meta');
-    const metaLeft = el('div', 'meta-left');
-    const stageName = el('span', 'stage-name', playingSrc.name || '');
-    const stageBadge = el('span', 'stage-badge');
-    metaLeft.append(stageName, stageBadge);
     const metaRight = el('div', 'meta-right');
     // 带文字标签的圆钮: wrap(button) 内包圆钮 span + 居中标签 span。
     const mkMetaBtn = (label, disabled) => {
@@ -2602,7 +2602,7 @@ function renderLive() {
     refresh.btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v5h-5"/></svg>';
     refresh.wrap.onclick = e => { e.stopPropagation(); startPlayback(); };
     metaRight.append(mute.wrap, dan.wrap, auto.wrap, refresh.wrap);
-    stageMeta.append(metaLeft, metaRight);
+    stageMeta.append(metaRight);
     stage.appendChild(stageBox); stage.appendChild(stageMeta);
     card.appendChild(stage);
     if (playingSrc.bili !== false && playingSrc.status !== 0) {
@@ -2624,6 +2624,9 @@ function renderLive() {
       liveCands = []; liveCandIdx = 0;
       if (liveHls) { try { liveHls.destroy(); } catch (e) {} liveHls = null; }
       if (liveFlv) { try { liveFlv.destroy(); } catch (e) {} liveFlv = null; }
+      // 重载中转回海报占位遮挡: 流断开瞬间别露出内核默认大圆, 新帧到达再撤海报。
+      poster.classList.remove('off');
+      video.classList.remove('ready');
       playBtn.style.display = '';
       playBtn.classList.add('loading');
       Android.resolveLive(JSON.stringify({ id: playingSrc.id, url: playingSrc.url }));
