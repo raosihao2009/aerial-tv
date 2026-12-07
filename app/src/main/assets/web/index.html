@@ -565,13 +565,13 @@
   .agrid.incard .shelf { left: -6px; right: -6px; top: 0; }
   /* 手机端直拉直播: 内嵌 video + hls.js, 画面落在网页 DOM 层, 随布局/滚动/弹窗层级走, 不做原生悬浮叠加。 */
   .live-card .live-stage { padding: 2px 12px 12px; }
-  .live-stage .stage-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #161618; overflow: hidden; cursor: pointer; }
+  .live-stage .stage-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #2a2a2e; overflow: hidden; cursor: pointer; }
   /* 垫图: 与海报同源的模糊放大衬底, 填住 video contain 后的留边(帧受 CORS 污染抓不到, 用海报兜底)。 */
   .live-stage .stage-blur { position: absolute; inset: -14%; background-size: cover; background-position: center; background-color: #161618; filter: blur(18px) saturate(1.1); z-index: 0; }
-  .live-stage .stage-video { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; background: transparent; z-index: 1; visibility: hidden; }
+  .live-stage .stage-video { position: absolute; left: -1px; top: -1px; width: calc(100% + 2px); height: calc(100% + 2px); display: block; object-fit: contain; background: transparent; z-index: 1; visibility: hidden; }
   .live-stage .stage-video.ready { visibility: visible; }
   /* 占位层: 不透明铺满盖住 video 原生默认大圆; 成品海报 16:9 cover 铺满窗口。 */
-  .live-stage .stage-poster { position: absolute; inset: 0; background: #fff; z-index: 2; overflow: hidden; }
+  .live-stage .stage-poster { position: absolute; left: -1px; top: -1px; width: calc(100% + 2px); height: calc(100% + 2px); background: #fff; z-index: 2; overflow: hidden; }
   .live-stage .stage-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
   .live-stage .stage-poster.off { opacity: 0; pointer-events: none; }
   /* 右下角播放键: 待播/暂停态提示可点; 起流中转加载圆环。 */
@@ -926,7 +926,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1284;
+const PAGE_VER = 1285;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2621,6 +2621,7 @@ function renderLive() {
 
     // 重新解析拉取最新流: 清旧候选与旧 hls, 进加载转圈态。
     const startPlayback = () => {
+      livePlaybackId = playingSrc.id;
       liveCands = []; liveCandIdx = 0;
       if (liveHls) { try { liveHls.destroy(); } catch (e) {} liveHls = null; }
       if (liveFlv) { try { liveFlv.destroy(); } catch (e) {} liveFlv = null; }
