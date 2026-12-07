@@ -765,6 +765,7 @@
   }
 </style>
 <script src="/vendor/hls.min.js"></script>
+<script src="/vendor/flv.min.js"></script>
 </head>
 <body>
 <!-- 首帧纯白遮罩: 不区分儿童/长辈模式, 内容与设置首次就绪前整屏盖白, 避免未布局的页签/标题一闪; 就绪后移除。 -->
@@ -907,7 +908,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1279;
+const PAGE_VER = 1280;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2133,6 +2134,8 @@ let liveStageBox = null;
 let liveVideo = null;
 let livePoster = null;
 let liveHls = null;
+/* flv.js 实例(直连 FLV 候选); 与 liveHls 互斥, 同一时刻只挂一路。 */
+let liveFlv = null;
 /* 壳解析回传的可播候选池与当前试播下标; 起流失败向后换路。 */
 let liveCands = [];
 let liveCandIdx = 0;
@@ -2400,6 +2403,7 @@ function wallpaperSheet(w) {
    keepCands=true 时保留候选池(页面重建恢复已起播的路, 直接挂新 video, 不重复走壳解析)。 */
 function destroyLivePlayback(keepCands) {
   if (liveHls) { try { liveHls.destroy(); } catch (e) {} liveHls = null; }
+  if (liveFlv) { try { liveFlv.destroy(); } catch (e) {} liveFlv = null; }
   if (liveVideo) {
     try { liveVideo.pause(); liveVideo.removeAttribute('src'); liveVideo.load(); } catch (e) {}
   }
@@ -2433,10 +2437,29 @@ function attachLiveCandidate() {
   const cand = liveCands[liveCandIdx];
   const video = liveVideo;
   if (liveHls) { try { liveHls.destroy(); } catch (e) {} liveHls = null; }
+  if (liveFlv) { try { liveFlv.destroy(); } catch (e) {} liveFlv = null; }
   video.muted = false;
   if (cand.kind === 'direct') {
     video.src = cand.url;
     video.play().catch(() => nextLiveCandidate());
+    return;
+  }
+  if (cand.kind === 'flv') {
+    // 直连 FLV: flv.js 解封装进 MSE; 低延迟取向关暂存缓冲、开直播追边。不支持/出错就换路到 HLS 兜底。
+    if (window.flvjs && flvjs.isSupported()) {
+      const flv = flvjs.createPlayer(
+        { type: 'flv', url: cand.url, isLive: true, hasAudio: true, hasVideo: true },
+        { enableStashBuffer: false, liveBufferLatencyChasing: true,
+          liveBufferLatencyMaxLatency: 1.5, liveBufferLatencyMinRemain: 0.5 }
+      );
+      liveFlv = flv;
+      flv.attachMedia(video);
+      flv.on(flvjs.Events.MEDIA_ATTACHED, () => { try { flv.load(); } catch (e) {} });
+      flv.on(flvjs.Events.ERROR, () => nextLiveCandidate());
+      video.play().catch(() => nextLiveCandidate());
+    } else {
+      nextLiveCandidate();
+    }
     return;
   }
   if (window.Hls && Hls.isSupported()) {
@@ -2530,6 +2553,7 @@ function renderLive() {
     const startPlayback = () => {
       liveCands = []; liveCandIdx = 0;
       if (liveHls) { try { liveHls.destroy(); } catch (e) {} liveHls = null; }
+      if (liveFlv) { try { liveFlv.destroy(); } catch (e) {} liveFlv = null; }
       Android.resolveLive(JSON.stringify({ id: playingSrc.id, url: playingSrc.url }));
     };
 
