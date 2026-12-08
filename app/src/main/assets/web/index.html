@@ -588,6 +588,8 @@
   .live-stage .stage-meta { display: flex; align-items: center; margin-top: 10px; padding: 0 2px; }
   .live-card .phead { display: flex; align-items: center; gap: 8px; padding: 15px 16px 0; }
   .live-card .phead .stage-name { font-size: 17px; font-weight: 600; color: var(--label); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* 标题与说明的间距对齐普通卡片 ptitle+pdesc(上间距 6px), 不用通用 psub 的 14px。 */
+  .live-card .psub { padding: 6px 16px 2px; }
   .live-stage .stage-badge { flex: none; }
   .live-stage .meta-right { flex: 1; display: flex; align-items: flex-start; }
   .live-stage .mbtn { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 5px; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -926,7 +928,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1291;
+const PAGE_VER = 1292;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2451,7 +2453,8 @@ function armLiveFrameProbe() {
     try { const q = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null; return q ? q.totalVideoFrames : -1; }
     catch (e) { return -1; }
   };
-  let lastT = video.currentTime || 0, push = 0, lastFrames = framesNow(), loggedNoVideo = false;
+  let lastT = video.currentTime || 0, push = 0, lastFrames = framesNow(), loggedNoVideo = false, audioAnchor = null;
+  const NO_VIDEO_TIMEOUT_MS = 7000;
   const onTime = () => {
     if (liveShown) return;
     const proto = liveFlv ? 'flv' : (liveHls ? 'hls' : 'direct');
@@ -2465,12 +2468,23 @@ function armLiveFrameProbe() {
     // 这种情况不能撤海报, 否则露出 video 内核默认大圆三角(声音在播、画面没出)。
     // 有帧质量接口时以帧数增长为准(避开上一路残留尺寸/残留计数); 无接口的老 WebView 退回尺寸判定。
     const videoActive = vw > 0 && vh > 0 && (hasQuality ? frameGrew : true);
+    if (videoActive) audioAnchor = null;
     if (t > lastT + 0.12 && video.readyState >= 2 && videoActive) push++; else push = 0;
     lastT = t;
     // 观测: 已出声/进度在走但视频轨始终没出帧, 记一条便于真机定位是解码还是编码兼容问题。
     if (!loggedNoVideo && t > 0.8 && video.readyState >= 2 && !videoActive) {
       loggedNoVideo = true;
       reportFeDiag('live-no-video', `${proto} t=${t.toFixed(2)} rs=${video.readyState} ${vw}x${vh} frames=${frames}`);
+    }
+    // 兜底: 音频/缓冲已进来, 但视频轨在宽限内一直不激活(老 WebView 静默拒视频段, flv/hls 不报致命错),
+    // 干等只会卡在海报+转圈+有声无画; 主动换下一路候选, 全部失败再回海报。
+    if (!videoActive && t > 0.1 && video.readyState >= 2) {
+      if (audioAnchor === null) audioAnchor = performance.now();
+      else if (performance.now() - audioAnchor > NO_VIDEO_TIMEOUT_MS) {
+        reportFeDiag('live-no-video-timeout', `${proto} t=${t.toFixed(2)} rs=${video.readyState} ${vw}x${vh} frames=${frames}`);
+        nextLiveCandidate();
+        return;
+      }
     }
     if (push >= 2) markShown();
   };
