@@ -193,6 +193,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                     json(state())
                 }
                 path.startsWith("/live-icon/") -> liveIcon(path.removePrefix("/live-icon/"), session)
+                path.startsWith("/live-frame/") -> liveFrame(path.removePrefix("/live-frame/"))
                 session.method == Method.POST && path == "/api/wallpaper" -> {
                     val id = form(session)["id"].orEmpty()
                     onMain { Wallpapers.select(id) }
@@ -516,11 +517,13 @@ class PhoneServer private constructor(private val context: Context, private val 
                     var oldUrl = ""
                     if (id.isNotEmpty()) {
                         if (id.startsWith("preset_")) {
-                            // 预设源: 存name/url覆盖
+                            // 预设源: 存name/url覆盖; 名称留空即清除覆盖, 回到预设本名。
                             val overrides = org.json.JSONObject(prefs.getString("overrides", "{}") ?: "{}")
                             val o = overrides.optJSONObject(id) ?: org.json.JSONObject()
                             oldUrl = o.optString("url", "")
-                            f["name"]?.takeIf { it.isNotBlank() }?.let { o.put("name", it.trim()) }
+                            val vname = f["name"]?.trim().orEmpty()
+                            if (vname.isNotBlank()) { o.put("name", vname); o.put("custom", vname) }
+                            else { o.remove("name"); o.remove("custom") }
                             f["url"]?.let { o.put("url", it.trim()) }
                             overrides.put(id, o)
                             prefs.edit().putString("overrides", overrides.toString()).apply()
@@ -530,10 +533,14 @@ class PhoneServer private constructor(private val context: Context, private val 
                                 if (list.getJSONObject(i).optString("id") == id) {
                                     val o = list.getJSONObject(i)
                                     oldUrl = o.optString("url", "")
-                                    f["name"]?.let { v ->
-                                        val keep = o.optString("name", "")
-                                        val anchor = app.orchard.tv.apps.LiveAvatar.cachedName(context, id) ?: ""
-                                        o.put("name", v.ifBlank { anchor.ifBlank { keep } })
+                                    val vname = f["name"]?.trim().orEmpty()
+                                    val anchor = app.orchard.tv.apps.LiveAvatar.cachedName(context, id) ?: ""
+                                    val keep = o.optString("name", "")
+                                    if (vname.isNotBlank()) {
+                                        o.put("name", vname); o.put("custom", vname)
+                                    } else {
+                                        // 留空: 清除覆盖名; 生效名回退主播昵称/原名, 供卡片展示。
+                                        o.put("custom", ""); o.put("name", anchor.ifBlank { keep })
                                     }
                                     f["url"]?.let { o.put("url", it.trim()) }
                                     break
@@ -547,6 +554,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                         list.put(org.json.JSONObject()
                             .put("id", savedId)
                             .put("name", f["name"].orEmpty().ifBlank { app.orchard.tv.apps.LiveAvatar.cachedName(context, savedId) ?: "直播" })
+                            .put("custom", f["name"].orEmpty().trim().ifBlank { "" })
                             .put("url", f["url"].orEmpty().trim())
                             .put("isBilibili", f["url"].orEmpty().contains("b23.tv") || f["url"].orEmpty().contains("live.bilibili.com"))
                             .put("colorIndex", list.length()))
@@ -556,8 +564,11 @@ class PhoneServer private constructor(private val context: Context, private val 
                     // 刚保存/改了地址: 不等 30s 状态轮询, 即时异步拉一次主播头像, 落盘后刷新卡片图标。
                     val savedUrl = f["url"].orEmpty().trim()
                     if (savedId.isNotEmpty() && savedUrl.isNotEmpty()) {
-                        // 地址换了: 先清上一路主播头像缓存, 再即时拉新房主头像。
-                        if (savedUrl != oldUrl) app.orchard.tv.apps.LiveAvatar.invalidateAvatar(context, savedId)
+                        // 地址换了: 先清上一路主播头像与帧快照缓存, 再即时拉新房主头像。
+                        if (savedUrl != oldUrl) {
+                            app.orchard.tv.apps.LiveAvatar.invalidateAvatar(context, savedId)
+                            app.orchard.tv.apps.LiveAvatar.invalidateFrame(context, savedId)
+                        }
                         app.orchard.tv.HomeViewModel.fetchAvatarNow(savedId, savedUrl)
                     }
                     json(state())
@@ -581,6 +592,8 @@ class PhoneServer private constructor(private val context: Context, private val 
                         }
                         prefs.edit().putString("custom_list", newList.toString()).apply()
                     }
+                    app.orchard.tv.apps.LiveAvatar.invalidateAvatar(context, id)
+                    app.orchard.tv.apps.LiveAvatar.invalidateFrame(context, id)
                     onMain {
                         val verb = if (id.startsWith("preset_")) "隐藏" else "删除"
                         app.orchard.tv.HomeViewModel.instance?.onLiveSourceDeleted(id, verb)
@@ -838,6 +851,8 @@ class PhoneServer private constructor(private val context: Context, private val 
                 val url = ov?.optString("url")?.takeIf { u -> u.isNotEmpty() } ?: it.third
                 val qb = qualityBlock(it.first, url)
                 all.add(JSONObject().put("id", it.first).put("name", name).put("url", url)
+                    .put("custom", ov?.optString("name")?.takeIf { n -> n.isNotEmpty() } ?: "")
+                    .put("default", it.second)
                     .put("preset", true).put("hidden", it.first in hidden)
                     .put("iconStamp", liveIconStamp(it.first))
                     .put("iconMode", app.orchard.tv.apps.LiveAvatar.iconMode(context, it.first))
@@ -851,6 +866,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                 if (o.getString("url") in presetUrls) continue
                 val qb = qualityBlock(o.getString("id"), o.getString("url"))
                 all.add(JSONObject().put("id", o.getString("id")).put("name", o.getString("name"))
+                    .put("custom", o.optString("custom", ""))
                     .put("url", o.getString("url")).put("preset", false)
                     .put("upName", app.orchard.tv.apps.LiveAvatar.cachedName(context, o.getString("id")) ?: "")
                     .put("iconStamp", liveIconStamp(o.getString("id")))
@@ -1072,6 +1088,16 @@ class PhoneServer private constructor(private val context: Context, private val 
         return newFixedLengthResponse(Response.Status.OK, "video/mp4", FileInputStream(file), file.length()).apply {
             addHeader("Cache-Control", "max-age=600")
             addHeader("Accept-Ranges", "bytes")
+        }
+    }
+
+    private fun liveFrame(idRaw: String): Response {
+        val id = idRaw.substringBefore('?')
+        val file = app.orchard.tv.apps.LiveAvatar.frameFile(context, id)
+        if (!file.exists()) return text(Response.Status.NOT_FOUND, "")
+        val bytes = file.readBytes()
+        return newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(bytes), bytes.size.toLong()).apply {
+            addHeader("Cache-Control", "no-store")
         }
     }
 

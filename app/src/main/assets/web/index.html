@@ -49,7 +49,7 @@
 
   /* 主界面自己当滚动容器(和弹窗 .sheet 同款内部滚动), 视口不再滚动: 这样右侧那条视口滚动条
      就不会出现, 弹窗/日志框那种内部滚动条本来就藏着。 */
-  main { max-width: 720px; margin: 0 auto; height: 100vh; height: 100dvh; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: env(safe-area-inset-top) 16px calc(var(--tabbar) + 32px); }
+  main { max-width: 720px; margin: 0 auto; height: 100vh; height: 100dvh; overflow-y: auto; overscroll-behavior: none; -webkit-overflow-scrolling: touch; padding: env(safe-area-inset-top) 16px calc(var(--tabbar) + 32px); }
   header { padding: 28px 4px 4px; }
   header h1 { display: block; vertical-align: middle; font-size: 34px; font-weight: 700; letter-spacing: -.02em; margin: 0; }
   header p { margin: 2px 0 0; color: var(--secondary); font-size: 15px; }
@@ -761,6 +761,8 @@
   /* 个性化各分类铺成一条纵向超长列表: 区块之间留分组间距, 定位时顶部让出吸顶分类条高度。 */
   section[data-tab="more"] .pgroup { margin-top: 22px; scroll-margin-top: 56px; }
   section[data-tab="more"] .pgroup:first-of-type { margin-top: 0; }
+  /* 长列表各分类正文分组标题: 把相邻分类的卡片气泡在视觉上隔开。 */
+  .pgroup-head { font-size: 15px; font-weight: 600; color: var(--label); margin: 2px 4px 10px; }
   /* 第一行: 返回箭头 / 图标 / 大标题, 普通流随正文滚动, 不吸顶。 */
   header .hrow { display: flex; align-items: center; gap: 10px; }
   /* 分类选项卡通栏条: 仅个性化页显示, 滑到顶部时吸顶; 大标题本身不吸顶, 随正文一起滚走。 */
@@ -933,7 +935,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1296;
+const PAGE_VER = 1297;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -948,7 +950,10 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 /* 主界面滚动容器(同弹窗内部滚动): 视口不滚, 滚动位置都挂在 main 上, 避免再出现视口滚动条。 */
 const scrollerEl = () => document.querySelector('main');
 const scrollY = () => scrollerEl() ? scrollerEl().scrollTop : 0;
-const setScrollY = y => { const m = scrollerEl(); if (m) m.scrollTop = Math.max(0, y); };
+const maxScroll = () => { const m = scrollerEl(); return m ? Math.max(0, m.scrollHeight - m.clientHeight) : 0; };
+// 滚动位钳到当前内容实际可滚范围: 短列表/项少分类内容不溢出时归 0, 避免恢复旧滚动位把顶部卡片推出视口露空白。
+const setScrollY = y => { const m = scrollerEl(); if (m) m.scrollTop = Math.min(Math.max(0, y), maxScroll()); };
+const clampScroll = () => { const m = scrollerEl(); if (m) m.scrollTop = Math.min(Math.max(0, m.scrollTop), maxScroll()); };
 /* 标题下缘渐隐层只在滚离顶部后出现: 在顶部时不压常驻首卡。 */
 const syncHeadScroll = () => { const m = scrollerEl(), h = document.querySelector('header'); if (m && h) h.classList.toggle('scrolled', m.scrollTop > 0); };
 let state = null, stateJson = '';
@@ -2685,7 +2690,13 @@ function renderLive() {
     const playBtn = el('div', 'stage-play');
     playBtn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
     const blur = el('div', 'stage-blur');
-    blur.style.backgroundImage = `url("${pimg.src}")`;
+    // 垫图先挂海报头像兜底; 电视端抓好的直播帧快照就绪后替换成同一张帧, 取不到再退回海报。
+    const blurPoster = () => { blur.style.backgroundImage = `url("${pimg.src}")`; };
+    blurPoster();
+    const frameImg = el('img'); frameImg.alt = ''; frameImg.draggable = false;
+    frameImg.onload = () => { blur.style.backgroundImage = `url("${frameImg.src}")`; };
+    frameImg.onerror = blurPoster;
+    frameImg.src = liveFrameUrl(playingSrc);
     poster.append(pimg);
     stageBox.append(blur, video, poster, playBtn);
     const stageMeta = el('div', 'stage-meta');
@@ -3047,11 +3058,12 @@ function liveSheet(s) {
     nm.appendChild(el('p', 'pdesc', protected_ ? '央视网快看不允许修改。' : t('sheet_name_desc_live')));
     const nf = el('form', 'pfield');
     const input = el('input'); input.type = 'text'; input.maxLength = 24;
-    // 用户自定义名填回输入框; 只有主播 B 站昵称作为占位(不是默认名/自定义名)。留空提交后端兜底主播名。
-    input.value = s.name || '';
-    input.placeholder = s.upName || ''; input.disabled = protected_;
+    // 对齐应用卡片: 只有用户起过的自定义名(custom)填回输入框; 未改名则框留空, 占位显示本名
+    // (主播 B 站昵称优先, 预设名兜底)。留空提交后端清除覆盖、回退本名, 不等于清空卡片名。
+    input.value = s.custom || '';
+    input.placeholder = s.upName || s.default || s.name || ''; input.disabled = protected_;
     const save = el('button', 'psave', t('save')); save.type = 'submit';
-    const syncN = () => save.disabled = protected_ || input.value.trim() === (s.name || '');
+    const syncN = () => save.disabled = protected_ || input.value.trim() === (s.custom || '');
     input.oninput = () => { syncN(); syncU(); }; syncN();
     nf.append(input, save); nm.appendChild(nf);
 
@@ -3863,15 +3875,15 @@ function applyPrefsTab() {
   });
 }
 function groupEl(key) { return document.querySelector('[data-tab="more"] .pgroup[data-g="' + key + '"]'); }
-// 点 Tab 平滑定位到对应区块顶部, 让出吸顶分类条高度, 标题不被盖住。
+// 点 Tab 直接定位到对应区块顶部, 让出吸顶分类条高度, 标题不被盖住(不平滑滚动)。
 function scrollToGroup(key) {
   const g = groupEl(key); const m = scrollerEl(); if (!g || !m) return;
   const bar = $('#gtabsWrap'); const barH = bar ? bar.offsetHeight : 0;
   const gTop = g.getBoundingClientRect().top - m.getBoundingClientRect().top + m.scrollTop;
   suppressSpy = true;
-  m.scrollTo({ top: Math.max(0, gTop - barH - 4), behavior: 'smooth' });
+  setScrollY(Math.max(0, gTop - barH - 4));
   clearTimeout(scrollToGroup._t);
-  scrollToGroup._t = setTimeout(() => { suppressSpy = false; }, 420);
+  scrollToGroup._t = setTimeout(() => { suppressSpy = false; }, 120);
 }
 // 滚动跟随: 根据视口位置高亮当前区块对应的 Tab。
 function spyPrefsTab() {
@@ -3884,6 +3896,18 @@ function spyPrefsTab() {
     if (g.getBoundingClientRect().top - mTop <= barH + 12) current = g.dataset.g;
   });
   if (current !== prefsTab) { prefsTab = current; syncTabsActive(); }
+}
+// 长列表下给每个展开的分类区块补一个正文分组标题, 把相邻分类的气泡隔开。
+function paintGroupHeadings() {
+  document.querySelectorAll('[data-tab="more"] .pgroup:not([hidden])').forEach(g => {
+    const key = g.dataset.g;
+    if (key === 'wallpaper') return; // 壁纸组首屏已是 hero 大图, 不再重复分组标题。
+    const title = (prefsGroups.find(x => x.key === key) || {}).title || '';
+    if (!title) return;
+    let head = g.querySelector(':scope > .pgroup-head');
+    if (!head) { head = el('h2', 'pgroup-head'); g.prepend(head); }
+    head.textContent = title;
+  });
 }
 function syncTabsActive() {
   const bar = $('#gtabs'); if (!bar) return;
@@ -3999,6 +4023,8 @@ function renderPrefs() {
     if (g.key === 'home') host.appendChild(hiddenCardsEntry());
   }
   renderTabs();
+  paintGroupHeadings();
+  clampScroll();
   if (moreRestorePending) {
     moreRestorePending = false;
     const y = scrolls['more'];
@@ -4867,6 +4893,8 @@ const iconWarm = [];
 function warmIcon(url) { const p = new Image(); p.src = url; iconWarm.push(p); }
 // 直播图标地址: 带图标版本戳, 换图后戳变自动破缓存; 没戳的内置图走默认缓存。
 function liveIconUrl(s, mode, trim) { const stamp = s.iconStamp || PAGE_VER; return `${base}live-icon/${encodeURIComponent(s.id)}?v=${stamp}${mode ? '&mode=' + encodeURIComponent(mode) : ''}${trim ? '&trim=1' : ''}`; }
+// 电视端抓好落盘的直播帧快照; 取不到(404)前端退回头像海报。
+function liveFrameUrl(s) { const stamp = s.iconStamp || PAGE_VER; return `${base}live-frame/${encodeURIComponent(s.id)}?v=${stamp}`; }
 
 async function lay(params, done, fail) {
   try {
@@ -5394,7 +5422,7 @@ if (cachedActive === '1') {
 const startTab = (location.hash || '').slice(1) || (() => { try { return localStorage.getItem('aerial-tab'); } catch (e) { return null; } })();
 const initialTab = cachedActive === '1' ? 'more' : (startTab === 'more' ? 'home' : startTab);
 show(initialTab, true, 'startup');
-scrollerEl().addEventListener('scroll', () => { syncHeadScroll(); spyPrefsTab(); }, { passive: true });
+scrollerEl().addEventListener('scroll', () => { syncHeadScroll(); spyPrefsTab(); clampScroll(); }, { passive: true });
 syncHeadScroll();
 async function refresh() { try { state = await api('api/state'); render(); syncFocusClasses(); loadSaver(); } catch (e) { const m = String(e && e.message || e); try { localStorage.setItem('aerial-last-refresh-err', m); } catch (_) {} reportFeDiag('state', m); } }
 

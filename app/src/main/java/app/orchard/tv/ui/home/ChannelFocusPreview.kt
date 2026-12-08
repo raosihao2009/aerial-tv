@@ -140,6 +140,9 @@ fun ChannelFocusPreview(
         val w = Wallpapers.screenW.coerceAtLeast(1)
         val h = Wallpapers.screenH.coerceAtLeast(1)
         val covered = Images.cover(bmp, w, h)
+        // 落盘当前帧快照: 手机端垫图经本地接口取这同一张(手机 H5 跨源抓不到流帧)。
+        val frameId = playingSourceId ?: source?.id
+        if (frameId != null) runCatching { app.orchard.tv.apps.LiveAvatar.saveFrame(context, frameId, covered) }
         val frosted = Images.frost(covered)
         if (covered !== bmp) runCatching { covered.recycle() }
         runCatching { bmp.recycle() }

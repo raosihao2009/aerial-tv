@@ -46,6 +46,23 @@ object LiveAvatar {
     fun uploadFile(context: Context, id: String): File? =
         File(context.filesDir, "live_icon_$id.jpg").takeIf { it.exists() }
 
+    /** 直播帧快照文件: 电视端出帧后落盘, 供手机端垫图取同一张(手机 H5 跨源抓不到流帧)。 */
+    fun frameFile(context: Context, id: String): File = File(context.filesDir, "live_frame_$id.jpg")
+
+    /** 把当前直播帧(已裁剪铺满)压缩落盘; 失败静默, 手机端退回头像海报兜底。 */
+    fun saveFrame(context: Context, id: String, bmp: Bitmap) {
+        runCatching {
+            val scaled = if (bmp.width > 640) Bitmap.createScaledBitmap(bmp, 640, (640 * bmp.height / bmp.width), true) else bmp
+            FileOutputStream(frameFile(context, id)).use { scaled.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+            if (scaled !== bmp) scaled.recycle()
+        }
+    }
+
+    /** 清掉某路的帧快照(换地址/删除源时)。 */
+    fun invalidateFrame(context: Context, id: String) {
+        runCatching { frameFile(context, id).takeIf { it.exists() }?.delete() }
+    }
+
     fun hasUpload(context: Context, id: String): Boolean = uploadFile(context, id) != null
 
     fun hasAvatar(context: Context, id: String): Boolean = file(context, id) != null
