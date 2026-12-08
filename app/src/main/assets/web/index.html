@@ -760,8 +760,8 @@
   header.tab-more { padding-bottom: 5px; }
   /* 个性化各分类铺成一条纵向超长列表: 定位时顶部让出吸顶分类条高度。 */
   section[data-tab="more"] .pgroup { scroll-margin-top: 56px; }
-  /* 组头: 一条淡色圆角标题气泡, 内嵌徽章图标 + 标题, 整行居中; 下面卡片恢复白色气泡, 不再套外层大容器。 */
-  .pgroup-head { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 14px 4px 0; padding: 10px 14px; background: var(--fill); border-radius: 12px; }
+  /* 组头: 徽章图标 + 标题整行居中, 不套气泡条; 上下外边距一致。 */
+  .pgroup-head { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 14px 4px; padding: 0; }
   .pgroup-head .gh-badge { flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--card); color: var(--tint); }
   .pgroup-head .gh-badge svg { width: 17px; height: 17px; }
   .pgroup-head .gh-title { font-size: 15px; font-weight: 600; color: var(--label); }
@@ -937,7 +937,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1300;
+const PAGE_VER = 1301;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -3930,7 +3930,7 @@ function paintSubHeads() {
     const t = head.querySelector('.gh-title'); if (t) t.textContent = sub[LANG] || sub.en;
   };
   fill('wpHead', 'wallpaper', WP_SUB);
-  fill('svHead', 'saver', SV_SUB);
+  fill('svHead', 'wallpaper', SV_SUB);
 }
 function syncTabsActive() {
   const bar = $('#gtabs'); if (!bar) return;
