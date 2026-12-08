@@ -756,10 +756,9 @@
   /* 个性化(更多)页: 标题条下缘留 5px 缝, 与儿童长辈弹窗页签到首行卡片的间距一致;
      静态首卡与滚动滑过时都留这段背景空档, 不再贴死。 */
   header.tab-more { padding-bottom: 5px; }
-  /* 切到具体分类后折叠大标题分区: 分类条贴到内容顶, 不再靠滚动距离把大标题推出视口
-     (短分类内容撑不满、main 滚不动, 标题会被钳在顶部藏不住)。大标题与分类内容是两个分区。 */
-  header.folded { padding: 0 4px; }
-  header.folded .hrow { display: none; }
+  /* 个性化各分类内容区统一撑满一屏: 设置项少的分类下方留大片空白, 保证短分类也能滚到
+     分类条吸顶、标题可上滑回到, 不会因内容撑不满把标题钳在顶部。 */
+  section[data-tab="more"] .pgroup { min-height: calc(100vh - 150px); min-height: calc(100dvh - 150px); }
   /* 第一行: 返回箭头 / 图标 / 大标题, 普通流随正文滚动, 不吸顶。 */
   header .hrow { display: flex; align-items: center; gap: 10px; }
   /* 分类选项卡通栏条: 仅个性化页显示, 滑到顶部时吸顶; 大标题本身不吸顶, 随正文一起滚走。 */
@@ -932,7 +931,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1293;
+const PAGE_VER = 1294;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2115,8 +2114,6 @@ function show(next, keepScroll, reason) {
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.go === tab ? 'true' : 'false'));
   setTitle();
   document.querySelector('header').classList.toggle('tab-more', tab === 'more');
-  // 重新进入页面时恢复大标题分区; 折叠态只在点过具体分类后保持。
-  document.querySelector('header').classList.remove('folded');
   if (tab === 'home') placeShelves();   // measured while the tab shows
   if (tab === 'home') renderArrange();
   if (tab === 'live') renderLive();
@@ -2646,13 +2643,18 @@ function renderLive() {
 
   // —— 手机端内嵌直播: 跟随电视当前在播源, 壳解析候选, 网页 video + hls.js 一体化播放 ——
   const playingId = state.playingLiveId || '';
-  const playingSrc = playingId ? sources.find(s => s.id === playingId) : null;
+  const pendingId = state.pendingLiveId || '';
+  // 有待开播的新源且还没提交到在播源: 处于切源加载期。此时旧路不再重新挂载/起流, 避免把切换前的直播又加载一遍。
+  const switching = !!(pendingId && pendingId !== playingId);
+  const showId = switching ? pendingId : playingId;
+  const playingSrc = showId ? sources.find(s => s.id === showId) : null;
   const shellPlayer = !!(window.Android && Android.resolveLive);
   liveStageBox = null; liveVideo = null; livePoster = null;
   if (shellPlayer && playingSrc && playingSrc.url && String(playingSrc.url).trim()) {
-    const wasPlaying = livePlaybackId === playingSrc.id;
+    const wasPlaying = livePlaybackId === playingId;
     // 重建 stage 前先销毁上一路绑定; 已起播的路保留候选池, 恢复时直接挂新 video, 不重复走壳解析。
-    destroyLivePlayback(wasPlaying);
+    // 切源加载期不保留旧路候选, 防止旧候选被误挂回新 video。
+    destroyLivePlayback(switching ? false : wasPlaying);
     const card = el('div', 'list pcard live-card');
     const phead = el('div', 'phead');
     const stageName = el('span', 'stage-name', playingSrc.name || '');
@@ -2744,7 +2746,12 @@ function renderLive() {
       Android.resolveLive(JSON.stringify({ id: playingSrc.id, url: playingSrc.url }));
     };
 
-    if (wasPlaying && liveCands.length && !livePaused) {
+    if (switching) {
+      // 切源加载期: 等新流开播提交; 旧路保持销毁, 海报+转圈遮挡, 不重新挂载/起流旧路, 也不停壳在途解析。
+      livePlaying = true;
+      playBtn.style.display = '';
+      playBtn.classList.add('loading');
+    } else if (wasPlaying && liveCands.length && !livePaused) {
       // 候选仍在且未被主动暂停: 直接挂到新 video, 不重复走壳解析。
       livePlaying = true;
       playBtn.style.display = '';
@@ -3905,7 +3912,15 @@ function renderTabs() {
     b.setAttribute('aria-checked', g.key === prefsTab ? 'true' : 'false');
     b.appendChild(groupIcon(g.key));
     if (g.key === prefsTab) b.appendChild(el('span', 'glabel', g.title));
-    b.onclick = () => { if (prefsTab === g.key) return; prefsTab = g.key; applyPrefsTab(); renderTabs(); const h = document.querySelector('header'); if (h) h.classList.add('folded'); setScrollY(0); };
+    b.onclick = () => {
+      if (prefsTab === g.key) return;
+      const m = scrollerEl(), h = document.querySelector('header');
+      // 切换前是否还在标题区(标题可见、分类条未吸顶): 在标题则切完保留标题原位;
+      // 已吸顶则把分类条抬到内容顶、标题留在视口上方, 用户上滑仍可回到标题。标题本身永不隐藏。
+      const atTop = m && h ? m.scrollTop <= h.offsetHeight : true;
+      prefsTab = g.key; applyPrefsTab(); renderTabs();
+      setScrollY(atTop ? 0 : (h ? h.offsetHeight : 0));
+    };
     bar.appendChild(b);
   }
   applyPrefsTab();

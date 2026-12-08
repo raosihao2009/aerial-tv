@@ -786,6 +786,8 @@ class PhoneServer private constructor(private val context: Context, private val 
             .put("openFolderId", (HomeViewModel.instance?.overlay as? app.orchard.tv.Overlay.Folder)?.id ?: "")
             // 正在播放的源: 播放器在播才给 currentLiveSourceId, 否则空串; 供手机端区分「在看 / 焦点在预览卡 / 完全没看」三态。
             .put("playingLiveId", if (HomeViewModel.instance?.livePlaying == true) HomeViewModel.instance?.currentLiveSourceId ?: "" else "")
+            // 刚选中、还在等新流开播提交的源; 非空表示正在切源, 手机端切换期间不重新挂载/起流旧路。
+            .put("pendingLiveId", HomeViewModel.instance?.pendingLiveSourceId ?: "")
     }
 
     /** 生效图标的文件修改时间: 换图后时间戳变, 前端图标 URL 带新 stamp 破缓存; 走内置图为 0。 */
