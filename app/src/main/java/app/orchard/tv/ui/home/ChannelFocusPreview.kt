@@ -1751,7 +1751,9 @@ private suspend fun probeAndOrder(urls: List<String>, isBili: Boolean): List<Str
     }
     // 排序: 直连优先于 HLS; 同协议组内按延迟升序; 保留下标次序作兜底。
     // 冷却中(上一轮 403/坏 HTTP)的候选单独沉底, 不再被首路置顶规则顶回前面。
-    val cmp = compareBy({ if (urlProto(urls[it.first]) == "hls") 1 else 0 }, { it.second.latency }, { it.first })
+    val cmp = compareBy<Pair<Int, Probe>>(
+        { if (urlProto(urls[it.first]) == "hls") 1 else 0 }, { it.second.latency }, { it.first }
+    )
     val healthy = reachable.filter { !StreamHealth.cooling(urls[it.first]) }
     val cooled = reachable.filter { StreamHealth.cooling(urls[it.first]) }
     val ordered = healthy.sortedWith(cmp).map { urls[it.first] } +
