@@ -769,12 +769,25 @@ fun HomeScreen(
         // 避免远程切流后焦点被拽走、手机端跟着跳回应用菜单首页。
         val onLivePreview = focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0
         if (onLivePreview) {
-            DiagLog.i("控制中心调试: 焦点已在直播预览卡, 跳过拉回旧卡 focused=$focusedKey")
+            // 浮层刚关闭那一帧焦点可能还挂在浮层残留项上, 不能凭残留 focusedKey 直接放手:
+            // 焦点重搜的空档会被右上角首页胶囊抢走(#718)。先解除恢复按住窗口, 再补帧把
+            // 焦点显式钉回直播载体卡, 与「观看选源落焦载体卡」同一套请求方式。
+            val liveIdx = apps.indexOfFirst { it.packageName in AerialSettings.liveAppPackages }
             restoringFocus = false
             savedOverlayKey = null
             savedOverlayIndex = 0
             overlayFromCard = false
             backingSheet = false
+            if (liveIdx >= 0) {
+                var tries = 0
+                while (tries < 5) {
+                    focusApp(liveIdx)
+                    if (focusedKey == apps[liveIdx].key) break
+                    withFrameNanos { }
+                    tries++
+                }
+            }
+            DiagLog.i("控制中心调试: 钉回直播载体卡 idx=$liveIdx focused=$focusedKey")
             return@LaunchedEffect
         }
         val wanted = focusAfterOverlay

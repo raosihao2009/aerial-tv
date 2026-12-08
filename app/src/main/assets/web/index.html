@@ -937,7 +937,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1308;
+const PAGE_VER = 1309;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2049,6 +2049,7 @@ async function api(path, body) {
 }
 // 手机 WebView 侧的脚本/取数错误回传落后端诊断快照, 电视端 diag 报告能带出, 不必连电脑抓 console。
 function reportFeDiag(tag, msg) {
+  try { liveLog(tag, msg); } catch (_) {}
   try { fetch(base + 'api/diag-hook', { method: 'POST', body: 'FE-ERR ' + tag + ': ' + String(msg) }).catch(() => {}); } catch (_) {}
 }
 /* 守护模式专用链路, 不再复用通用 /api/prefs 的逐项兜底。 */
@@ -2217,6 +2218,15 @@ function navLog(ev) {
     navTrace.push(Math.round(performance.now()) + ' ' + ev + ' tab=' + tab +
       ' focusApp=' + (state && state.focusAppKey || '') + ' focusLive=' + (state && state.focusLiveId || ''));
     if (navTrace.length > 60) navTrace.shift();
+  } catch (e) {}
+}
+/* 直播起播链路轨迹: 自动分支/解析/候选/挂流/换路/看门狗/play 拒绝原因, 随导出 diag 一并带出,
+   不再只靠后端覆盖式 diag-hook 快照(会被自检整段冲掉)。 */
+const liveTrace = [];
+function liveLog(tag, msg) {
+  try {
+    liveTrace.push(Math.round(performance.now()) + ' [' + tag + '] ' + String(msg || ''));
+    if (liveTrace.length > 80) liveTrace.shift();
   } catch (e) {}
 }
 /* 弹窗打开时把顶部系统状态栏一起压成遮罩灰(与 .scrim 叠白底同色), 关闭后回到纯白;
@@ -2622,7 +2632,7 @@ function attachLiveCandidate() {
   video.muted = false;
   if (cand.kind === 'direct') {
     video.src = cand.url;
-    video.play().catch(() => nextLiveCandidate());
+    video.play().catch(e => { reportFeDiag('live-play-reject', cand.kind + ' ' + (e && e.name || '?')); nextLiveCandidate(); });
     return;
   }
   if (cand.kind === 'flv') {
@@ -2638,9 +2648,10 @@ function attachLiveCandidate() {
       flv.on(flvjs.Events.MEDIA_ATTACHED, () => { try { flv.load(); } catch (e) {} });
       // 只在网络/媒体致命错误才换路; 直播追边、短暂抖动等非致命 ERROR 不中断当前路。
       flv.on(flvjs.Events.ERROR, (type, detail) => {
+        reportFeDiag('live-flv-err', type + '/' + detail);
         if (detail === 'NETWORK_ERROR' || detail === 'MEDIA_ERROR') nextLiveCandidate();
       });
-      video.play().catch(() => nextLiveCandidate());
+      video.play().catch(e => { reportFeDiag('live-play-reject', cand.kind + ' ' + (e && e.name || '?')); nextLiveCandidate(); });
     } else {
       nextLiveCandidate();
     }
@@ -2657,11 +2668,11 @@ function attachLiveCandidate() {
     liveHls = hls;
     hls.loadSource(cand.url);
     hls.attachMedia(video);
-    hls.on(Hls.Events.MANIFEST_PARSED, () => { video.play().catch(() => nextLiveCandidate()); });
-    hls.on(Hls.Events.ERROR, (e, data) => { if (data && data.fatal) nextLiveCandidate(); });
+    hls.on(Hls.Events.MANIFEST_PARSED, () => { video.play().catch(e => { reportFeDiag('live-play-reject', cand.kind + ' ' + (e && e.name || '?')); nextLiveCandidate(); }); });
+    hls.on(Hls.Events.ERROR, (e, data) => { if (data && data.fatal) { reportFeDiag('live-hls-err', (data && data.type) + '/' + (data && data.details)); nextLiveCandidate(); } });
   } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
     video.src = cand.url;
-    video.play().catch(() => nextLiveCandidate());
+    video.play().catch(e => { reportFeDiag('live-play-reject', 'native-hls ' + (e && e.name || '?')); nextLiveCandidate(); });
   } else {
     nextLiveCandidate();
   }
@@ -4928,6 +4939,7 @@ $('#diagBtn').onclick = async () => {
       if (touchTrace.length) hookText += '--- touch trace ---\n' + touchTrace.join('\n') + '\n';
       if (sheetTrace.length) hookText += '--- sheet trace ---\n' + sheetTrace.join('\n') + '\n';
       if (navTrace.length) hookText += '--- nav trace ---\n' + navTrace.join('\n') + '\n';
+      if (liveTrace.length) hookText += '--- live trace ---\n' + liveTrace.join('\n') + '\n';
       diagText += '\n' + hookText;
       // 回传落后端快照, 下载/后端汇总的 diagnostics 报告也能带上壳链路状态。
       fetch(base + 'api/diag-hook', { method: 'POST', body: hookText }).catch(() => {});

@@ -41,6 +41,19 @@ object Diagnostics {
     /** 手机页(壳 WebView)回传的链路状态快照; 空串表示手机页尚未回传。诊断报告末尾附带。 */
     @Volatile var hookSnapshot: String = ""
 
+    /** 手机页逐条回传的 FE 打点(FE-ERR 前缀): 环形追加, 不被整段自检快照覆盖。 */
+    private val hookLines = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private const val HOOK_LINE_CAP = 80
+
+    fun appendHookLine(line: String) {
+        val t = line.trim()
+        if (t.isEmpty()) return
+        hookLines.add(t)
+        while (hookLines.size > HOOK_LINE_CAP) hookLines.removeAt(0)
+    }
+
+    fun hookLinesText(): String = hookLines.joinToString("\n")
+
 
     /** Packages Aerial looks for somewhere, by what they mean for it. */
     private val VENDOR_PACKAGES = listOf(
@@ -187,6 +200,15 @@ object Diagnostics {
             appendLine("**Shell hook**")
             appendLine("```")
             appendLine(hookSnapshot)
+            appendLine("```")
+        }
+        // FE 逐条打点(直播起播链路等): 独立环形缓冲, 不被上面整段自检快照覆盖。
+        val feLines = hookLinesText()
+        if (feLines.isNotEmpty()) {
+            appendLine()
+            appendLine("**FE live trace**")
+            appendLine("```")
+            appendLine(feLines)
             appendLine("```")
         }
 

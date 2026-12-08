@@ -132,7 +132,11 @@ class PhoneServer private constructor(private val context: Context, private val 
                 session.method == Method.POST && path == "/api/diag-hook" -> {
                     val len = session.headers["content-length"]?.toLongOrNull() ?: 0L
                     val body = if (len in 1..16384) readBody(session, len.toInt()) else ""
-                    if (body.isNotEmpty()) app.orchard.tv.system.Diagnostics.hookSnapshot = body
+                    if (body.isNotEmpty()) {
+                        // FE-ERR 开头是逐条打点, 进环形缓冲; 其余是整段自检快照, 覆盖保存。
+                        if (body.startsWith("FE-ERR ")) app.orchard.tv.system.Diagnostics.appendHookLine(body)
+                        else app.orchard.tv.system.Diagnostics.hookSnapshot = body
+                    }
                     json(JSONObject().put("ok", true))
                 }
                 // 手机端「更多 → 备份」: 下载整机备份(zip), 或上传一个备份包覆盖本机
