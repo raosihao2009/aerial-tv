@@ -937,7 +937,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1310;
+const PAGE_VER = 1311;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2200,6 +2200,10 @@ let livePaused = false;
 let liveResolveTimer = null;
 /* 本路起流是否已重试过解析一次: 避免解析挂死时无限重发。 */
 let liveResolveRetried = false;
+/* 本次起流是否来自用户手势(点击/刷新); 自动分支为 false。无手势起流先静音放行, 出帧后再尝试恢复声音。 */
+let liveGesture = false;
+/* 当前试播候选的通路(kind), 供看门狗/打点归类, 避免实例销毁后反推成 direct。 */
+let liveCurKind = '';
 function clearResolveTimer() { if (liveResolveTimer) { clearTimeout(liveResolveTimer); liveResolveTimer = null; } }
 function sheetLog(ev, src) {
   try {
@@ -2490,6 +2494,8 @@ function armLiveFrameProbe() {
     if (poster) poster.classList.add('off');
     video.classList.add('ready');
     if (playBtn) { playBtn.classList.remove('loading'); playBtn.style.display = 'none'; }
+    // 无手势自动起流以静音放行; 出帧后不自动解除(避免二次策略挂起), 声音由用户点声音键开启。
+    if (!liveGesture && video.muted) reportFeDiag('live-auto-muted', 'autoplay muted until unmute');
   };
   const framesNow = () => {
     try { const q = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null; return q ? q.totalVideoFrames : -1; }
@@ -2500,7 +2506,7 @@ function armLiveFrameProbe() {
   let lastPos = -1, lastAliveAt = 0, deadStreak = 0, wdFrames = framesNow();
   const NO_VIDEO_TIMEOUT_MS = 7000;
   const sample = () => {
-    const proto = liveFlv ? 'flv' : (liveHls ? 'hls' : 'direct');
+    const proto = liveCurKind || (liveFlv ? 'flv' : (liveHls ? 'hls' : 'direct'));
     const t = video.currentTime || 0;
     const vw = video.videoWidth || 0, vh = video.videoHeight || 0;
     const frames = framesNow();
@@ -2645,10 +2651,35 @@ window.__onLiveCandidates = function(id, arr) {
   attachLiveCandidate();
 };
 
+/* video 状态观测: 记录元数据就绪/可播/播放/缓冲等待/错误/停滞, 配合 readyState/networkState 定位卡在哪一环。 */
+const liveVideoState = (video, cand) => {
+  const tag = cand.kind || 'direct';
+  const snap = (ev) => {
+    let err = '';
+    try { if (video.error) err = ' err=' + video.error.code; } catch (e) {}
+    reportFeDiag('live-vstate', `${ev} ${tag} rs=${video.readyState} ns=${video.networkState} ${video.videoWidth}x${video.videoHeight}${err}`);
+  };
+  ['loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'error', 'suspend'].forEach(ev => {
+    try { video.removeEventListener(ev, snap); video.addEventListener(ev, snap); } catch (e) {}
+  });
+};
+/* 统一起播: 记 play promise 三态(成功/拒绝); 无手势起流已在 attach 处先静音放行。 */
+const livePlayVideo = (video, cand) => {
+  let p = null;
+  try { p = video.play(); } catch (e) { reportFeDiag('live-play-reject', (cand.kind || 'direct') + ' sync ' + (e && e.name || '?')); nextLiveCandidate(); return null; }
+  if (p && p.then) {
+    p.then(() => reportFeDiag('live-play-ok', cand.kind || 'direct'))
+     .catch(e => { reportFeDiag('live-play-reject', (cand.kind || 'direct') + ' ' + (e && e.name || '?')); nextLiveCandidate(); });
+  }
+  return p;
+};
+
 function attachLiveCandidate() {
   if (!liveVideo || liveCandIdx >= liveCands.length) { showLivePoster(); return; }
   const cand = liveCands[liveCandIdx];
   const video = liveVideo;
+  liveCurKind = cand.kind;
+  liveVideoState(video, cand);
   if (liveHls) { try { liveHls.destroy(); } catch (e) {} liveHls = null; }
   if (liveFlv) { try { liveFlv.destroy(); } catch (e) {} liveFlv = null; }
   // 挂新路前先回盖海报、撤 video ready: 上一路若已出帧, 换路销毁缓冲的间隙不能露出内核默认大圆。
@@ -2660,11 +2691,12 @@ function attachLiveCandidate() {
   livePlayBtn = pb;
   // 每路候选重新挂载首帧探测, 旧监听先清理, 避免上一路残留事件误撤遮挡。
   armLiveFrameProbe();
-  reportFeDiag('live-attach', `idx=${liveCandIdx}/${liveCands.length} proto=${cand.kind} codec=${cand.codec || '-'}`);
-  video.muted = false;
+  reportFeDiag('live-attach', `idx=${liveCandIdx}/${liveCands.length} proto=${cand.kind} codec=${cand.codec || '-'} gesture=${liveGesture}`);
+  // 无手势自动起流先静音放行(避开自动播放策略挂起); 手势起流保留用户音量偏好。自动静音出帧后不自动解除, 由用户点声音键开启。
+  video.muted = !liveGesture;
   if (cand.kind === 'direct') {
     video.src = cand.url;
-    video.play().catch(e => { reportFeDiag('live-play-reject', cand.kind + ' ' + (e && e.name || '?')); nextLiveCandidate(); });
+    livePlayVideo(video, cand);
     return;
   }
   if (cand.kind === 'flv') {
@@ -2683,7 +2715,7 @@ function attachLiveCandidate() {
         reportFeDiag('live-flv-err', type + '/' + detail);
         if (detail === 'NETWORK_ERROR' || detail === 'MEDIA_ERROR') nextLiveCandidate();
       });
-      video.play().catch(e => { reportFeDiag('live-play-reject', cand.kind + ' ' + (e && e.name || '?')); nextLiveCandidate(); });
+      livePlayVideo(video, cand);
     } else {
       reportFeDiag('live-degrade', `flv-unsupported codec=${cand.codec || '-'}`);
       nextLiveCandidate();
@@ -2699,13 +2731,27 @@ function attachLiveCandidate() {
       lowLatencyMode: true,
     });
     liveHls = hls;
+    let fragCount = 0;
     hls.loadSource(cand.url);
     hls.attachMedia(video);
-    hls.on(Hls.Events.MANIFEST_PARSED, () => { video.play().catch(e => { reportFeDiag('live-play-reject', cand.kind + ' ' + (e && e.name || '?')); nextLiveCandidate(); }); });
-    hls.on(Hls.Events.ERROR, (e, data) => { if (data && data.fatal) { reportFeDiag('live-hls-err', (data && data.type) + '/' + (data && data.details)); nextLiveCandidate(); } });
+    hls.on(Hls.Events.MANIFEST_PARSED, (ev, data) => {
+      const lv = (data && data.levels && data.levels[0]) || {};
+      reportFeDiag('live-hls-manifest', `levels=${(data && data.levels && data.levels.length) || 0} first=${lv.height || '-'}p/${lv.bitrate || '-'} ${lv.videoCodec || lv.codec || '-'}`);
+      livePlayVideo(video, cand);
+    });
+    hls.on(Hls.Events.LEVEL_LOADED, () => { reportFeDiag('live-hls-level', 'loaded'); });
+    hls.on(Hls.Events.FRAG_LOADED, () => {
+      fragCount++;
+      if (fragCount === 1 || fragCount === 3 || fragCount === 10) reportFeDiag('live-hls-frag', `#${fragCount}`);
+    });
+    hls.on(Hls.Events.ERROR, (ev, data) => {
+      const resp = data && data.response ? ` http=${data.response.code}` : '';
+      reportFeDiag('live-hls-err', `${data && data.type}/${data && data.details} fatal=${!!(data && data.fatal)}${resp}`);
+      if (data && data.fatal) nextLiveCandidate();
+    });
   } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
     video.src = cand.url;
-    video.play().catch(e => { reportFeDiag('live-play-reject', 'native-hls ' + (e && e.name || '?')); nextLiveCandidate(); });
+    livePlayVideo(video, cand);
   } else {
     reportFeDiag('live-degrade', `hls-unsupported/native-missing codec=${cand.codec || '-'}`);
     nextLiveCandidate();
@@ -2847,7 +2893,7 @@ function renderLive() {
     // 刷新: 重新解析拉取最新流。
     const refresh = mkMetaBtn(t('refresh'));
     refresh.btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v5h-5"/></svg>';
-    refresh.wrap.onclick = e => { e.stopPropagation(); startPlayback(); };
+    refresh.wrap.onclick = e => { e.stopPropagation(); startPlayback(true); };
     metaRight.append(mute.wrap, dan.wrap, auto.wrap, refresh.wrap);
     stageMeta.append(metaRight);
     stage.appendChild(stageBox); stage.appendChild(stageMeta);
@@ -2865,7 +2911,8 @@ function renderLive() {
     armLiveFrameProbe();
 
     // 重新解析拉取最新流: 清旧候选与旧 hls, 进加载转圈态。
-    const startPlayback = () => {
+    const startPlayback = (gesture) => {
+      liveGesture = gesture === true;
       livePlaybackId = playingSrc.id;
       liveShown = false;
       liveCands = []; liveCandIdx = 0;
@@ -2919,12 +2966,12 @@ function renderLive() {
     } else if (wasPlaying && !livePaused) {
       // 候选已丢: 重新解析恢复这一路。
       livePlaying = true;
-      startPlayback();
+      startPlayback(false);
     } else if (!livePaused && autoOn) {
       // 自动播放: 进预览即起流; 延后一帧让 video 先完成布局, 避开同帧初始化 hls/flv+MSE 的竞争。
       reportFeDiag('live-auto', `id=${playingSrc.id}`);
       livePlaying = true;
-      requestAnimationFrame(() => { if (livePlaying && !livePaused) startPlayback(); });
+      requestAnimationFrame(() => { if (livePlaying && !livePaused) startPlayback(false); });
     } else {
       // 新源尚未点击, 或处于被暂停遮挡态: 先停掉壳上一路, 回到占位。
       if (window.Android && Android.stopLive) Android.stopLive();
@@ -2936,7 +2983,7 @@ function renderLive() {
       livePaused = false;
       livePlaybackId = playingSrc.id;
       livePlaying = true;
-      startPlayback();
+      startPlayback(true);
     };
   } else {
     destroyLivePlayback();
