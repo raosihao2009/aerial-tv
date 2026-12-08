@@ -520,7 +520,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                             val overrides = org.json.JSONObject(prefs.getString("overrides", "{}") ?: "{}")
                             val o = overrides.optJSONObject(id) ?: org.json.JSONObject()
                             oldUrl = o.optString("url", "")
-                            f["name"]?.let { o.put("name", it) }
+                            f["name"]?.takeIf { it.isNotBlank() }?.let { o.put("name", it.trim()) }
                             f["url"]?.let { o.put("url", it.trim()) }
                             overrides.put(id, o)
                             prefs.edit().putString("overrides", overrides.toString()).apply()

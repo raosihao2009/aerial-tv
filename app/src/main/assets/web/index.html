@@ -756,9 +756,10 @@
   /* 个性化(更多)页: 标题条下缘留 5px 缝, 与儿童长辈弹窗页签到首行卡片的间距一致;
      静态首卡与滚动滑过时都留这段背景空档, 不再贴死。 */
   header.tab-more { padding-bottom: 5px; }
-  /* 个性化各分类内容区统一撑满一屏: 设置项少的分类下方留大片空白, 保证短分类也能滚到
-     分类条吸顶、标题可上滑回到, 不会因内容撑不满把标题钳在顶部。 */
-  section[data-tab="more"] .pgroup { min-height: calc(100vh - 150px); min-height: calc(100dvh - 150px); }
+  /* 个性化各分类内容区统一撑满一屏: 设置项少的分类下方留大片空白。留白必须够一整屏,
+     总高才会超过视口、留出把标题区滚出的距离, 分类条才有空间吸顶; 若按视口减标题高留空,
+     短分类总高几乎等于一屏、可滚距离趋近 0, 分类条贴不到顶。 */
+  section[data-tab="more"] .pgroup { min-height: 100vh; min-height: 100dvh; }
   /* 第一行: 返回箭头 / 图标 / 大标题, 普通流随正文滚动, 不吸顶。 */
   header .hrow { display: flex; align-items: center; gap: 10px; }
   /* 分类选项卡通栏条: 仅个性化页显示, 滑到顶部时吸顶; 大标题本身不吸顶, 随正文一起滚走。 */
@@ -931,7 +932,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1294;
+const PAGE_VER = 1295;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2121,6 +2122,8 @@ function show(next, keepScroll, reason) {
   if (prefsTimer) { clearInterval(prefsTimer); prefsTimer = 0; }
   // 这一页要跟着电视走: 电视面板上改了, 手机上三秒内就该看到。
   if (tab === 'more') { loadPrefs(); wireUpdate(); prefsTimer = setInterval(loadPrefs, 3000);
+    // 首份个性化内容渲染完后, 再恢复一次上次记下的标题滚动位(仅一次)。
+    moreRestorePending = !!scrolls['more'];
     // 列表可能在隐藏页签里建好、定位被浏览器忽略; 个性化可见后再按当前分组重定位一次,
     // 避免 Tab 高亮在动态组、列表却停在照片首部。
     if (wpLocate) { requestAnimationFrame(() => requestAnimationFrame(wpLocate)); setTimeout(wpLocate, 120); } }
@@ -2521,7 +2524,7 @@ function destroyLivePlayback(keepCands) {
   if (liveHls) { try { liveHls.destroy(); } catch (e) {} liveHls = null; }
   if (liveFlv) { try { liveFlv.destroy(); } catch (e) {} liveFlv = null; }
   if (liveVideo) {
-    try { liveVideo.pause(); liveVideo.removeAttribute('src'); liveVideo.load(); } catch (e) {}
+    try { liveVideo.muted = true; liveVideo.pause(); liveVideo.removeAttribute('src'); liveVideo.load(); } catch (e) {}
   }
   if (!keepCands) { liveCands = []; liveCandIdx = 0; livePaused = false; }
   livePlaying = false;
@@ -2746,7 +2749,10 @@ function renderLive() {
       Android.resolveLive(JSON.stringify({ id: playingSrc.id, url: playingSrc.url }));
     };
 
-    if (switching) {
+    if (tab !== 'live') {
+      // 不在直播页: 后台轮询重渲染不得自动起流/挂载候选, 否则声音会泄露到应用菜单/个性化。
+      if (window.Android && Android.stopLive) Android.stopLive();
+    } else if (switching) {
       // 切源加载期: 等新流开播提交; 旧路保持销毁, 海报+转圈遮挡, 不重新挂载/起流旧路, 也不停壳在途解析。
       livePlaying = true;
       playBtn.style.display = '';
@@ -3036,11 +3042,13 @@ function liveSheet(s) {
     nm.appendChild(el('div', 'ptitle', t('sheet_name_h')));
     nm.appendChild(el('p', 'pdesc', protected_ ? '央视网快看不允许修改。' : t('sheet_name_desc_live')));
     const nf = el('form', 'pfield');
-    const input = el('input'); input.type = 'text'; input.value = s.name; input.maxLength = 24;
-    // 占位直接显示主播 B 站昵称本身(不是提示句); 留空也能保存, 后端用主播名兜底。
-    input.placeholder = s.upName || ''; input.disabled = protected_;
+    const input = el('input'); input.type = 'text'; input.maxLength = 24;
+    // 对齐应用菜单详情: 不把主播名/默认名主动填进输入框, 框保持空; 占位显示当前生效名(主播昵称优先, 预设名兜底)。
+    // 留空提交时后端沿用/兜底为主播名, 不等于清空名字。
+    input.value = '';
+    input.placeholder = s.upName || s.name || ''; input.disabled = protected_;
     const save = el('button', 'psave', t('save')); save.type = 'submit';
-    const syncN = () => save.disabled = protected_ || input.value.trim() === s.name;
+    const syncN = () => save.disabled = protected_;
     input.oninput = () => { syncN(); syncU(); }; syncN();
     nf.append(input, save); nm.appendChild(nf);
 
@@ -3051,7 +3059,7 @@ function liveSheet(s) {
     const af = el('form', 'pfield');
     const uinput = el('input'); uinput.type = 'text'; uinput.value = s.url; uinput.placeholder = 'B站链接或m3u8地址'; uinput.disabled = protected_;
     const usave = el('button', 'psave', t('save')); usave.type = 'submit';
-    const syncU = () => usave.disabled = protected_ || !input.value.trim() || uinput.value.trim() === (s.url || '');
+    const syncU = () => usave.disabled = protected_ || uinput.value.trim() === (s.url || '');
     uinput.oninput = syncU; syncU();
     af.append(uinput, usave); ad.appendChild(af);
 
@@ -3497,6 +3505,8 @@ function renderMore() {
 }
 /* ---- 个性化设置: 服务端发来的那一份(和电视面板一一对应) ---- */
 let prefs = null, prefsJson = '', prefsTimer = 0;
+// 进入个性化后, 等首份内容渲染完再恢复上次记下的标题滚动位; 只补这一次, 轮询重建不再把位置拽回旧记忆。
+let moreRestorePending = false;
 async function loadPrefs() {
   bootPrefsReady = true; maybeLiftBootVeil();
   try {
@@ -3949,6 +3959,11 @@ function renderPrefs() {
     if (g.key === 'home') host.appendChild(hiddenCardsEntry());
   }
   renderTabs();
+  if (moreRestorePending) {
+    moreRestorePending = false;
+    const y = scrolls['more'];
+    if (y) requestAnimationFrame(() => requestAnimationFrame(() => setScrollY(y)));
+  }
 }
 
 /* 关于 Aerial: 和电视面板同一套更新逻辑(Updates), 手机上只负责显示状态、按下这两颗按钮。
