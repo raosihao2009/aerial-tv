@@ -937,7 +937,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1306;
+const PAGE_VER = 1307;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2195,6 +2195,11 @@ let livePlaying = false;
 let liveShown = false;
 /* 是否被用户点击/切后台主动暂停回占位; 再点会重新解析加载最新流。 */
 let livePaused = false;
+/* 壳解析等待超时计时器; 解析迟迟不回包时兜底重试一次, 再超时回海报。 */
+let liveResolveTimer = null;
+/* 本路起流是否已重试过解析一次: 避免解析挂死时无限重发。 */
+let liveResolveRetried = false;
+function clearResolveTimer() { if (liveResolveTimer) { clearTimeout(liveResolveTimer); liveResolveTimer = null; } }
 function sheetLog(ev, src) {
   try {
     const live = (state && (state.focusLiveId || state.playingLiveId || state.selectedLiveId)) || 'none';
@@ -2562,6 +2567,7 @@ function armLiveFrameProbe() {
 /* 销毁当前 hls 实例与 video 绑定, 清空候选池; 重建 stage / 切源 / 离页时调用。
    keepCands=true 时保留候选池(页面重建恢复已起播的路, 直接挂新 video, 不重复走壳解析)。 */
 function destroyLivePlayback(keepCands) {
+  clearResolveTimer();
   if (frameProbeCleanup) { try { frameProbeCleanup(); } catch (e) {} frameProbeCleanup = null; }
   if (liveHls) { try { liveHls.destroy(); } catch (e) {} liveHls = null; }
   if (liveFlv) { try { liveFlv.destroy(); } catch (e) {} liveFlv = null; }
@@ -2589,8 +2595,10 @@ window.addEventListener('pagehide', pauseLiveOnHide);
 /* 壳解析回包: 仅当仍是当前手动起播的源才挂流, 过期结果丢弃。 */
 window.__onLiveCandidates = function(id, arr) {
   if (id !== livePlaybackId) return;
+  clearResolveTimer();
   liveCands = Array.isArray(arr) ? arr : [];
   liveCandIdx = 0;
+  reportFeDiag('live-cands', `id=${id} n=${liveCands.length}`);
   if (!liveCands.length) { showLivePoster(); return; }
   attachLiveCandidate();
 };
@@ -2610,6 +2618,7 @@ function attachLiveCandidate() {
   livePlayBtn = pb;
   // 每路候选重新挂载首帧探测, 旧监听先清理, 避免上一路残留事件误撤遮挡。
   armLiveFrameProbe();
+  reportFeDiag('live-attach', `idx=${liveCandIdx}/${liveCands.length} proto=${cand.kind}`);
   video.muted = false;
   if (cand.kind === 'direct') {
     video.src = cand.url;
@@ -2660,6 +2669,7 @@ function attachLiveCandidate() {
 
 function nextLiveCandidate() {
   liveCandIdx++;
+  reportFeDiag('live-next', `idx=${liveCandIdx}/${liveCands.length}`);
   if (liveCandIdx < liveCands.length) attachLiveCandidate();
   else showLivePoster();
 }
@@ -2814,6 +2824,8 @@ function renderLive() {
       livePlaybackId = playingSrc.id;
       liveShown = false;
       liveCands = []; liveCandIdx = 0;
+      liveResolveRetried = false;
+      clearResolveTimer();
       if (liveHls) { try { liveHls.destroy(); } catch (e) {} liveHls = null; }
       if (liveFlv) { try { liveFlv.destroy(); } catch (e) {} liveFlv = null; }
       // 清掉旧首帧探测监听, 解析等待期不让上一路残留的 playing/timeupdate 事件误撤海报。
@@ -2823,7 +2835,26 @@ function renderLive() {
       video.classList.remove('ready');
       playBtn.style.display = '';
       playBtn.classList.add('loading');
+      reportFeDiag('live-resolve', `req id=${playingSrc.id}`);
       Android.resolveLive(JSON.stringify({ id: playingSrc.id, url: playingSrc.url }));
+      // 解析等待兜底: 10s 仍未回候选, 重发一次解析; 再超时则回海报, 不干等遮罩转圈。
+      const RESOLVE_TIMEOUT_MS = 10000;
+      const armResolveTimeout = () => {
+        clearResolveTimer();
+        liveResolveTimer = setTimeout(() => {
+          if (liveShown || liveCands.length || livePaused) return;
+          if (!liveResolveRetried) {
+            liveResolveRetried = true;
+            reportFeDiag('live-resolve-timeout', `id=${livePlaybackId} retry`);
+            if (window.Android && Android.resolveLive) Android.resolveLive(JSON.stringify({ id: livePlaybackId, url: playingSrc.url }));
+            armResolveTimeout();
+          } else {
+            reportFeDiag('live-resolve-timeout', `id=${livePlaybackId} give-up`);
+            showLivePoster();
+          }
+        }, RESOLVE_TIMEOUT_MS);
+      };
+      armResolveTimeout();
     };
 
     if (tab !== 'live') {
@@ -2846,6 +2877,7 @@ function renderLive() {
       startPlayback();
     } else if (!livePaused && autoOn) {
       // 自动播放: 进预览即起流; 延后一帧让 video 先完成布局, 避开同帧初始化 hls/flv+MSE 的竞争。
+      reportFeDiag('live-auto', `id=${playingSrc.id}`);
       livePlaying = true;
       requestAnimationFrame(() => { if (livePlaying && !livePaused) startPlayback(); });
     } else {
