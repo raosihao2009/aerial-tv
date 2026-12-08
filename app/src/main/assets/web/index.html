@@ -926,7 +926,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1290;
+const PAGE_VER = 1291;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2447,12 +2447,31 @@ function armLiveFrameProbe() {
     video.classList.add('ready');
     if (playBtn) { playBtn.classList.remove('loading'); playBtn.style.display = 'none'; }
   };
-  let lastT = video.currentTime || 0, push = 0;
+  const framesNow = () => {
+    try { const q = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null; return q ? q.totalVideoFrames : -1; }
+    catch (e) { return -1; }
+  };
+  let lastT = video.currentTime || 0, push = 0, lastFrames = framesNow(), loggedNoVideo = false;
   const onTime = () => {
     if (liveShown) return;
+    const proto = liveFlv ? 'flv' : (liveHls ? 'hls' : 'direct');
     const t = video.currentTime || 0;
-    if (t > lastT + 0.12 && video.readyState >= 2) push++; else push = 0;
+    const vw = video.videoWidth || 0, vh = video.videoHeight || 0;
+    const frames = framesNow();
+    const hasQuality = frames >= 0;
+    const frameGrew = hasQuality && lastFrames >= 0 && frames > lastFrames;
+    lastFrames = frames;
+    // 音频先行时 currentTime 照样推进、readyState 也能到 2, 但视频轨还没激活: 尺寸为 0、解码帧数不涨。
+    // 这种情况不能撤海报, 否则露出 video 内核默认大圆三角(声音在播、画面没出)。
+    // 有帧质量接口时以帧数增长为准(避开上一路残留尺寸/残留计数); 无接口的老 WebView 退回尺寸判定。
+    const videoActive = vw > 0 && vh > 0 && (hasQuality ? frameGrew : true);
+    if (t > lastT + 0.12 && video.readyState >= 2 && videoActive) push++; else push = 0;
     lastT = t;
+    // 观测: 已出声/进度在走但视频轨始终没出帧, 记一条便于真机定位是解码还是编码兼容问题。
+    if (!loggedNoVideo && t > 0.8 && video.readyState >= 2 && !videoActive) {
+      loggedNoVideo = true;
+      reportFeDiag('live-no-video', `${proto} t=${t.toFixed(2)} rs=${video.readyState} ${vw}x${vh} frames=${frames}`);
+    }
     if (push >= 2) markShown();
   };
   const onPlaying = () => { if (!liveShown) onTime(); };
