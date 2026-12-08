@@ -271,6 +271,7 @@ fun ChannelFocusPreview(
         fallbackLabel: String? = null,
         oldLabel: String? = null,
         decodeFail: Boolean = false,
+        httpRejected: Boolean = false,
     ): String {
         val sourceName = source?.name ?: "该源"
         // 这里是拼文案, 不做连通性探测(探测会阻塞几百毫秒), 只看系统的 VALIDATED 位
@@ -281,12 +282,15 @@ fun ChannelFocusPreview(
         val offMsg = if (hasOld) "「$sourceName」已下播，请继续观看「$keepWatching」" else "「$sourceName」已下播，请观看「${fallbackLabel ?: "备用源"}」"
         // 解码失败不是地址问题: 源还在开播, 只是这台机器解不出画面, 不能说"地址可能失效"
         val decMsg = if (hasOld) "「$sourceName」的画面暂时无法解码，请继续观看「$keepWatching」" else "「$sourceName」的画面暂时无法解码，请观看「${fallbackLabel ?: "备用源"}」"
+        // 403/节点拒绝: 源仍在开播, 只是这一节点/码率当前被拒, 不等于地址失效; 换线路/换源即可恢复。
+        val rejMsg = if (hasOld) "「$sourceName」暂时无法播放，已切换线路，请继续观看「$keepWatching」" else "「$sourceName」暂时无法播放，请观看「${fallbackLabel ?: "备用源"}」"
         val badMsg = if (hasOld) "「$sourceName」的直播地址可能失效了，请继续观看「$keepWatching」" else "「$sourceName」的直播地址可能失效了，请检查"
         return when {
             netOffline -> netMsg
             offline -> offMsg
             urlEmpty -> "「$sourceName」暂未设置直播地址"
             decodeFail -> decMsg
+            httpRejected -> rejMsg
             else -> badMsg
         }
     }
@@ -1042,7 +1046,7 @@ fun ChannelFocusPreview(
                 setLoading(false, "起流超时")
                 val offline = withContext(Dispatchers.IO) { checkIfOffline(source, context) }
                 val target = pickNextLiveOrLeave(source?.id, offline)
-                if (target != null) showToast(failureToast(offline = offline, hasOld = player != null, fallbackLabel = target, oldLabel = currentPlayingName))
+                if (target != null) showToast(failureToast(offline = offline, hasOld = player != null, fallbackLabel = target, oldLabel = currentPlayingName, httpRejected = lastErrorIsBadHttp))
                 suppressSwitchToast = false
             }
         }
@@ -1159,6 +1163,9 @@ fun ChannelFocusPreview(
                 val httpProbe = extractHttpError(error)
                 val segment404 = httpProbe != null && httpProbe.responseCode == 404 && !httpProbe.isManifest
                 lastErrorIsBadHttp = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && !segment404
+                // 坏 HTTP 状态(403/4xx, 非切片 404): 这条 URL 记入冷却, 后续轮换/重载直接跳过,
+                // 不在同一被拒节点上反复重试耗满起流超时。签名过期整批被拒另有清缓存重拉兜底。
+                if (lastErrorIsBadHttp) StreamHealth.markBad(httpProbe?.url)
                 val cause = error.cause?.let { " cause=${it.javaClass.simpleName}: ${it.message}" } ?: ""
                 DiagLog.i("播放器错误: ${error.errorCodeName}(${error.errorCode}) ${error.message ?: ""}$cause, 第 $retryCount 次重试 url=${uriTail(httpProbe?.url)}")
                 if (segment404) DiagLog.i("播放器错误: 切片 404(清单仍在), 按瞬时抖动换候选, 不判整路失效 url=${httpProbe?.url}")
@@ -1242,7 +1249,7 @@ fun ChannelFocusPreview(
                             playingSourceId?.let { onRevert(it) }
                             // 旧源仍在健康出流: 不弹失效提示, 静默退回; 旧源也不稳才告知。
                             if (!oldSourceHealthy()) {
-                                showToast(failureToast(offline = offline, hasOld = true, oldLabel = currentPlayingName, decodeFail = fatalDecoder))
+                                showToast(failureToast(offline = offline, hasOld = true, oldLabel = currentPlayingName, decodeFail = fatalDecoder, httpRejected = lastErrorIsBadHttp))
                             }
                             onRevertFail()
                             onStatusRefresh()
@@ -1252,7 +1259,7 @@ fun ChannelFocusPreview(
                             setLoading(false, "错误换下一个可用源")
                             DiagLog.i("播放器错误: 当前源失败, 切换到下一个可用源(旧源已下播=${oldSourceOffline()})")
                             val target = pickNextLiveOrLeave(source?.id, offline || oldSourceOffline())
-                            if (target != null) showToast(failureToast(offline = offline || oldSourceOffline(), hasOld = false, fallbackLabel = target, decodeFail = fatalDecoder))
+                            if (target != null) showToast(failureToast(offline = offline || oldSourceOffline(), hasOld = false, fallbackLabel = target, decodeFail = fatalDecoder, httpRejected = lastErrorIsBadHttp))
                         }
                         suppressSwitchToast = false
                         return@launch
@@ -1743,9 +1750,12 @@ private suspend fun probeAndOrder(urls: List<String>, isBili: Boolean): List<Str
         return urls
     }
     // 排序: 直连优先于 HLS; 同协议组内按延迟升序; 保留下标次序作兜底。
-    val ordered = reachable.sortedWith(
-        compareBy({ if (urlProto(urls[it.first]) == "hls") 1 else 0 }, { it.second.latency }, { it.first })
-    ).map { urls[it.first] }
+    // 冷却中(上一轮 403/坏 HTTP)的候选单独沉底, 不再被首路置顶规则顶回前面。
+    val cmp = compareBy({ if (urlProto(urls[it.first]) == "hls") 1 else 0 }, { it.second.latency }, { it.first })
+    val healthy = reachable.filter { !StreamHealth.cooling(urls[it.first]) }
+    val cooled = reachable.filter { StreamHealth.cooling(urls[it.first]) }
+    val ordered = healthy.sortedWith(cmp).map { urls[it.first] } +
+        cooled.sortedWith(cmp).map { urls[it.first] }
     val unreachable = probed.filter { !it.second.reachable }.map { urls[it.first] }
     // 逐路打点: 协议/编码/host末段/响应码/延迟, 便于离线核对 FLV 各路是被拒还是解不了。
     for ((i, p) in probed) {
@@ -1754,8 +1764,9 @@ private suspend fun probeAndOrder(urls: List<String>, isBili: Boolean): List<Str
             (if (p.reachable) "${p.latency}ms" else "不可达"))
     }
     DiagLog.event("直播预览: 探速完成 ${reachable.size}/${urls.size} 路可达")
+    val firstCooling = urls.firstOrNull()?.let { StreamHealth.cooling(it) } ?: false
     val firstReachable = probed.first().second.reachable
-    return if (firstReachable) {
+    return if (firstReachable && !firstCooling) {
         listOf(urls.first()) + ordered.filter { it != urls.first() } + unreachable
     } else {
         ordered + unreachable
