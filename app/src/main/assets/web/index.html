@@ -937,7 +937,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1305;
+const PAGE_VER = 1306;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -3911,15 +3911,17 @@ const GROUP_ICONS = {
   wallpaper: 'M180-120q-24 0-42-18t-18-42v-600q0-24 18-42t42-18h600q24 0 42 18t18 42v600q0 24-18 42t-42 18H180Zm86-157h429q9 0 13-8t-1-16L590-457q-5-6-12-6t-12 6L446-302l-81-111q-5-6-12-6t-12 6l-86 112q-6 8-2 16t13 8Z',
   saver: 'M480-120q-75 0-127.5-52.5T300-300q0-75 52.5-127.5T480-480q75 0 127.5 52.5T660-300q0 75-52.5 127.5T480-120Zm0-330v150l105 63-15 25-120-72v-166h30Z',
   family: 'm439-442-79-79q-9-9-22-9t-22 9q-9 9-9 22t9 22l99 100q9 9 21 9t21-9l186-186q9-9 9-21.5t-9-20.5q-8-8-21-7.5t-21 8.5L439-442Zm41 358q-5 0-9.5-1t-9.5-3q-139-47-220-168.5T160-523v-196q0-19 11-34.5t28-22.5l260-97q11-4 21-4t21 4l260 97q17 7 28 22.5t11 34.5v196q0 145-81 266.5T499-88q-5 2-9.5 3t-9.5 1Z',
+  // 与电视端 GlyphPaths.INFO 同形: 实心圆环 + 实心点 + 实心竖条(填充 glyph), 不用线框。
+  info: 'M483.18-280q12.82 0 21.32-8.63 8.5-8.62 8.5-21.37v-180q0-12.75-8.68-21.38-8.67-8.62-21.5-8.62-12.82 0-21.32 8.62-8.5 8.63-8.5 21.38v180q0 12.75 8.68 21.37 8.67 8.63 21.5 8.63Zm-3.2-314q14.02 0 23.52-9.2T513-626q0-14.45-9.48-24.22-9.48-9.78-23.5-9.78t-23.52 9.78Q447-640.45 447-626q0 13.6 9.48 22.8 9.48 9.2 23.5 9.2Zm.29 514q-82.74 0-155.5-31.5Q252-143 197.5-197.5t-86-127.34Q80-397.68 80-480.5t31.5-155.66Q143-709 197.5-763t127.34-85.5Q397.68-880 480.5-880t155.66 31.5Q709-817 763-763t85.5 127Q880-563 880-480.27q0 82.74-31.5 155.5Q817-252 763-197.68q-54 54.31-127 86Q563-80 480.27-80Z',
 };
 function groupIcon(key) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 -960 960 960');
   svg.setAttribute('fill', 'currentColor');
-  // 「更多」用「关于」那颗圆圈 i, 和气泡里的标题对得上。
-  if (key === 'other') return oticon('about');
+  // 「其他/关于」用电视端同款实心信息 i, 与其余分类图标同为填充 glyph。
+  const d = key === 'other' ? GROUP_ICONS.info : (GROUP_ICONS[key] || GROUP_ICONS.home);
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', GROUP_ICONS[key] || GROUP_ICONS.home);
+  path.setAttribute('d', d);
   svg.appendChild(path);
   return svg;
 }
@@ -4040,7 +4042,7 @@ function renderOtherTabs() {
     const b = el('button', ''); b.type = 'button';
     b.setAttribute('role', 'tab');
     b.setAttribute('aria-checked', key === otherPane ? 'true' : 'false');
-    b.appendChild(oticon(key));
+    b.appendChild(key === 'about' ? groupIcon('other') : oticon(key));
     b.appendChild(el('span', '', names[key]));
     // 切换只在原地换内容, 不把页面滚回顶部。
     b.onclick = () => { if (otherPane === key) return; otherPane = key; applyOtherPane(); renderOtherTabs(); };
