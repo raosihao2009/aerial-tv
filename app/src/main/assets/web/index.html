@@ -568,7 +568,7 @@
   .live-stage .stage-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #2a2a2e; overflow: hidden; cursor: pointer; }
   /* 垫图: 与海报同源的模糊放大衬底, 填住 video contain 后的留边(帧受 CORS 污染抓不到, 用海报兜底)。 */
   .live-stage .stage-blur { position: absolute; inset: -14%; background-size: cover; background-position: center; background-color: #161618; filter: blur(18px) saturate(1.1); z-index: 0; }
-  .live-stage .stage-video { position: absolute; left: -1px; top: -1px; width: calc(100% + 2px); height: calc(100% + 2px); display: block; object-fit: contain; background: #2a2a2e; z-index: 1; visibility: hidden; opacity: 0; }
+  .live-stage .stage-video { position: absolute; left: -1px; top: -1px; width: calc(100% + 2px); height: calc(100% + 2px); display: block; object-fit: contain; background: transparent; z-index: 1; visibility: hidden; opacity: 0; }
   .live-stage .stage-video.ready { visibility: visible; opacity: 1; }
   /* 占位层: 不透明铺满盖住 video 原生默认大圆; 成品海报 16:9 cover 铺满窗口。 */
   .live-stage .stage-poster { position: absolute; left: -1px; top: -1px; width: calc(100% + 2px); height: calc(100% + 2px); background: #fff; z-index: 2; overflow: hidden; }
@@ -586,8 +586,10 @@
   @keyframes stage-spin { to { transform: rotate(360deg); } }
   /* 播放器下方一行: 居左名称+直播标, 居右声音/弹幕按钮。 */
   .live-stage .stage-meta { display: flex; align-items: center; margin-top: 10px; padding: 0 2px; }
-  .live-card .phead { display: flex; align-items: center; gap: 8px; padding: 15px 16px 0; }
-  .live-card .phead .stage-name { font-size: 17px; font-weight: 600; color: var(--label); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .live-card .phead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 15px 16px 0; }
+  .live-card .phead .live-title { font-size: 17px; font-weight: 600; color: var(--label); flex: none; }
+  .live-card .phead .live-meta { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
+  .live-card .phead .stage-name { font-size: 14px; font-weight: 500; color: var(--secondary); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* 标题与说明的间距对齐普通卡片 ptitle+pdesc(上间距 6px), 不用通用 psub 的 14px。 */
   .live-card .psub { padding: 6px 16px 2px; }
   .live-stage .stage-badge { flex: none; }
@@ -756,10 +758,9 @@
   /* 个性化(更多)页: 标题条下缘留 5px 缝, 与儿童长辈弹窗页签到首行卡片的间距一致;
      静态首卡与滚动滑过时都留这段背景空档, 不再贴死。 */
   header.tab-more { padding-bottom: 5px; }
-  /* 个性化各分类内容区统一撑满一屏: 设置项少的分类下方留大片空白。留白必须够一整屏,
-     总高才会超过视口、留出把标题区滚出的距离, 分类条才有空间吸顶; 若按视口减标题高留空,
-     短分类总高几乎等于一屏、可滚距离趋近 0, 分类条贴不到顶。 */
-  section[data-tab="more"] .pgroup { min-height: 100vh; min-height: 100dvh; }
+  /* 个性化各分类铺成一条纵向超长列表: 区块之间留分组间距, 定位时顶部让出吸顶分类条高度。 */
+  section[data-tab="more"] .pgroup { margin-top: 22px; scroll-margin-top: 56px; }
+  section[data-tab="more"] .pgroup:first-of-type { margin-top: 0; }
   /* 第一行: 返回箭头 / 图标 / 大标题, 普通流随正文滚动, 不吸顶。 */
   header .hrow { display: flex; align-items: center; gap: 10px; }
   /* 分类选项卡通栏条: 仅个性化页显示, 滑到顶部时吸顶; 大标题本身不吸顶, 随正文一起滚走。 */
@@ -932,7 +933,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1295;
+const PAGE_VER = 1296;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2598,8 +2599,8 @@ function attachLiveCandidate() {
   if (window.Hls && Hls.isSupported()) {
     const hls = new Hls({
       // 低延迟取向: 缓冲不囤积, 紧跟直播边缘(live edge), 缩小与 B 站官方直播的端到端延迟。
-      maxBufferLength: 8,
-      liveSyncDurationCount: 2,
+      maxBufferLength: 5,
+      liveSyncDurationCount: 1,
       backBufferLength: 0,
       lowLatencyMode: true,
     });
@@ -2660,9 +2661,12 @@ function renderLive() {
     destroyLivePlayback(switching ? false : wasPlaying);
     const card = el('div', 'list pcard live-card');
     const phead = el('div', 'phead');
-    const stageName = el('span', 'stage-name', playingSrc.name || '');
+    const liveTitle = el('span', 'live-title', t('live_preview'));
     const stageBadge = el('span', 'stage-badge');
-    phead.append(stageName, stageBadge);
+    const stageName = el('span', 'stage-name', playingSrc.name || '');
+    const headMeta = el('span', 'live-meta');
+    headMeta.append(stageBadge, stageName);
+    phead.append(liveTitle, headMeta);
     card.appendChild(phead);
     card.appendChild(el('div', 'psub', t('live_preview_hint')));
     const stage = el('div', 'live-stage');
@@ -3043,12 +3047,11 @@ function liveSheet(s) {
     nm.appendChild(el('p', 'pdesc', protected_ ? '央视网快看不允许修改。' : t('sheet_name_desc_live')));
     const nf = el('form', 'pfield');
     const input = el('input'); input.type = 'text'; input.maxLength = 24;
-    // 对齐应用菜单详情: 不把主播名/默认名主动填进输入框, 框保持空; 占位显示当前生效名(主播昵称优先, 预设名兜底)。
-    // 留空提交时后端沿用/兜底为主播名, 不等于清空名字。
-    input.value = '';
-    input.placeholder = s.upName || s.name || ''; input.disabled = protected_;
+    // 用户自定义名填回输入框; 只有主播 B 站昵称作为占位(不是默认名/自定义名)。留空提交后端兜底主播名。
+    input.value = s.name || '';
+    input.placeholder = s.upName || ''; input.disabled = protected_;
     const save = el('button', 'psave', t('save')); save.type = 'submit';
-    const syncN = () => save.disabled = protected_;
+    const syncN = () => save.disabled = protected_ || input.value.trim() === (s.name || '');
     input.oninput = () => { syncN(); syncU(); }; syncN();
     nf.append(input, save); nm.appendChild(nf);
 
@@ -3846,10 +3849,51 @@ function groupIcon(key) {
   return svg;
 }
 let prefsTab = 'wallpaper';
+// 外层分类键→标题, 供滚动高亮时补回当前 Tab 文案。
+let prefsGroups = [];
+// 点击定位期间抑制 scroll spy 回写高亮, 避免平滑滚动过程中 Tab 来回跳。
+let suppressSpy = false;
 // 上次读到的「家长密码有没有设」: 从「没读到」到「设了/没设」也算一次变化, 主屏那段要重画。
 let prefsPinSeen = null;
 function applyPrefsTab() {
-  document.querySelectorAll('[data-tab="more"] .pgroup').forEach(g => { g.hidden = g.dataset.g !== prefsTab; });
+  // 长列表: 各分类区块全部展开; 仅儿童/长辈单 Tab 模式下只留家庭守护。
+  const { active } = kidsMode();
+  document.querySelectorAll('[data-tab="more"] .pgroup').forEach(g => {
+    g.hidden = active ? g.dataset.g !== 'family' : false;
+  });
+}
+function groupEl(key) { return document.querySelector('[data-tab="more"] .pgroup[data-g="' + key + '"]'); }
+// 点 Tab 平滑定位到对应区块顶部, 让出吸顶分类条高度, 标题不被盖住。
+function scrollToGroup(key) {
+  const g = groupEl(key); const m = scrollerEl(); if (!g || !m) return;
+  const bar = $('#gtabsWrap'); const barH = bar ? bar.offsetHeight : 0;
+  const gTop = g.getBoundingClientRect().top - m.getBoundingClientRect().top + m.scrollTop;
+  suppressSpy = true;
+  m.scrollTo({ top: Math.max(0, gTop - barH - 4), behavior: 'smooth' });
+  clearTimeout(scrollToGroup._t);
+  scrollToGroup._t = setTimeout(() => { suppressSpy = false; }, 420);
+}
+// 滚动跟随: 根据视口位置高亮当前区块对应的 Tab。
+function spyPrefsTab() {
+  if (suppressSpy) return;
+  const m = scrollerEl(); if (!m || tab !== 'more') return;
+  const bar = $('#gtabsWrap'); const barH = bar ? bar.offsetHeight : 0;
+  const mTop = m.getBoundingClientRect().top;
+  let current = prefsTab;
+  document.querySelectorAll('[data-tab="more"] .pgroup:not([hidden])').forEach(g => {
+    if (g.getBoundingClientRect().top - mTop <= barH + 12) current = g.dataset.g;
+  });
+  if (current !== prefsTab) { prefsTab = current; syncTabsActive(); }
+}
+function syncTabsActive() {
+  const bar = $('#gtabs'); if (!bar) return;
+  [...bar.children].forEach(b => {
+    const on = b.dataset.key === prefsTab;
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+    let lab = b.querySelector('.glabel');
+    if (on && !lab) { const t = (prefsGroups.find(x => x.key === b.dataset.key) || {}).title || ''; b.appendChild(el('span', 'glabel', t)); }
+    if (!on && lab) lab.remove();
+  });
 }
 /* 其他页的三颗选项卡: 关于 Aerial / 备份与恢复 / 反馈问题, 各配一个图标。 */
 const OTHER_PANES = ['about', 'backup', 'feedback'];
@@ -3910,6 +3954,7 @@ function renderTabs() {
   const all = [{ key: 'wallpaper', title: SAVER_TAB[LANG] || SAVER_TAB.en }]
     .concat((prefs && prefs.groups) || [])
     .concat([{ key: 'other', title: t('tab_other_more') }]);
+  prefsGroups = all;
   // 进入儿童/长辈模式后: 分类只留「家庭守护」一颗, 其余五个全部隐藏, 高亮占满整条宽度。
   const { active } = kidsMode();
   const list = active ? all.filter(g => g.key === 'family') : all;
@@ -3918,18 +3963,13 @@ function renderTabs() {
   for (const g of list) {
     if (!GROUP_ICONS[g.key] && g.key !== 'other') continue;
     const b = el('button', ''); b.type = 'button';
+    b.dataset.key = g.key;
     b.setAttribute('role', 'tab');
     b.setAttribute('aria-checked', g.key === prefsTab ? 'true' : 'false');
     b.appendChild(groupIcon(g.key));
     if (g.key === prefsTab) b.appendChild(el('span', 'glabel', g.title));
     b.onclick = () => {
-      if (prefsTab === g.key) return;
-      const m = scrollerEl(), h = document.querySelector('header');
-      // 切换前是否还在标题区(标题可见、分类条未吸顶): 在标题则切完保留标题原位;
-      // 已吸顶则把分类条抬到内容顶、标题留在视口上方, 用户上滑仍可回到标题。标题本身永不隐藏。
-      const atTop = m && h ? m.scrollTop <= h.offsetHeight : true;
-      prefsTab = g.key; applyPrefsTab(); renderTabs();
-      setScrollY(atTop ? 0 : (h ? h.offsetHeight : 0));
+      prefsTab = g.key; applyPrefsTab(); syncTabsActive(); scrollToGroup(g.key);
     };
     bar.appendChild(b);
   }
@@ -5354,7 +5394,7 @@ if (cachedActive === '1') {
 const startTab = (location.hash || '').slice(1) || (() => { try { return localStorage.getItem('aerial-tab'); } catch (e) { return null; } })();
 const initialTab = cachedActive === '1' ? 'more' : (startTab === 'more' ? 'home' : startTab);
 show(initialTab, true, 'startup');
-scrollerEl().addEventListener('scroll', syncHeadScroll, { passive: true });
+scrollerEl().addEventListener('scroll', () => { syncHeadScroll(); spyPrefsTab(); }, { passive: true });
 syncHeadScroll();
 async function refresh() { try { state = await api('api/state'); render(); syncFocusClasses(); loadSaver(); } catch (e) { const m = String(e && e.message || e); try { localStorage.setItem('aerial-last-refresh-err', m); } catch (_) {} reportFeDiag('state', m); } }
 
