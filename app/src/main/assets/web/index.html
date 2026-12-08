@@ -937,7 +937,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1301;
+const PAGE_VER = 1302;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2284,7 +2284,15 @@ function aerialBack(via) {
   return false;
 }
 window.__aerialBack = aerialBack;
-window.addEventListener('popstate', () => aerialBack('popstate'));
+/* 历史栈 popstate: 只记诊断(栈深/hash/当前层), 并仅在没有任何前端层时才交还浏览器后退。
+   可见弹层/文件夹视图不由 popstate 关闭——WebView 残留或误派发的历史后退事件, 不再把刚
+   打开的详情弹窗关掉; 弹层关闭只走返回键 back-key / 遮罩 mask / 遮罩 scrim / 内部按钮。 */
+window.addEventListener('popstate', () => {
+  let deep = -1;
+  try { deep = history.length; } catch (e) {}
+  sheetLog('popstate', 'popstate len=' + deep + ' hash=' + (location.hash || '-') + ' arr=' + (arrView === null ? '-' : arrView));
+  if (sheet.hidden && arrView === null) aerialBack('popstate');
+});
 
 // Replace the browser's native confirm() with a sheet styled like the rest of the page.
 function confirmSheet(message, okLabel, danger) {
