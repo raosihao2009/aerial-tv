@@ -23,6 +23,7 @@ object LiveAvatar {
     private const val CACHE_MS = 7 * 24 * 3600 * 1000L
     private const val PREFS = "live_sources"
     private const val KEY_MODES = "icon_modes"
+    private const val KEY_NAMES = "anchor_names"
 
     const val MODE_AVATAR = "avatar"
     const val MODE_OWN = "own"
@@ -48,6 +49,20 @@ object LiveAvatar {
     fun hasUpload(context: Context, id: String): Boolean = uploadFile(context, id) != null
 
     fun hasAvatar(context: Context, id: String): Boolean = file(context, id) != null
+
+    /** 已缓存的主播昵称(B 站 uname), 没拉到返回 null。 */
+    fun cachedName(context: Context, id: String): String? =
+        JSONObject(prefs(context).getString(KEY_NAMES, "{}") ?: "{}")
+            .optString(id).takeIf { it.isNotBlank() }
+
+    /** 缓存本次解析到的主播昵称; 空串不覆盖已有记录。 */
+    fun cacheName(context: Context, id: String, name: String?) {
+        val safe = name?.takeIf { it.isNotBlank() } ?: return
+        val p = prefs(context)
+        val o = JSONObject(p.getString(KEY_NAMES, "{}") ?: "{}")
+        o.put(id, safe)
+        p.edit().putString(KEY_NAMES, o.toString()).apply()
+    }
 
     /** 这一路源当前的图标来源模式, 缺省为头像自动混合。 */
     fun iconMode(context: Context, id: String): String {

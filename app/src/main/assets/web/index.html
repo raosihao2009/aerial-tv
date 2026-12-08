@@ -756,6 +756,10 @@
   /* 个性化(更多)页: 标题条下缘留 5px 缝, 与儿童长辈弹窗页签到首行卡片的间距一致;
      静态首卡与滚动滑过时都留这段背景空档, 不再贴死。 */
   header.tab-more { padding-bottom: 5px; }
+  /* 切到具体分类后折叠大标题分区: 分类条贴到内容顶, 不再靠滚动距离把大标题推出视口
+     (短分类内容撑不满、main 滚不动, 标题会被钳在顶部藏不住)。大标题与分类内容是两个分区。 */
+  header.folded { padding: 0 4px; }
+  header.folded .hrow { display: none; }
   /* 第一行: 返回箭头 / 图标 / 大标题, 普通流随正文滚动, 不吸顶。 */
   header .hrow { display: flex; align-items: center; gap: 10px; }
   /* 分类选项卡通栏条: 仅个性化页显示, 滑到顶部时吸顶; 大标题本身不吸顶, 随正文一起滚走。 */
@@ -928,7 +932,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1292;
+const PAGE_VER = 1293;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2111,6 +2115,8 @@ function show(next, keepScroll, reason) {
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.go === tab ? 'true' : 'false'));
   setTitle();
   document.querySelector('header').classList.toggle('tab-more', tab === 'more');
+  // 重新进入页面时恢复大标题分区; 折叠态只在点过具体分类后保持。
+  document.querySelector('header').classList.remove('folded');
   if (tab === 'home') placeShelves();   // measured while the tab shows
   if (tab === 'home') renderArrange();
   if (tab === 'live') renderLive();
@@ -2455,8 +2461,7 @@ function armLiveFrameProbe() {
   };
   let lastT = video.currentTime || 0, push = 0, lastFrames = framesNow(), loggedNoVideo = false, audioAnchor = null;
   const NO_VIDEO_TIMEOUT_MS = 7000;
-  const onTime = () => {
-    if (liveShown) return;
+  const sample = () => {
     const proto = liveFlv ? 'flv' : (liveHls ? 'hls' : 'direct');
     const t = video.currentTime || 0;
     const vw = video.videoWidth || 0, vh = video.videoHeight || 0;
@@ -2465,29 +2470,40 @@ function armLiveFrameProbe() {
     const frameGrew = hasQuality && lastFrames >= 0 && frames > lastFrames;
     lastFrames = frames;
     // 音频先行时 currentTime 照样推进、readyState 也能到 2, 但视频轨还没激活: 尺寸为 0、解码帧数不涨。
-    // 这种情况不能撤海报, 否则露出 video 内核默认大圆三角(声音在播、画面没出)。
     // 有帧质量接口时以帧数增长为准(避开上一路残留尺寸/残留计数); 无接口的老 WebView 退回尺寸判定。
     const videoActive = vw > 0 && vh > 0 && (hasQuality ? frameGrew : true);
-    if (videoActive) audioAnchor = null;
-    if (t > lastT + 0.12 && video.readyState >= 2 && videoActive) push++; else push = 0;
-    lastT = t;
+    return { proto, t, vw, vh, frames, videoActive };
+  };
+  const onTime = () => {
+    if (liveShown) return;
+    const s = sample();
+    if (s.videoActive) audioAnchor = null;
+    if (s.t > lastT + 0.12 && video.readyState >= 2 && s.videoActive) push++; else push = 0;
+    lastT = s.t;
     // 观测: 已出声/进度在走但视频轨始终没出帧, 记一条便于真机定位是解码还是编码兼容问题。
-    if (!loggedNoVideo && t > 0.8 && video.readyState >= 2 && !videoActive) {
+    if (!loggedNoVideo && s.t > 0.8 && video.readyState >= 2 && !s.videoActive) {
       loggedNoVideo = true;
-      reportFeDiag('live-no-video', `${proto} t=${t.toFixed(2)} rs=${video.readyState} ${vw}x${vh} frames=${frames}`);
-    }
-    // 兜底: 音频/缓冲已进来, 但视频轨在宽限内一直不激活(老 WebView 静默拒视频段, flv/hls 不报致命错),
-    // 干等只会卡在海报+转圈+有声无画; 主动换下一路候选, 全部失败再回海报。
-    if (!videoActive && t > 0.1 && video.readyState >= 2) {
-      if (audioAnchor === null) audioAnchor = performance.now();
-      else if (performance.now() - audioAnchor > NO_VIDEO_TIMEOUT_MS) {
-        reportFeDiag('live-no-video-timeout', `${proto} t=${t.toFixed(2)} rs=${video.readyState} ${vw}x${vh} frames=${frames}`);
-        nextLiveCandidate();
-        return;
-      }
+      reportFeDiag('live-no-video', `${s.proto} t=${s.t.toFixed(2)} rs=${video.readyState} ${s.vw}x${s.vh} frames=${s.frames}`);
     }
     if (push >= 2) markShown();
   };
+  // 兜底走独立墙钟定时器: 不依赖 timeupdate 触发频率(老 WebView 纯音频流可能不派发该事件),
+  // 也不被 readyState<2 卡住; 音频/进度已动(t>0.1)即开始计时, 宽限内视频轨始终不激活就换下一路。
+  const watchdog = setInterval(() => {
+    if (liveShown) return;
+    const s = sample();
+    if (s.videoActive) { audioAnchor = null; return; }
+    if (s.t > 0.1) {
+      if (audioAnchor === null) audioAnchor = performance.now();
+      else if (performance.now() - audioAnchor > NO_VIDEO_TIMEOUT_MS) {
+        reportFeDiag('live-no-video-timeout', `${s.proto} t=${s.t.toFixed(2)} rs=${video.readyState} ${s.vw}x${s.vh} frames=${s.frames}`);
+        clearInterval(watchdog);
+        nextLiveCandidate();
+      }
+    } else {
+      audioAnchor = null;
+    }
+  }, 1000);
   const onPlaying = () => { if (!liveShown) onTime(); };
   if (typeof video.requestVideoFrameCallback === 'function') {
     video.requestVideoFrameCallback(() => { if (!liveShown) markShown(); });
@@ -2495,6 +2511,7 @@ function armLiveFrameProbe() {
   video.addEventListener('playing', onPlaying);
   video.addEventListener('timeupdate', onTime);
   frameProbeCleanup = () => {
+    clearInterval(watchdog);
     video.removeEventListener('playing', onPlaying);
     video.removeEventListener('timeupdate', onTime);
   };
@@ -2804,7 +2821,7 @@ function renderLive() {
   
   addBtn.onclick = async () => {
     try {
-      const s2 = await api('api/live-source', { name: '新的直播', url: '' });
+      const s2 = await api('api/live-source', { name: '', url: '' });
       take(s2);
       const customs = (s2.liveSources||[]).filter(x => x.id && x.id.startsWith("custom_"));
       const ns = customs.sort((a,b) => b.id.localeCompare(a.id))[0];
@@ -3013,9 +3030,10 @@ function liveSheet(s) {
     nm.appendChild(el('p', 'pdesc', protected_ ? '央视网快看不允许修改。' : t('sheet_name_desc_live')));
     const nf = el('form', 'pfield');
     const input = el('input'); input.type = 'text'; input.value = s.name; input.maxLength = 24;
-    input.placeholder = '请输入卡片名称，不可为空'; input.disabled = protected_;
+    // 占位写主播 B 站昵称; 留空也能保存, 后端用主播名兜底。
+    input.placeholder = s.upName || '留空使用主播名'; input.disabled = protected_;
     const save = el('button', 'psave', t('save')); save.type = 'submit';
-    const syncN = () => save.disabled = protected_ || !input.value.trim() || input.value.trim() === s.name;
+    const syncN = () => save.disabled = protected_ || input.value.trim() === s.name;
     input.oninput = () => { syncN(); syncU(); }; syncN();
     nf.append(input, save); nm.appendChild(nf);
 
@@ -3887,7 +3905,7 @@ function renderTabs() {
     b.setAttribute('aria-checked', g.key === prefsTab ? 'true' : 'false');
     b.appendChild(groupIcon(g.key));
     if (g.key === prefsTab) b.appendChild(el('span', 'glabel', g.title));
-    b.onclick = () => { if (prefsTab === g.key) return; prefsTab = g.key; applyPrefsTab(); renderTabs(); const h = document.querySelector('header'); setScrollY(h ? h.offsetHeight : 0); };
+    b.onclick = () => { if (prefsTab === g.key) return; prefsTab = g.key; applyPrefsTab(); renderTabs(); const h = document.querySelector('header'); if (h) h.classList.add('folded'); setScrollY(0); };
     bar.appendChild(b);
   }
   applyPrefsTab();

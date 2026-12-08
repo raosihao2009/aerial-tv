@@ -298,6 +298,15 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val roomId = resolveBiliRoomId(url) ?: return@launch
             runCatching { app.orchard.tv.apps.LiveAvatar.ensureCached(context, id, roomId) }
+            // 顺带解析主播昵称做默认名/占位: 缓存下来, 仅当当前名还是占位(空/"直播")时回填, 用户自定义过的名字不动。
+            val anchorName = runCatching { app.orchard.tv.apps.BiliLiveApi.anchorName(roomId) }.getOrNull()
+            if (!anchorName.isNullOrBlank()) {
+                app.orchard.tv.apps.LiveAvatar.cacheName(context, id, anchorName)
+                withContext(Dispatchers.Main) {
+                    val cur = liveAll.find { it.id == id }
+                    if (cur != null && (cur.name.isBlank() || cur.name == "直播")) renameLiveSource(id, anchorName)
+                }
+            }
             withContext(Dispatchers.Main) { reloadLiveSources() }
         }
     }

@@ -46,21 +46,27 @@ object BiliLiveApi {
      * 该节点被风控/缺字段时回退 get_anchor_in_room 的 data.info.face。两路都拿不到返回 null。
      */
     fun anchorFace(roomId: Long): String? =
+        infoNode(roomId)?.optString("face")?.takeIf { it.isNotBlank() }
+
+    /** 主播 B 站昵称(uname): 与头像同两路节点; 拿不到返回 null, 调用方用占位名兜底。 */
+    fun anchorName(roomId: Long): String? =
+        infoNode(roomId)?.optString("uname")?.takeIf { it.isNotBlank() }
+
+    /** 两路接口里主播基础信息节点(base_info / info)合并, 头像与昵称都从这里取。 */
+    private fun infoNode(roomId: Long): JSONObject? =
         fromInfoByRoom(roomId) ?: fromAnchorInRoom(roomId)
 
-    private fun fromInfoByRoom(roomId: Long): String? = runCatching {
+    private fun fromInfoByRoom(roomId: Long): JSONObject? = runCatching {
         val api = "https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByRoom?room_id=$roomId"
         val body = getBody(api) ?: return@runCatching null
         JSONObject(body).optJSONObject("data")
             ?.optJSONObject("anchor_info")?.optJSONObject("base_info")
-            ?.optString("face")?.takeIf { it.isNotBlank() }
     }.getOrNull()
 
-    private fun fromAnchorInRoom(roomId: Long): String? = runCatching {
+    private fun fromAnchorInRoom(roomId: Long): JSONObject? = runCatching {
         val api = "https://api.live.bilibili.com/live_user/v1/UserInfo/get_anchor_in_room?roomid=$roomId"
         val body = getBody(api) ?: return@runCatching null
         JSONObject(body).optJSONObject("data")?.optJSONObject("info")
-            ?.optString("face")?.takeIf { it.isNotBlank() }
     }.getOrNull()
 
     private fun getBody(api: String): String? = runCatching {

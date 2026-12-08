@@ -530,7 +530,11 @@ class PhoneServer private constructor(private val context: Context, private val 
                                 if (list.getJSONObject(i).optString("id") == id) {
                                     val o = list.getJSONObject(i)
                                     oldUrl = o.optString("url", "")
-                                    f["name"]?.let { o.put("name", it) }
+                                    f["name"]?.let { v ->
+                                        val keep = o.optString("name", "")
+                                        val anchor = app.orchard.tv.apps.LiveAvatar.cachedName(context, id) ?: ""
+                                        o.put("name", v.ifBlank { anchor.ifBlank { keep } })
+                                    }
                                     f["url"]?.let { o.put("url", it.trim()) }
                                     break
                                 }
@@ -542,7 +546,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                         savedId = "custom_" + System.currentTimeMillis()
                         list.put(org.json.JSONObject()
                             .put("id", savedId)
-                            .put("name", f["name"].orEmpty().ifBlank { "直播" })
+                            .put("name", f["name"].orEmpty().ifBlank { app.orchard.tv.apps.LiveAvatar.cachedName(context, savedId) ?: "直播" })
                             .put("url", f["url"].orEmpty().trim())
                             .put("isBilibili", f["url"].orEmpty().contains("b23.tv") || f["url"].orEmpty().contains("live.bilibili.com"))
                             .put("colorIndex", list.length()))
@@ -846,6 +850,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                 val qb = qualityBlock(o.getString("id"), o.getString("url"))
                 all.add(JSONObject().put("id", o.getString("id")).put("name", o.getString("name"))
                     .put("url", o.getString("url")).put("preset", false)
+                    .put("upName", app.orchard.tv.apps.LiveAvatar.cachedName(context, o.getString("id")) ?: "")
                     .put("iconStamp", liveIconStamp(o.getString("id")))
                     .put("iconMode", app.orchard.tv.apps.LiveAvatar.iconMode(context, o.getString("id")))
                     .put("hasAvatar", app.orchard.tv.apps.LiveAvatar.hasAvatar(context, o.getString("id")))
