@@ -937,7 +937,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1309;
+const PAGE_VER = 1310;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2602,13 +2602,45 @@ const pauseLiveOnHide = () => { if (livePlaying) pauseLiveToPoster(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseLiveOnHide(); });
 window.addEventListener('pagehide', pauseLiveOnHide);
 
+/* 当前 WebView 解码/解封装能力快照: 区分是 flv.js / hls.js 不支持, 还是 MSE 缺失,
+   供候选重排与真机日志定位(避免在不支持的通路上秒换两轮才落到可用通路)。 */
+function liveCapability() {
+  const v = liveVideo || document.createElement('video');
+  const mse = !!(window.MediaSource && typeof window.MediaSource.isTypeSupported === 'function');
+  const flvExists = !!(window.flvjs && typeof window.flvjs.isSupported === 'function');
+  let flvOk = false;
+  try { flvOk = flvExists && window.flvjs.isSupported(); } catch (e) { flvOk = false; }
+  const hlsExists = !!(window.Hls && typeof window.Hls.isSupported === 'function');
+  let hlsOk = false;
+  try { hlsOk = hlsExists && window.Hls.isSupported(); } catch (e) { hlsOk = false; }
+  const canMp4 = v.canPlayType ? v.canPlayType('video/mp4; codecs="avc1.42E01E,mp4a.40.2"') : '';
+  const canHls = v.canPlayType ? v.canPlayType('application/vnd.apple.mpegurl') : '';
+  return { mse, flvExists, flvOk, hlsExists, hlsOk, canMp4, canHls };
+}
+/* 候选打分: 当前通路被 WebView 支持才靠前; HEVC 编码沉到 AVC 之后(老 WebView 解码兼容差)。 */
+function rankCand(c, cap) {
+  let score = 0;
+  if (c.codec === 'hevc') score -= 2;
+  if (c.kind === 'flv') score += cap.flvOk ? 1 : -5;
+  else if (c.kind === 'hls') score += cap.hlsOk ? 1 : -5;
+  return score;
+}
+
 /* 壳解析回包: 仅当仍是当前手动起播的源才挂流, 过期结果丢弃。 */
 window.__onLiveCandidates = function(id, arr) {
   if (id !== livePlaybackId) return;
   clearResolveTimer();
   liveCands = Array.isArray(arr) ? arr : [];
   liveCandIdx = 0;
-  reportFeDiag('live-cands', `id=${id} n=${liveCands.length}`);
+  const cap = liveCapability();
+  reportFeDiag('live-cap', `mse=${cap.mse} flv=${cap.flvExists}/${cap.flvOk} hls=${cap.hlsExists}/${cap.hlsOk} mp4="${cap.canMp4}" hlsNative="${cap.canHls}"`);
+  // 按当前能力稳定重排: 不支持的通路沉后, HEVC 沉后; 同分组保持壳返回序。
+  liveCands = liveCands
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => rankCand(b.c, cap) - rankCand(a.c, cap) || a.i - b.i)
+    .map(x => x.c);
+  const detail = liveCands.map((c, i) => `[${i}]${c.kind}/${c.codec || '-'}`).join(' ');
+  reportFeDiag('live-cands', `id=${id} n=${liveCands.length} ${detail}`);
   if (!liveCands.length) { showLivePoster(); return; }
   attachLiveCandidate();
 };
@@ -2628,7 +2660,7 @@ function attachLiveCandidate() {
   livePlayBtn = pb;
   // 每路候选重新挂载首帧探测, 旧监听先清理, 避免上一路残留事件误撤遮挡。
   armLiveFrameProbe();
-  reportFeDiag('live-attach', `idx=${liveCandIdx}/${liveCands.length} proto=${cand.kind}`);
+  reportFeDiag('live-attach', `idx=${liveCandIdx}/${liveCands.length} proto=${cand.kind} codec=${cand.codec || '-'}`);
   video.muted = false;
   if (cand.kind === 'direct') {
     video.src = cand.url;
@@ -2653,6 +2685,7 @@ function attachLiveCandidate() {
       });
       video.play().catch(e => { reportFeDiag('live-play-reject', cand.kind + ' ' + (e && e.name || '?')); nextLiveCandidate(); });
     } else {
+      reportFeDiag('live-degrade', `flv-unsupported codec=${cand.codec || '-'}`);
       nextLiveCandidate();
     }
     return;
@@ -2674,6 +2707,7 @@ function attachLiveCandidate() {
     video.src = cand.url;
     video.play().catch(e => { reportFeDiag('live-play-reject', 'native-hls ' + (e && e.name || '?')); nextLiveCandidate(); });
   } else {
+    reportFeDiag('live-degrade', `hls-unsupported/native-missing codec=${cand.codec || '-'}`);
     nextLiveCandidate();
   }
 }
