@@ -758,11 +758,24 @@
   /* 个性化(更多)页: 标题条下缘留 5px 缝, 与儿童长辈弹窗页签到首行卡片的间距一致;
      静态首卡与滚动滑过时都留这段背景空档, 不再贴死。 */
   header.tab-more { padding-bottom: 5px; }
-  /* 个性化各分类铺成一条纵向超长列表: 区块之间留分组间距, 定位时顶部让出吸顶分类条高度。 */
-  section[data-tab="more"] .pgroup { margin-top: 22px; scroll-margin-top: 56px; }
+  /* 个性化各分类铺成一条纵向超长列表: 定位时顶部让出吸顶分类条高度。 */
+  section[data-tab="more"] .pgroup { scroll-margin-top: 56px; }
+  /* 大气泡组: 除壁纸大图外, 每个分类收成一张大圆角白卡容器, 组内卡片作为浅底子气泡嵌在里面, 组与组之间留白。 */
+  section[data-tab="more"] .pgroup:not([data-g="wallpaper"]) {
+    margin-top: 16px; background: var(--card); border-radius: 16px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.07); padding: 2px 0 8px;
+  }
   section[data-tab="more"] .pgroup:first-of-type { margin-top: 0; }
-  /* 长列表各分类正文分组标题: 把相邻分类的卡片气泡在视觉上隔开。 */
-  .pgroup-head { font-size: 15px; font-weight: 600; color: var(--label); margin: 2px 4px 10px; }
+  /* 组头: 图标徽章 + 标题 + 右侧细线, UI 化成组标识, 不再用纯文字行分隔。 */
+  .pgroup-head { display: flex; align-items: center; gap: 11px; margin: 0; padding: 15px 16px 11px; }
+  .pgroup-head .gh-badge { flex: none; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--fill); color: var(--tint); }
+  .pgroup-head .gh-badge svg { width: 18px; height: 18px; }
+  .pgroup-head .gh-title { font-size: 15px; font-weight: 600; color: var(--label); }
+  .pgroup-head .gh-line { flex: 1; height: 1px; background: var(--sep); opacity: .6; }
+  /* 组内卡片: 去掉独立白卡与上间距, 改成大容器内嵌的浅底子气泡。 */
+  section[data-tab="more"] .pgroup:not([data-g="wallpaper"]) .pcard {
+    margin: 6px 12px 0; background: var(--fill); border-radius: 12px; box-shadow: none;
+  }
   /* 第一行: 返回箭头 / 图标 / 大标题, 普通流随正文滚动, 不吸顶。 */
   header .hrow { display: flex; align-items: center; gap: 10px; }
   /* 分类选项卡通栏条: 仅个性化页显示, 滑到顶部时吸顶; 大标题本身不吸顶, 随正文一起滚走。 */
@@ -935,7 +948,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1297;
+const PAGE_VER = 1298;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -3905,8 +3918,14 @@ function paintGroupHeadings() {
     const title = (prefsGroups.find(x => x.key === key) || {}).title || '';
     if (!title) return;
     let head = g.querySelector(':scope > .pgroup-head');
-    if (!head) { head = el('h2', 'pgroup-head'); g.prepend(head); }
-    head.textContent = title;
+    if (!head) {
+      head = el('div', 'pgroup-head');
+      const badge = el('span', 'gh-badge'); badge.appendChild(groupIcon(key));
+      head.append(badge, el('span', 'gh-title', title), el('span', 'gh-line'));
+      g.prepend(head);
+    } else {
+      const t = head.querySelector('.gh-title'); if (t) t.textContent = title;
+    }
   });
 }
 function syncTabsActive() {
