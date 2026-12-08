@@ -2276,14 +2276,15 @@ function closeSheet(src) {
 $('#scrim').onclick = () => { closeSource = 'scrim'; closeSheet(); };
 
 /* 系统返回键 / 浏览器返回: 先关闭最上层弹窗, 再退回布局视图; 都没有再交还给浏览器默认后退。
-   同时挂到 window.__aerialBack, 供内嵌 WebView 外壳在 onBackPressed 里主动调用。 */
-function aerialBack() {
-  if (!sheet.hidden) { closeSource = 'back'; closeSheet(); return true; }
+   同时挂到 window.__aerialBack, 供内嵌 WebView 外壳在 onBackPressed 里主动调用。
+   via 标注返回入口: 壳返回键=back-key, 壳遮罩=mask, 前端历史栈=popstate, 其余兜底 shell; 写进 close 打点便于定位误触发来源。 */
+function aerialBack(via) {
+  if (!sheet.hidden) { closeSource = 'back:' + (via || 'shell'); closeSheet(); return true; }
   if (arrView !== null) { arrView = null; renderArrange('back'); return true; }
   return false;
 }
 window.__aerialBack = aerialBack;
-window.addEventListener('popstate', () => { aerialBack(); });
+window.addEventListener('popstate', () => aerialBack('popstate'));
 
 // Replace the browser's native confirm() with a sheet styled like the rest of the page.
 function confirmSheet(message, okLabel, danger) {
