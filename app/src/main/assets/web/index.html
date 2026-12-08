@@ -3037,8 +3037,8 @@ function liveSheet(s) {
     nm.appendChild(el('p', 'pdesc', protected_ ? '央视网快看不允许修改。' : t('sheet_name_desc_live')));
     const nf = el('form', 'pfield');
     const input = el('input'); input.type = 'text'; input.value = s.name; input.maxLength = 24;
-    // 占位写主播 B 站昵称; 留空也能保存, 后端用主播名兜底。
-    input.placeholder = s.upName || '留空使用主播名'; input.disabled = protected_;
+    // 占位直接显示主播 B 站昵称本身(不是提示句); 留空也能保存, 后端用主播名兜底。
+    input.placeholder = s.upName || ''; input.disabled = protected_;
     const save = el('button', 'psave', t('save')); save.type = 'submit';
     const syncN = () => save.disabled = protected_ || input.value.trim() === s.name;
     input.oninput = () => { syncN(); syncU(); }; syncN();
