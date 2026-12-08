@@ -141,9 +141,9 @@ fun ControlCenter(
     BackHandler(enabled = visible) {
         when (page) {
             CcPage.Main -> onClose()
-            CcPage.Inputs -> vm.overlay = Overlay.ControlCenter(CcPage.Main)
-            CcPage.InputSettings -> vm.overlay = Overlay.ControlCenter(CcPage.Inputs)
-            CcPage.Update, CcPage.Setup -> vm.overlay = Overlay.ControlCenter(CcPage.Main)
+            CcPage.Inputs -> { DiagLog.i("控制中心调试: 返回一级 Main, 来源页=Inputs"); vm.overlay = Overlay.ControlCenter(CcPage.Main) }
+            CcPage.InputSettings -> { DiagLog.i("控制中心调试: 返回上一级 Inputs, 来源页=InputSettings"); vm.overlay = Overlay.ControlCenter(CcPage.Inputs) }
+            CcPage.Update, CcPage.Setup -> { DiagLog.i("控制中心调试: 返回一级 Main, 来源页=$page"); vm.overlay = Overlay.ControlCenter(CcPage.Main) }
         }
     }
 
@@ -155,6 +155,11 @@ fun ControlCenter(
     LaunchedEffect(visible) { if (visible) vm.refreshPanel() }
     // 信号格/网络类型在待机或切网络后不会主动回调, 打开控制中心时现取一次, 避免图标状态滞后。
     LaunchedEffect(visible) { if (visible) vm.refreshNetwork() }
+    // #718 焦点落点诊断: 记录面板内部页切换轨迹(二级 <-> 一级), 配合 MainPage 各按钮获焦日志,
+    // 判断返回一级后焦点是落在面板内按钮还是被背景主屏胶囊抢走。纯日志, 不改焦点请求时机。
+    LaunchedEffect(page) {
+        DiagLog.i("控制中心调试: 面板页切换 page=$page visible=$visible")
+    }
 
     AnimatedVisibility(
         visible = visible,
@@ -273,12 +278,13 @@ private fun MainPage(vm: HomeViewModel, now: LocalDateTime, takeFocus: Boolean, 
     }
     var focusRequested by remember { mutableStateOf(false) }
     LaunchedEffect(takeFocus) {
+        DiagLog.i("控制中心调试: MainPage 进入焦点请求 takeFocus=$takeFocus")
         if (!takeFocus) { focusRequested = false; return@LaunchedEffect }
         // 等两帧让节点完成布局，再请求焦点。在布局前requestFocus虽然不报错，
         // 但焦点树尚未建立，第一个DPAD键会被吞掉而不触发焦点搜索。
         repeat(2) { withFrameNanos { } }
         runCatching { first.requestFocus() }
-            .onSuccess { focusRequested = true }
+            .onSuccess { focusRequested = true; DiagLog.i("控制中心调试: MainPage 首行请求焦点成功") }
             .onFailure { DiagLog.i("控制中心调试: 延迟 requestFocus 失败: ${it.message}") }
     }
 
@@ -332,7 +338,7 @@ private fun MainPage(vm: HomeViewModel, now: LocalDateTime, takeFocus: Boolean, 
                 when (vm.network.kind) { NetKind.Ethernet -> Glyph.Ethernet; NetKind.Offline -> Glyph.Offline; else -> Glyph.Wifi },
                 stringResource(R.string.cc_network),
                 focusRequester = networkFocus,
-                modifier = Modifier.onFocusChanged { if (it.isFocused) cameFrom = networkFocus },
+                modifier = Modifier.onFocusChanged { if (it.isFocused) { DiagLog.i("控制中心调试: 网络按钮获焦"); cameFrom = networkFocus } },
             ) {
                 vm.whenUnlocked {
                     val pages = SystemProbe.networkSettingsIntents(context, ethernet = vm.network.kind == NetKind.Ethernet)
@@ -343,7 +349,7 @@ private fun MainPage(vm: HomeViewModel, now: LocalDateTime, takeFocus: Boolean, 
             RoundButton(
                 Glyph.Gear, stringResource(R.string.cc_settings),
                 focusRequester = settingsFocus,
-                modifier = Modifier.onFocusChanged { if (it.isFocused) cameFrom = settingsFocus },
+                modifier = Modifier.onFocusChanged { if (it.isFocused) { DiagLog.i("控制中心调试: 设置按钮获焦"); cameFrom = settingsFocus } },
             ) {
                 vm.whenUnlocked {
                     LaunchFallback.arm(SystemProbe.settingsFallbacks(context))
