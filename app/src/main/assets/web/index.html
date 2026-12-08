@@ -760,18 +760,11 @@
   header.tab-more { padding-bottom: 5px; }
   /* 个性化各分类铺成一条纵向超长列表: 定位时顶部让出吸顶分类条高度。 */
   section[data-tab="more"] .pgroup { scroll-margin-top: 56px; }
-  /* 组头: 分类色标竖条 + 标题左对齐, 不套气泡; 标题离上一组远、离本组卡片近。 */
+  /* 组头: 统一蓝色图标 + 黑色标题左对齐, 不套气泡; 标题离上一组远、离本组卡片近。 */
   .pgroup-head { display: flex; align-items: center; gap: 9px; margin: 16px 4px 10px; padding: 0; }
-  .pgroup-head .gh-dot { flex: none; width: 3px; height: 15px; border-radius: 2px; background: var(--tertiary); }
+  .pgroup-head .gh-badge { flex: none; display: grid; place-items: center; color: var(--tint); }
+  .pgroup-head .gh-badge svg { width: 18px; height: 18px; }
   .pgroup-head .gh-title { font-size: 15px; font-weight: 600; color: var(--label); }
-  .pgroup-head[data-cg="home"] .gh-dot { background: #8e8e93; }
-  .pgroup-head[data-cg="live"] .gh-dot { background: #0a84ff; }
-  .pgroup-head[data-cg="look"] .gh-dot { background: #af52de; }
-  .pgroup-head[data-cg="weather"] .gh-dot { background: #30b0c7; }
-  .pgroup-head[data-cg="wallpaper"] .gh-dot { background: #98989f; }
-  .pgroup-head[data-cg="saver"] .gh-dot { background: #98989f; }
-  .pgroup-head[data-cg="family"] .gh-dot { background: #ff9f0a; }
-  .pgroup-head[data-cg="other"] .gh-dot { background: #8e8e93; }
   section[data-tab="more"] .pgroup:first-of-type { margin-top: 0; }
   /* 第一行: 返回箭头 / 图标 / 大标题, 普通流随正文滚动, 不吸顶。 */
   header .hrow { display: flex; align-items: center; gap: 10px; }
@@ -835,12 +828,12 @@
 <section data-tab="more" hidden>
   <!-- 壁纸与屏保是同一个分类, 内部两个子块: 壁纸(大图 + 横排) 与屏保(类型设置), 各带一条色标标题。 -->
   <div class="pgroup" id="prefsWallpaper" data-g="wallpaper" hidden>
-    <div class="pgroup-head" id="wpHead" data-cg="wallpaper"><span class="gh-dot"></span><span class="gh-title"></span></div>
+    <div class="pgroup-head" id="wpHead"><span class="gh-badge"></span><span class="gh-title"></span></div>
     <div class="hero" id="hero"><img id="heroImg" alt=""><div class="cap"><small data-i18n="current_wp"></small><b id="heroTitle"></b></div></div>
     <!-- 我的照片 / 动态 / 每日精选 / 更多: 四颗只有字的小选项卡, 选谁就显示谁那一排。 -->
     <div class="gtabs wtabs" id="wtabs" role="tablist"></div>
     <div id="sections"></div>
-    <div class="pgroup-head" id="svHead" data-cg="saver"><span class="gh-dot"></span><span class="gh-title"></span></div>
+    <div class="pgroup-head" id="svHead"><span class="gh-badge"></span><span class="gh-title"></span></div>
     <div id="saverItems"></div>
   </div>
 
@@ -944,7 +937,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1303;
+const PAGE_VER = 1304;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2135,7 +2128,9 @@ function show(next, keepScroll, reason) {
   if (tab === 'home') placeShelves();   // measured while the tab shows
   if (tab === 'home') renderArrange();
   if (tab === 'live') renderLive();
-  else { destroyLivePlayback(); liveStageBox = null; livePlaybackId = ''; if (window.Android && Android.stopLive) Android.stopLive(); }
+  else { destroyLivePlayback(); liveStageBox = null; liveVideo = null; livePoster = null; livePlayBtn = null; livePlaybackId = '';
+    const lb = $('#liveBody'); if (lb) { const os = lb.querySelector(':scope > .live-card'); if (os) os.remove(); }
+    if (window.Android && Android.stopLive) Android.stopLive(); }
   if (prefsTimer) { clearInterval(prefsTimer); prefsTimer = 0; }
   // 这一页要跟着电视走: 电视面板上改了, 手机上三秒内就该看到。
   if (tab === 'more') { loadPrefs(); wireUpdate(); prefsTimer = setInterval(loadPrefs, 3000);
@@ -2665,8 +2660,6 @@ function renderLive() {
   if (!box || !state) return;   // state 还没到就等 render() 再来一次
 
   const sources = (state && state.liveSources) || [];
-  box.innerHTML = '';
-
   const visible = sources.filter(s => !s.hidden);
   const hidden = sources.filter(s => s.hidden);
 
@@ -2678,13 +2671,41 @@ function renderLive() {
   const showId = switching ? pendingId : playingId;
   const playingSrc = showId ? sources.find(s => s.id === showId) : null;
   const shellPlayer = !!(window.Android && Android.resolveLive);
-  liveStageBox = null; liveVideo = null; livePoster = null;
-  if (shellPlayer && playingSrc && playingSrc.url && String(playingSrc.url).trim()) {
+
+  // 列表增/删/隐藏/改名/换图标只刷新网格与隐藏名单: 在播源没变、非切源加载期时复用旧 stage 与播放器,
+  // 不销毁 video/hls/flv, 避免一次无关操作就让预览黑一下重新缓冲。
+  const oldStage = box.querySelector(':scope > .live-card');
+  const reuseStage = !!(oldStage && playingSrc && shellPlayer && !switching &&
+      playingSrc.url && playingSrc.url.trim() && oldStage.dataset.liveId === playingSrc.id);
+
+  // 清掉网格/隐藏卡片; 复用分支保留旧 stage 节点, 其余场景连同旧 stage 一起移除重建。
+  [...box.children].forEach(c => { if (reuseStage && c === oldStage) return; c.remove(); });
+
+  if (reuseStage) {
+    // 复用现有播放器: 仅回写标题/角标/头像, 播放器与 video 保持挂载, 不重新解析起流。
+    liveStageBox = oldStage.querySelector('.stage-box');
+    liveVideo = oldStage.querySelector('.stage-video');
+    livePoster = oldStage.querySelector('.stage-poster');
+    livePlayBtn = oldStage.querySelector('.stage-play');
+    const nm = oldStage.querySelector('.stage-name'); if (nm) nm.textContent = playingSrc.name || '';
+    const badge = oldStage.querySelector('.stage-badge');
+    if (badge) {
+      if (playingSrc.bili !== false && playingSrc.status !== 0) {
+        badge.className = 'lbadge ' + (playingSrc.status === 2 ? 'off' : 'live');
+        badge.textContent = playingSrc.status === 2 ? t('live_off') : t('live_on');
+      } else { badge.className = 'stage-badge'; badge.textContent = ''; }
+    }
+    const iconU = liveIconUrl(playingSrc);
+    const pimg = oldStage.querySelector('.stage-poster img'); if (pimg) pimg.src = iconU;
+    const blur = oldStage.querySelector('.stage-blur'); if (blur) blur.style.backgroundImage = `url("${iconU}")`;
+  } else if (shellPlayer && playingSrc && playingSrc.url && String(playingSrc.url).trim()) {
+    liveStageBox = null; liveVideo = null; livePoster = null;
     const wasPlaying = livePlaybackId === playingId;
     // 重建 stage 前先销毁上一路绑定; 已起播的路保留候选池, 恢复时直接挂新 video, 不重复走壳解析。
     // 切源加载期不保留旧路候选, 防止旧候选被误挂回新 video。
     destroyLivePlayback(switching ? false : wasPlaying);
     const card = el('div', 'list pcard live-card');
+    card.dataset.liveId = playingSrc.id;
     const phead = el('div', 'phead');
     const liveTitle = el('span', 'live-title', t('live_preview'));
     const stageBadge = el('span', 'stage-badge');
@@ -3928,24 +3949,24 @@ function paintGroupHeadings() {
     let head = g.querySelector(':scope > .pgroup-head');
     if (!head) {
       head = el('div', 'pgroup-head');
-      head.dataset.cg = key;
-      head.append(el('span', 'gh-dot'), el('span', 'gh-title', title));
+      const badge = el('span', 'gh-badge'); badge.appendChild(groupIcon(key));
+      head.append(badge, el('span', 'gh-title', title));
       g.prepend(head);
     } else {
-      head.dataset.cg = key;
       const t = head.querySelector('.gh-title'); if (t) t.textContent = title;
     }
   });
 }
-// 壁纸与屏保同一分类内部的两条子标题: 壁纸子块 / 屏保子块, 各配分类色标。
+// 壁纸与屏保同一分类内部的两条子标题: 壁纸子块 / 屏保子块, 各配蓝色图标。
 function paintSubHeads() {
-  const fill = (id, cg, sub) => {
+  const fill = (id, iconKey, sub) => {
     const head = $('#' + id); if (!head) return;
-    head.dataset.cg = cg;
+    const badge = head.querySelector('.gh-badge');
+    if (badge && !badge.firstChild) badge.appendChild(groupIcon(iconKey));
     const t = head.querySelector('.gh-title'); if (t) t.textContent = sub[LANG] || sub.en;
   };
   fill('wpHead', 'wallpaper', WP_SUB);
-  fill('svHead', 'saver', SV_SUB);
+  fill('svHead', 'wallpaper', SV_SUB);
 }
 function syncTabsActive() {
   const bar = $('#gtabs'); if (!bar) return;
