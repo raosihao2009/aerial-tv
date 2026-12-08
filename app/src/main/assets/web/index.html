@@ -760,21 +760,12 @@
   header.tab-more { padding-bottom: 5px; }
   /* 个性化各分类铺成一条纵向超长列表: 定位时顶部让出吸顶分类条高度。 */
   section[data-tab="more"] .pgroup { scroll-margin-top: 56px; }
-  /* 大气泡组: 除壁纸大图外, 每个分类收成一张淡色大圆角容器, 组内卡片是浮在上面的白色小气泡。 */
-  section[data-tab="more"] .pgroup:not([data-g="wallpaper"]) {
-    margin-top: 16px; background: var(--fill); border-radius: 16px;
-    padding: 2px 0 8px;
-  }
-  section[data-tab="more"] .pgroup:first-of-type { margin-top: 0; }
-  /* 组头: 徽章 + 标题整行居中, 作为 UI 组标, 不再用纯文字行分隔。 */
-  .pgroup-head { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0; padding: 15px 16px 11px; }
-  .pgroup-head .gh-badge { flex: none; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--card); color: var(--tint); }
-  .pgroup-head .gh-badge svg { width: 18px; height: 18px; }
+  /* 组头: 一条淡色圆角标题气泡, 内嵌徽章图标 + 标题, 整行居中; 下面卡片恢复白色气泡, 不再套外层大容器。 */
+  .pgroup-head { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 14px 4px 0; padding: 10px 14px; background: var(--fill); border-radius: 12px; }
+  .pgroup-head .gh-badge { flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--card); color: var(--tint); }
+  .pgroup-head .gh-badge svg { width: 17px; height: 17px; }
   .pgroup-head .gh-title { font-size: 15px; font-weight: 600; color: var(--label); }
-  /* 组内卡片: 白色小气泡嵌在淡色大容器内。 */
-  section[data-tab="more"] .pgroup:not([data-g="wallpaper"]) .pcard {
-    margin: 6px 12px 0; background: var(--card); border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06);
-  }
+  section[data-tab="more"] .pgroup:first-of-type { margin-top: 0; }
   /* 第一行: 返回箭头 / 图标 / 大标题, 普通流随正文滚动, 不吸顶。 */
   header .hrow { display: flex; align-items: center; gap: 10px; }
   /* 分类选项卡通栏条: 仅个性化页显示, 滑到顶部时吸顶; 大标题本身不吸顶, 随正文一起滚走。 */
@@ -835,15 +826,14 @@
 
 <!-- More -->
 <section data-tab="more" hidden>
-  <!-- 壁纸与屏保拆成两个分类气泡: 壁纸组是当前大图 + 左右翻的壁纸排; 屏保组是屏保类型与设置。 -->
+  <!-- 壁纸与屏保是同一个分类, 内部两个子块: 壁纸(大图 + 横排) 与屏保(类型设置), 各带一条标题气泡。 -->
   <div class="pgroup" id="prefsWallpaper" data-g="wallpaper" hidden>
+    <div class="pgroup-head" id="wpHead"><span class="gh-badge"></span><span class="gh-title"></span></div>
     <div class="hero" id="hero"><img id="heroImg" alt=""><div class="cap"><small data-i18n="current_wp"></small><b id="heroTitle"></b></div></div>
     <!-- 我的照片 / 动态 / 每日精选 / 更多: 四颗只有字的小选项卡, 选谁就显示谁那一排。 -->
     <div class="gtabs wtabs" id="wtabs" role="tablist"></div>
     <div id="sections"></div>
-  </div>
-
-  <div class="pgroup" id="prefsSaver" data-g="saver" hidden>
+    <div class="pgroup-head" id="svHead"><span class="gh-badge"></span><span class="gh-title"></span></div>
     <div id="saverItems"></div>
   </div>
 
@@ -947,7 +937,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1299;
+const PAGE_VER = 1300;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -1891,7 +1881,9 @@ const LANG = (() => {
 })();
 const NAMES = { zh: '中文', en: 'English', ru: 'Русский', uk: 'Українська', kk: 'Қазақша' };
 // 选项卡上面那句小字(不塞进 KEYS, 免得动到现有语言表的下标)。
-const WP_TAB = { zh: '壁纸', en: 'Wallpaper', ru: 'Обои', uk: 'Шпалери', kk: 'Түсқағаз' };
+const SAVER_TAB = { zh: '壁纸与屏保', en: 'Wallpaper & Screensaver', ru: 'Обои и заставка', uk: 'Шпалери та заставка', kk: 'Түсқағаз және экран сақтағыш' };
+const WP_SUB = { zh: '壁纸与屏保 · 壁纸', en: 'Wallpaper & Screensaver · Wallpaper', ru: 'Обои и заставка · Обои', uk: 'Шпалери та заставка · Шпалери', kk: 'Түсқағаз және экран сақтағыш · Түсқағаз' };
+const SV_SUB = { zh: '壁纸与屏保 · 屏保', en: 'Wallpaper & Screensaver · Screensaver', ru: 'Обои и заставка · Заставка', uk: 'Шпалери та заставка · Заставка', kk: 'Түсқағаз және экран сақтағыш · Сақтағыш' };
 const PREFS_LEAD = { zh: '个性化选项', en: 'Personalisation', ru: 'Персонализация', uk: 'Персоналізація', kk: 'Жеке параметрлер' };
 // 新文案(更多页的更新卡、隐藏卡片闸门)不塞进 KEYS/TEXTS: 那张表按语言对齐好下标, 插一行就全错位。
 Object.assign(EXTRA.zh, {
@@ -3506,9 +3498,9 @@ window.addEventListener('drop', e => {
   const photos = files.filter(f => f.type.startsWith('image/'));
   const videos = files.filter(f => /^video\/(mp4|quicktime)$/.test(f.type) || /\.(mp4|mov)$/i.test(f.name));
   if (!photos.length && !videos.length) { toast(t('drop_none')); return; }
-  // 照片落到壁纸组, 视频落到屏保组; 两类都有时先停在壁纸(照片在顶部)。
+  // 照片与视频都落在壁纸与屏保这个分类: 照片进壁纸排, 视频进屏保子块。
   show('more', true, 'drop');
-  prefsTab = videos.length && !photos.length ? 'saver' : 'wallpaper'; applyPrefsTab(); renderTabs();
+  prefsTab = 'wallpaper'; applyPrefsTab(); renderTabs();
   if (photos.length) sendPhotos(photos);
   if (videos.length) sendVideos(videos);
 });
@@ -3928,6 +3920,17 @@ function paintGroupHeadings() {
     }
   });
 }
+// 壁纸与屏保同一分类内部的两条子标题气泡: 壁纸子块 / 屏保子块, 各配对应徽章。
+function paintSubHeads() {
+  const fill = (id, iconKey, sub) => {
+    const head = $('#' + id); if (!head) return;
+    const badge = head.querySelector('.gh-badge');
+    if (badge && !badge.firstChild) badge.appendChild(groupIcon(iconKey));
+    const t = head.querySelector('.gh-title'); if (t) t.textContent = sub[LANG] || sub.en;
+  };
+  fill('wpHead', 'wallpaper', WP_SUB);
+  fill('svHead', 'saver', SV_SUB);
+}
 function syncTabsActive() {
   const bar = $('#gtabs'); if (!bar) return;
   [...bar.children].forEach(b => {
@@ -3993,9 +3996,8 @@ function applyOtherPane() {
 function renderTabs() {
   const bar = $('#gtabs'); if (!bar) return;
   bar.replaceChildren();
-  // 壁纸、屏保不是电视个性化面板里的组(内容在网页上自己画), 排在最前, 和电视次序一致。
-  const all = [{ key: 'wallpaper', title: WP_TAB[LANG] || WP_TAB.en },
-              { key: 'saver', title: t('screensaver_short') }]
+  // 壁纸与屏保不是电视个性化面板里的组(内容在网页上自己画), 排在最前, 和电视次序一致。
+  const all = [{ key: 'wallpaper', title: SAVER_TAB[LANG] || SAVER_TAB.en }]
     .concat((prefs && prefs.groups) || [])
     .concat([{ key: 'other', title: t('tab_other_more') }]);
   prefsGroups = all;
@@ -4044,6 +4046,7 @@ function renderPrefs() {
   }
   renderTabs();
   paintGroupHeadings();
+  paintSubHeads();
   clampScroll();
   if (moreRestorePending) {
     moreRestorePending = false;
