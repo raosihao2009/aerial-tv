@@ -49,7 +49,7 @@
 
   /* 主界面自己当滚动容器(和弹窗 .sheet 同款内部滚动), 视口不再滚动: 这样右侧那条视口滚动条
      就不会出现, 弹窗/日志框那种内部滚动条本来就藏着。 */
-  main { max-width: 720px; margin: 0 auto; height: 100vh; height: 100dvh; overflow-y: auto; overscroll-behavior: none; -webkit-overflow-scrolling: touch; padding: env(safe-area-inset-top) 16px calc(var(--tabbar) + 32px); }
+  main { max-width: 720px; margin: 0 auto; height: 100vh; height: 100dvh; overflow-y: auto; overscroll-behavior: none; overflow-anchor: none; -webkit-overflow-scrolling: touch; padding: env(safe-area-inset-top) 16px calc(var(--tabbar) + 32px); }
   header { padding: 28px 4px 4px; }
   header h1 { display: block; vertical-align: middle; font-size: 34px; font-weight: 700; letter-spacing: -.02em; margin: 0; }
   header p { margin: 2px 0 0; color: var(--secondary); font-size: 15px; }
@@ -567,7 +567,7 @@
   .agrid.incard .shelf { left: -6px; right: -6px; top: 0; }
   /* 手机端直拉直播: 内嵌 video + hls.js, 画面落在网页 DOM 层, 随布局/滚动/弹窗层级走, 不做原生悬浮叠加。 */
   .live-card .live-stage { padding: 2px 12px 12px; }
-  .live-stage .stage-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; background: #2a2a2e; overflow: hidden; cursor: pointer; }
+  .live-stage .stage-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #2a2a2e; overflow: hidden; cursor: pointer; }
   /* 垫图: 与海报同源的模糊放大衬底, 填住 video contain 后的留边(帧受 CORS 污染抓不到, 用海报兜底)。 */
   .live-stage .stage-blur { position: absolute; inset: -14%; background-size: cover; background-position: center; background-color: #161618; filter: blur(18px) saturate(1.1); z-index: 0; }
   .live-stage .stage-video { position: absolute; left: -1px; top: -1px; width: calc(100% + 2px); height: calc(100% + 2px); display: block; object-fit: contain; background: transparent; z-index: 1; visibility: hidden; opacity: 0; }
@@ -623,7 +623,7 @@
     touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   }
   .atile .tpic {
-    width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: var(--fill);
+    width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: var(--fill);
     box-shadow: 0 1px 2px rgba(0,0,0,.14); transition: transform .16s var(--ease-out), box-shadow .2s ease;
   }
   .atile .tpic img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
@@ -953,7 +953,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1325;
+const PAGE_VER = 1326;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2943,8 +2943,16 @@ function renderLive() {
   if (!box || !state) return;   // state 还没到就等 render() 再来一次
   // 网格/预览卡整段重建时保留主滚动位置, 避免 DOM 批量替换把页面带到底部。
   const _y0 = scrollY();
-  // 双帧等新节点布局完成再回滚, 避开重建瞬间高度塌缩把 scrollTop 钳走。
-  const restoreLiveScroll = () => requestAnimationFrame(() => requestAnimationFrame(() => setScrollY(_y0)));
+  const snapScroll = () => { const m = scrollerEl(); return m ? { y: m.scrollTop, sh: m.scrollHeight, ch: m.clientHeight, max: maxScroll() } : null; };
+  // 双帧等新节点布局完成再回滚; 第三帧内容铺开后复查一次, 防塌缩钳位/滚动锚定把位置再次推走。
+  const restoreLiveScroll = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+    setScrollY(_y0);
+    requestAnimationFrame(() => {
+      setScrollY(_y0);
+      const a = snapScroll();
+      liveLog('live-scroll', `after=${a ? a.y.toFixed(1) : 0} y0=${_y0} sh=${a ? a.sh : 0} ch=${a ? a.ch : 0} max=${a ? a.max : 0}`);
+    });
+  }));
   liveLog('live-scroll', `before=${_y0}`);
 
   const sources = (state && state.liveSources) || [];
@@ -3271,7 +3279,6 @@ function renderLive() {
     onShow: () => api('api/live-source/hide', { id: s.id, hide: '0' }).then(take).catch(() => {}),
   })), '显示'));
   restoreLiveScroll();
-  liveLog('live-scroll', `after=${scrollY()} y0=${_y0}`);
 }
 
 /* 没有隐藏项时的空态气泡: 标题下面一行说明, 不再是孤零零一行脚注。 */
