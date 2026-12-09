@@ -938,7 +938,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1318;
+const PAGE_VER = 1319;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2208,6 +2208,9 @@ let liveGesture = false;
 let liveMuted = (function () { try { return localStorage.getItem('liveMuted') !== '0'; } catch (e) { return true; } })();
 /* 当前试播候选的通路(kind), 供看门狗/打点归类, 避免实例销毁后反推成 direct。 */
 let liveCurKind = '';
+/* 会话级 FLV 不可靠记忆: 本机 WebView 上 FLV 被判死(frames=0)后, 后续候选把 FLV 沉到 HLS 之后,
+   不再每次切源都先白等一路 FLV 死路。仅内存态, 刷新页面重置。 */
+let liveFlvUnreliable = false;
 /* 当前预览静音按钮(wrap/btn)引用: 自动起流设静音后同步图标, 避免「图标有声、实际静音」状态不一致。 */
 let liveMuteWrap = null, liveMuteBtn = null;
 const LIVE_SVG_SOUND = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.4 9.4 0 0 1 0 13"/></svg>';
@@ -2584,6 +2587,11 @@ function armLiveFrameProbe() {
     deadStreak = dead ? deadStreak + 1 : Math.max(0, deadStreak - 1);
     if (deadStreak >= DEAD_FALLBACK) {
       reportFeDiag('live-dead', `${s.proto} t=${s.t.toFixed(2)} rs=${video.readyState} posD=${posDelta} frames=${s.frames} alive=${alive}`);
+      // FLV 一路 frames=0 判死: 记下本机 FLV 不可靠, 后续候选不再把 FLV 排前面白等。
+      if (s.proto === 'flv' && !liveFlvUnreliable) {
+        liveFlvUnreliable = true;
+        reportFeDiag('live-flv-dead-mem', 'flv unreliable this session, deprioritize FLV candidates');
+      }
       clearInterval(watchdog);
       nextLiveCandidate();
       return;
@@ -2671,11 +2679,12 @@ function liveCapability() {
   return { mse, flvExists, flvOk, hlsExists, hlsOk, canMp4, canHls };
 }
 /* 候选打分: 当前通路被 WebView 支持才靠前; HEVC 编码沉到 AVC 之后(老 WebView 解码兼容差)。
-   同为支持时 FLV 优先于 HLS: 实测原生 Exo 走 FLV 出帧正常, H5 的 HLS(MSE) 易在第二片卡加载, 对齐原生首选 FLV。 */
+   同为支持时 FLV 优先于 HLS: 实测原生 Exo 走 FLV 出帧正常, H5 的 HLS(MSE) 易在第二片卡加载, 对齐原生首选 FLV。
+   若本会话 FLV 已被看门狗判死(frames=0), 说明该 WebView 上 FLV 不可用, 降权到 HLS 之后, 避免重复白等死路。 */
 function rankCand(c, cap) {
   let score = 0;
   if (c.codec === 'hevc') score -= 2;
-  if (c.kind === 'flv') score += cap.flvOk ? 2 : -5;
+  if (c.kind === 'flv') score += (cap.flvOk && !liveFlvUnreliable) ? 2 : -5;
   else if (c.kind === 'hls') score += cap.hlsOk ? 1 : -5;
   return score;
 }
@@ -2694,7 +2703,7 @@ window.__onLiveCandidates = function(id, arr) {
     .sort((a, b) => rankCand(b.c, cap) - rankCand(a.c, cap) || a.i - b.i)
     .map(x => x.c);
   const detail = liveCands.map((c, i) => `[${i}]${c.kind}/${c.codec || '-'}`).join(' ');
-  reportFeDiag('live-cands', `id=${id} n=${liveCands.length} ${detail}`);
+  reportFeDiag('live-cands', `id=${id} n=${liveCands.length} flvUnrel=${liveFlvUnreliable ? 1 : 0} ${detail}`);
   if (!liveCands.length) { showLivePoster(); return; }
   attachLiveCandidate();
 };
