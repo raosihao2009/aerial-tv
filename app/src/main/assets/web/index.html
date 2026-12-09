@@ -938,7 +938,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1314;
+const PAGE_VER = 1315;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2837,10 +2837,17 @@ function renderLive() {
   // —— 手机端内嵌直播: 跟随电视当前在播源, 壳解析候选, 网页 video + hls.js 一体化播放 ——
   const playingId = state.playingLiveId || '';
   const pendingId = state.pendingLiveId || '';
+  const focusId = state.focusLiveId || '';
   // 有待开播的新源且还没提交到在播源: 处于切源加载期。此时旧路不再重新挂载/起流, 避免把切换前的直播又加载一遍。
   const switching = !!(pendingId && pendingId !== playingId);
-  const showId = switching ? pendingId : playingId;
+  // 预览与网格蓝框统一跟随焦点(无焦点回退在播源); 切源加载期不再抢跑 pending 新流——
+  // 否则新流已在预览起流、蓝框还停在旧源, 出现「预览提前换、与焦点不符」。
+  const showId = focusId || playingId;
   const playingSrc = showId ? sources.find(s => s.id === showId) : null;
+  if (showId !== renderLive._lastShowId) {
+    renderLive._lastShowId = showId;
+    liveLog('live-show', `focus=${focusId} playing=${playingId} pending=${pendingId} show=${showId} switching=${switching}`);
+  }
   const shellPlayer = !!(window.Android && Android.resolveLive);
 
   // 列表增/删/隐藏/改名/换图标只刷新网格与隐藏名单: 在播源没变、非切源加载期时复用旧 stage 与播放器,
