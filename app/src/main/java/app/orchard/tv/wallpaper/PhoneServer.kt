@@ -1388,9 +1388,12 @@ class PhoneServer private constructor(private val context: Context, private val 
      * 否则只回正文, 页面把内容内联显示出来(日志按钮点了不弹下载框, 就是走这条路)。
      */
     private fun textFile(body: String, prefix: String, download: Boolean): Response {
-        val r = newFixedLengthResponse(Response.Status.OK, "text/plain; charset=utf-8", body)
+        // 显式按 UTF-8 字节给固定长度响应, 确保下载管理器能读到 Content-Length, 不再显示 -1.0 B。
+        val bytes = (body ?: "").toByteArray(Charsets.UTF_8)
+        val r = newFixedLengthResponse(Response.Status.OK, "text/plain; charset=utf-8",
+            ByteArrayInputStream(bytes), bytes.size.toLong())
         if (download) {
-            app.orchard.tv.system.DiagLog.i("手机端下载日志: ${body.length} 字符")
+            app.orchard.tv.system.DiagLog.i("手机端下载日志: ${body.length} 字符, ${bytes.size} 字节")
             val name = prefix + "-" + java.text.SimpleDateFormat("MMdd-HHmm", java.util.Locale.US)
                 .format(java.util.Date()) + ".txt"
             r.addHeader("Content-Disposition", "attachment; filename=\"$name\"")

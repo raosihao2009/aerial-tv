@@ -567,7 +567,7 @@
   .agrid.incard .shelf { left: -6px; right: -6px; top: 0; }
   /* 手机端直拉直播: 内嵌 video + hls.js, 画面落在网页 DOM 层, 随布局/滚动/弹窗层级走, 不做原生悬浮叠加。 */
   .live-card .live-stage { padding: 2px 12px 12px; }
-  .live-stage .stage-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #2a2a2e; overflow: hidden; cursor: pointer; }
+  .live-stage .stage-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; background: #2a2a2e; overflow: hidden; cursor: pointer; }
   /* 垫图: 与海报同源的模糊放大衬底, 填住 video contain 后的留边(帧受 CORS 污染抓不到, 用海报兜底)。 */
   .live-stage .stage-blur { position: absolute; inset: -14%; background-size: cover; background-position: center; background-color: #161618; filter: blur(18px) saturate(1.1); z-index: 0; }
   .live-stage .stage-video { position: absolute; left: -1px; top: -1px; width: calc(100% + 2px); height: calc(100% + 2px); display: block; object-fit: contain; background: transparent; z-index: 1; visibility: hidden; opacity: 0; }
@@ -594,7 +594,7 @@
   .live-card .phead .stage-name {
     display: inline-flex; align-items: center; gap: 5px;
     font-size: 12px; font-weight: 500; color: var(--secondary);
-    padding: 2px 9px; border-radius: 7px; background: var(--fill);
+    padding: 2px 9px; border-radius: 10px; background: var(--fill);
     border: 1px solid var(--sep); max-width: 170px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
@@ -623,7 +623,7 @@
     touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   }
   .atile .tpic {
-    width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: var(--fill);
+    width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: var(--fill);
     box-shadow: 0 1px 2px rgba(0,0,0,.14); transition: transform .16s var(--ease-out), box-shadow .2s ease;
   }
   .atile .tpic img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
@@ -953,7 +953,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1324;
+const PAGE_VER = 1325;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2252,6 +2252,16 @@ let liveTargetId = '', liveTargetUrl = '';
 let liveMuteWrap = null, liveMuteBtn = null;
 /* 实际生效的取流模式: shared=电视直给候选, local=本机自取(含回退); 供直播名称气泡上色。 */
 let liveSourceMode = '';
+/* 从后端 prefs.groups 按 key 取当前值; prefs 未到/无此项返回空串。 */
+function prefsValue(key) {
+  if (!prefs || !prefs.groups) return '';
+  for (const g of prefs.groups) {
+    if (!g.items) continue;
+    const it = g.items.find(x => x.key === key);
+    if (it) return it.value == null ? '' : String(it.value);
+  }
+  return '';
+}
 /* 当前直播名称元素引用, 起流定模式后据此刷气泡底色。 */
 let liveNameEl = null;
 const LIVE_SVG_SOUND = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.4 9.4 0 0 1 0 13"/></svg>';
@@ -2933,6 +2943,9 @@ function renderLive() {
   if (!box || !state) return;   // state 还没到就等 render() 再来一次
   // 网格/预览卡整段重建时保留主滚动位置, 避免 DOM 批量替换把页面带到底部。
   const _y0 = scrollY();
+  // 双帧等新节点布局完成再回滚, 避开重建瞬间高度塌缩把 scrollTop 钳走。
+  const restoreLiveScroll = () => requestAnimationFrame(() => requestAnimationFrame(() => setScrollY(_y0)));
+  liveLog('live-scroll', `before=${_y0}`);
 
   const sources = (state && state.liveSources) || [];
   const visible = sources.filter(s => !s.hidden);
@@ -3099,9 +3112,10 @@ function renderLive() {
       video.classList.remove('ready');
       playBtn.style.display = '';
       playBtn.classList.add('loading');
-      // 取流来源严格按实际起播候选: 后端在这一路当下下发了候选(电视直给)才走 shared;
-      // 其余(盒子不可达/后端无候选)一律壳本机解析, 不再受盒子里存的偏好影响。
-      const sharedStreams = stateReachable && state && state.liveStreams ? (state.liveStreams[playingSrc.id] || []) : [];
+      // 取流来源先看设置偏好: 选「手机自取」(local) 一律壳本机解析, 不沿用电视下发候选;
+      // 选「电视直给」(shared) 且盒子可达、后端当下有候选才走 shared; 其余回退本机解析。
+      const prefShared = prefsValue('liveStreamSource') === 'shared';
+      const sharedStreams = (stateReachable && prefShared && state && state.liveStreams) ? (state.liveStreams[playingSrc.id] || []) : [];
       if (sharedStreams.length) {
         const arr = sharedStreams.map(s => typeof s === 'string'
           ? { url: s, kind: kindFromUrl(s), codec: '' }
@@ -3111,7 +3125,7 @@ function renderLive() {
         __onLiveCandidates(playingSrc.id, arr);
       } else {
         liveSourceMode = 'local'; paintLiveSourceMode();
-        reportFeDiag('live-resolve', `req id=${playingSrc.id} reachable=${stateReachable ? 1 : 0}`);
+        reportFeDiag('live-resolve', `req id=${playingSrc.id} reachable=${stateReachable ? 1 : 0} pref=${prefShared ? 'shared' : 'local'}`);
         Android.resolveLive(JSON.stringify({ id: playingSrc.id, url: playingSrc.url }));
         // 解析等待兜底: 10s 仍未回候选, 重发一次解析; 再超时则回海报, 不干等遮罩转圈。
         const RESOLVE_TIMEOUT_MS = 10000;
@@ -3247,15 +3261,17 @@ function renderLive() {
   if (lk.pinSet && !hiddenUnlocked && !masterUnlocked && hidden.length) {
     box.appendChild(hiddenGateCard(t('hidden_live_h'), t('hidden_pin_hint'), t('hidden_pin_show'),
       () => verifyPin(!!lk.pinArrows, 'hidden-live', () => { hiddenUnlocked = true; renderLive(); })));
+    restoreLiveScroll();
     return;
   }
-  if (!hidden.length) { box.appendChild(emptyHiddenCard(t('hidden_live_h'), t('hidden_live_none'))); return; }
+  if (!hidden.length) { box.appendChild(emptyHiddenCard(t('hidden_live_h'), t('hidden_live_none'))); restoreLiveScroll(); return; }
   box.appendChild(hiddenListCard(t('hidden_live_h'), hidden.map(s => ({
     thumb: liveThumb(s), label: s.name,
     onTap: () => liveSheet(s),
     onShow: () => api('api/live-source/hide', { id: s.id, hide: '0' }).then(take).catch(() => {}),
   })), '显示'));
-  requestAnimationFrame(() => setScrollY(_y0));
+  restoreLiveScroll();
+  liveLog('live-scroll', `after=${scrollY()} y0=${_y0}`);
 }
 
 /* 没有隐藏项时的空态气泡: 标题下面一行说明, 不再是孤零零一行脚注。 */
