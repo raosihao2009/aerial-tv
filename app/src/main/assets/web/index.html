@@ -2737,7 +2737,7 @@ function attachLiveCandidate() {
           liveBufferLatencyMaxLatency: 1.5, liveBufferLatencyMinRemain: 0.5 }
       );
       liveFlv = flv;
-      flv.attachMedia(video);
+      flv.attachMediaElement(video);
       flv.on(flvjs.Events.MEDIA_ATTACHED, () => { try { flv.load(); } catch (e) {} });
       // 只在网络/媒体致命错误才换路; 直播追边、短暂抖动等非致命 ERROR 不中断当前路。
       flv.on(flvjs.Events.ERROR, (type, detail) => {
