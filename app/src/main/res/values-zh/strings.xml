@@ -342,10 +342,11 @@
     <string name="per_look">外观与声音</string>
     <string name="per_screensaver">屏保</string>
     <string name="per_family">家庭守护</string>
-    <string name="st_live_preview_hint">焦点在 IPTV 应用时，背景播放相关直播。</string>
-    <string name="st_live_jank_hint">高灵敏切得早，低灵敏切得少，关闭则不自动切换。</string>
+    <string name="st_live_preview_hint">开启后，焦点停在桌面第一排的直播预览应用时后台播放相关直播；关闭则不自动播放预览。</string>
+    <string name="st_live_jank">自动切换</string>
+    <string name="st_live_jank_hint">直播卡顿时按灵敏度自动切换线路；高灵敏切得早，低灵敏切得少，关闭则不自动切换。</string>
     <string name="st_live_stream_src">线路来源</string>
-    <string name="st_live_stream_src_hint">手机自取按本机网络重新解析线路，VPN 或异地连接时更稳；电视直给沿用电视当前线路，起流更快。</string>
+    <string name="st_live_stream_src_hint">作用于手机端直播预览：手机自取按本机网络重新解析线路，VPN 或异地连接时更稳；电视直给沿用电视当前线路，起流更快。</string>
     <string name="st_live_src_local">手机自取</string>
     <string name="st_live_src_shared">电视直给</string>
     <string name="st_bili_account_hint">登录后直播可选更高画质；登录信息只存在本机。</string>

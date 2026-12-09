@@ -590,6 +590,9 @@
   .live-card .phead .live-title { font-size: 17px; font-weight: 600; color: var(--label); flex: none; }
   .live-card .phead .live-meta { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
   .live-card .phead .stage-name { font-size: 14px; font-weight: 500; color: var(--secondary); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* 取流模式气泡: 手机自取=黄, 电视直给=绿。 */
+  .live-card .phead .stage-name.src-local { background: #FFD60A; color: #1c1c1e; padding: 2px 10px; border-radius: 999px; }
+  .live-card .phead .stage-name.src-shared { background: #34C759; color: #fff; padding: 2px 10px; border-radius: 999px; }
   /* 标题与说明的间距对齐普通卡片 ptitle+pdesc(上间距 6px), 不用通用 psub 的 14px。 */
   .live-card .psub { padding: 6px 16px 2px; }
   .live-stage .stage-badge { flex: none; }
@@ -938,7 +941,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1321;
+const PAGE_VER = 1322;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2220,6 +2223,10 @@ let liveRetryTimer = null;
 let liveTargetId = '', liveTargetUrl = '';
 /* 当前预览静音按钮(wrap/btn)引用: 自动起流设静音后同步图标, 避免「图标有声、实际静音」状态不一致。 */
 let liveMuteWrap = null, liveMuteBtn = null;
+/* 实际生效的取流模式: shared=电视直给候选, local=本机自取(含回退); 供直播名称气泡上色。 */
+let liveSourceMode = '';
+/* 当前直播名称元素引用, 起流定模式后据此刷气泡底色。 */
+let liveNameEl = null;
 const LIVE_SVG_SOUND = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.4 9.4 0 0 1 0 13"/></svg>';
 const LIVE_SVG_MUTE = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="m16.5 9.5 5 5M21.5 9.5l-5 5"/></svg>';
 function syncLiveMuteIcon() {
@@ -2250,6 +2257,13 @@ function kindFromUrl(u) {
   if (/\.flv(?:[?#]|$)/i.test(u)) return 'flv';
   if (/mp4/i.test(u)) return 'fmp4';
   return 'direct';
+}
+/* 按实际生效取流模式给直播名称气泡上色: 自取黄 / 直给绿。 */
+function paintLiveSourceMode() {
+  if (!liveNameEl) return;
+  liveNameEl.classList.remove('src-local', 'src-shared');
+  if (liveSourceMode === 'shared') liveNameEl.classList.add('src-shared');
+  else if (liveSourceMode === 'local') liveNameEl.classList.add('src-local');
 }
 function clearResolveTimer() { if (liveResolveTimer) { clearTimeout(liveResolveTimer); liveResolveTimer = null; } }
 function sheetLog(ev, src) {
@@ -2555,7 +2569,9 @@ function armLiveFrameProbe() {
     if (poster) poster.classList.add('off');
     video.classList.add('ready');
     if (playBtn) { playBtn.classList.remove('loading'); playBtn.style.display = 'none'; }
-    // 无手势自动起流以静音放行; 出帧后不自动解除(避免二次策略挂起), 声音由用户点声音键开启。
+    // 出帧后再按静音偏好恢复出声, 并同步按钮; 起播压静音期间不动按钮。
+    video.muted = liveMuted;
+    syncLiveMuteIcon();
     if (!liveGesture && video.muted) reportFeDiag('live-auto-muted', 'autoplay muted until unmute');
   };
   const framesNow = () => {
@@ -2564,7 +2580,7 @@ function armLiveFrameProbe() {
   };
   let lastT = video.currentTime || 0, push = 0, lastFrames = framesNow(), loggedNoVideo = false, audioAnchor = null;
   // 静默挂死口径(对标电视 PlaybackWatchdog): 位置推进或出帧才算存活; 连续无进展到窗口阈值, 复核位置仍不动才救场。
-  let lastPos = -1, lastAliveAt = 0, deadStreak = 0, wdFrames = framesNow(), unmuteTried = false;
+  let lastPos = -1, lastAliveAt = 0, deadStreak = 0, wdFrames = framesNow();
   const NO_VIDEO_TIMEOUT_MS = 7000;
   const sample = () => {
     const proto = liveCurKind || (liveFlv ? 'flv' : (liveHls ? 'hls' : 'direct'));
@@ -2629,23 +2645,10 @@ function armLiveFrameProbe() {
     if (s.videoActive) { audioAnchor = null; return; }
     if (s.t > 0.1) {
       if (audioAnchor === null) audioAnchor = performance.now();
-      else {
-        const idleMs = performance.now() - audioAnchor;
-        // 自动静音起流出帧停滞: 先解除静音重放一次(有声往往能把视频轨激活); 被策略拒则保持静音, 继续走超时换候选。
-        if (!unmuteTried && !liveGesture && video.muted && idleMs > 2500) {
-          unmuteTried = true;
-          reportFeDiag('live-auto-unmute', `t=${s.t.toFixed(2)} frames=${s.frames}`);
-          try { video.muted = false; } catch (e) {}
-          liveMuted = false;
-          try { localStorage.setItem('liveMuted', '0'); } catch (_) {}
-          syncLiveMuteIcon();
-          livePlayVideo(video, { kind: liveCurKind });
-        }
-        if (idleMs > NO_VIDEO_TIMEOUT_MS) {
-          reportFeDiag('live-no-video-timeout', `${s.proto} t=${s.t.toFixed(2)} rs=${video.readyState} ${s.vw}x${s.vh} frames=${s.frames}`);
-          clearInterval(watchdog);
-          nextLiveCandidate();
-        }
+      else if (performance.now() - audioAnchor > NO_VIDEO_TIMEOUT_MS) {
+        reportFeDiag('live-no-video-timeout', `${s.proto} t=${s.t.toFixed(2)} rs=${video.readyState} ${s.vw}x${s.vh} frames=${s.frames}`);
+        clearInterval(watchdog);
+        nextLiveCandidate();
       }
     } else {
       audioAnchor = null;
@@ -2783,9 +2786,9 @@ function attachLiveCandidate() {
   // 每路候选重新挂载首帧探测, 旧监听先清理, 避免上一路残留事件误撤遮挡。
   armLiveFrameProbe();
   reportFeDiag('live-attach', `idx=${liveCandIdx}/${liveCands.length} proto=${cand.kind} codec=${cand.codec || '-'} gesture=${liveGesture}`);
-  // 沿用跨切源保留的静音偏好: 不再按手势强制重置, 上一路开过声则切源后仍有声。
-  video.muted = liveMuted;
-  syncLiveMuteIcon();
+  // 出帧前先压静音(临时覆盖): 不写静音偏好、不联动静音按钮; 等出帧后由 markShown 按偏好恢复,
+  // 避免起流慢/首路换路期间声音先出来、按钮状态被自动静音折腾。
+  video.muted = true;
   if (cand.kind === 'direct') {
     video.src = cand.url;
     livePlayVideo(video, cand);
@@ -2951,7 +2954,7 @@ function renderLive() {
     liveVideo = oldStage.querySelector('.stage-video');
     livePoster = oldStage.querySelector('.stage-poster');
     livePlayBtn = oldStage.querySelector('.stage-play');
-    const nm = oldStage.querySelector('.stage-name'); if (nm) nm.textContent = playingSrc.name || '';
+    const nm = oldStage.querySelector('.stage-name'); if (nm) { nm.textContent = playingSrc.name || ''; liveNameEl = nm; paintLiveSourceMode(); }
     const badge = oldStage.querySelector('.stage-badge');
     if (badge) {
       if (playingSrc.bili !== false && playingSrc.status !== 0) {
@@ -2974,6 +2977,8 @@ function renderLive() {
     const liveTitle = el('span', 'live-title', t('live_preview'));
     const stageBadge = el('span', 'stage-badge');
     const stageName = el('span', 'stage-name', playingSrc.name || '');
+    liveNameEl = stageName;
+    paintLiveSourceMode();
     const headMeta = el('span', 'live-meta');
     headMeta.append(stageBadge, stageName);
     phead.append(liveTitle, headMeta);
@@ -3083,9 +3088,11 @@ function renderLive() {
         const arr = sharedStreams.map(s => typeof s === 'string'
           ? { url: s, kind: kindFromUrl(s), codec: '' }
           : { url: s.url, kind: s.kind || kindFromUrl(s.url), codec: s.codec || '' });
+        liveSourceMode = 'shared'; paintLiveSourceMode();
         reportFeDiag('live-resolve', `shared id=${playingSrc.id} n=${arr.length}`);
         __onLiveCandidates(playingSrc.id, arr);
       } else {
+        liveSourceMode = 'local'; paintLiveSourceMode();
         reportFeDiag('live-resolve', `req id=${playingSrc.id}`);
         Android.resolveLive(JSON.stringify({ id: playingSrc.id, url: playingSrc.url }));
         // 解析等待兜底: 10s 仍未回候选, 重发一次解析; 再超时则回海报, 不干等遮罩转圈。
@@ -4371,6 +4378,13 @@ const PREFS_HOST = { home: '#prefsHome', live: '#prefsLive', look: '#prefsLook',
 function renderPrefs() {
   if (!prefs) return;
   const about = $('#prefsAbout');
+  // B站账号卡带独立登录态/二维码/轮询: 整页重建前先摘出保留, 避免点别的选项把它销毁重拉、按钮跟着闪一下。
+  let keptBili = null;
+  for (const sel of Object.values(PREFS_HOST)) {
+    const h = $(sel); if (!h) continue;
+    const old = h.querySelector(':scope > [data-bili-card]');
+    if (old) { keptBili = old; h.removeChild(old); }
+  }
   for (const sel of Object.values(PREFS_HOST)) { const h = $(sel); if (h) h.replaceChildren(); }
   for (const g of prefs.groups || []) {
     // 关于那组电视给的是一行「版本 + 检查更新」, 手机页自己画(要看进度、要能下载), 不用它。
@@ -4384,7 +4398,13 @@ function renderPrefs() {
       if (it.kind === 'open') continue;
       // 模式中家庭密码项整体置灰, 不可改动。
       const disabled = active && it.key === 'pin';
-      host.appendChild(prefCard({ ...it, disabled }, null, null));
+      if (it.kind === 'bili') {
+        // 复用重建前摘出的旧卡: 保留登录态/二维码/轮询, 不重新拉接口; 首建才打标记。
+        if (keptBili) { host.appendChild(keptBili); }
+        else { const c = prefCard({ ...it, disabled }, null, null); c.dataset.biliCard = '1'; host.appendChild(c); }
+      } else {
+        host.appendChild(prefCard({ ...it, disabled }, null, null));
+      }
     }
     if (g.key === 'family') paintKidsEntry(host);
     // 主屏幕分组: 末尾一张「隐藏的卡片」聚合卡, 左右分别进应用 / 直播隐藏列表弹窗。

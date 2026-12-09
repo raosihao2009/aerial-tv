@@ -151,9 +151,9 @@
     <string name="st_on">On</string>
     <string name="st_off">Off</string>
     <string name="st_live_preview">Live preview</string>
-    <string name="st_live_jank">直播卡顿时自动切换</string>
+    <string name="st_live_jank">Auto switch</string>
     <string name="st_live_stream_src">Stream source</string>
-    <string name="st_live_stream_src_hint">This phone re-resolves the line over its own network — more stable over VPN or off the home network. From TV reuses the TV\'s current line and starts faster.</string>
+    <string name="st_live_stream_src_hint">For the phone\'s live preview: This phone re-resolves the line over its own network — more stable over VPN or off the home network. From TV reuses the TV\'s current line and starts faster.</string>
     <string name="st_live_src_local">This phone</string>
     <string name="st_live_src_shared">From TV</string>
     <string name="st_bili_account">B站账号</string>
@@ -359,8 +359,8 @@
     <string name="per_look">外观与声音</string>
     <string name="per_screensaver">Screensaver</string>
     <string name="per_family">Family guard</string>
-    <string name="st_live_preview_hint">Plays live channels in the background while the IPTV app has focus.</string>
-    <string name="st_live_jank_hint">High switches early, low switches less often, off never switches.</string>
+    <string name="st_live_preview_hint">When on, related live streams play in the background while a preview app in the first home row has focus; when off, no preview starts automatically.</string>
+    <string name="st_live_jank_hint">Switches lines automatically when the live stream stutters, by sensitivity: high switches early, low switches less often, off never switches.</string>
     <string name="st_bili_scan_title">Sign in to Bilibili</string>
     <string name="st_bili_scan_hint">Open the Bilibili app and scan this code, then confirm on the phone.</string>
     <string name="ss_delay_hint">How long Home stays still before the screensaver starts; pick “Never” for none.</string>
