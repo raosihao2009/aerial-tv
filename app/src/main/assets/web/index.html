@@ -938,7 +938,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1317;
+const PAGE_VER = 1318;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2203,9 +2203,9 @@ let liveResolveTimer = null;
 let liveResolveRetried = false;
 /* 本次起流是否来自用户手势(点击/刷新); 自动分支为 false。 */
 let liveGesture = false;
-/* 跨切源保留的静音偏好: 切源重建新 video 时沿用, 不被强制重置。默认 true 先走静音放行避开自动播放策略;
-   用户在某一路手动开声后写回 false, 后续切换沿用有声。 */
-let liveMuted = true;
+/* 跨切源/跨刷新保留的静音偏好: 切源重建新 video 时沿用, 不被强制重置。默认 true 先走静音放行避开自动播放策略;
+   用户在某一路手动开声后写回 false 并落本地, 后续切换与刷新页面沿用有声。localStorage 约定 '1'=静音 / '0'=有声。 */
+let liveMuted = (function () { try { return localStorage.getItem('liveMuted') !== '0'; } catch (e) { return true; } })();
 /* 当前试播候选的通路(kind), 供看门狗/打点归类, 避免实例销毁后反推成 direct。 */
 let liveCurKind = '';
 /* 当前预览静音按钮(wrap/btn)引用: 自动起流设静音后同步图标, 避免「图标有声、实际静音」状态不一致。 */
@@ -2599,6 +2599,7 @@ function armLiveFrameProbe() {
           reportFeDiag('live-auto-unmute', `t=${s.t.toFixed(2)} frames=${s.frames}`);
           try { video.muted = false; } catch (e) {}
           liveMuted = false;
+          try { localStorage.setItem('liveMuted', '0'); } catch (_) {}
           syncLiveMuteIcon();
           livePlayVideo(video, { kind: liveCurKind });
         }
@@ -2875,6 +2876,8 @@ function renderLive() {
   const oldStage = box.querySelector(':scope > .live-card');
   const reuseStage = !!(oldStage && playingSrc && shellPlayer &&
       playingSrc.url && playingSrc.url.trim() && oldStage.dataset.liveId === playingSrc.id);
+  // 入口诊断: 记录本次渲染的判定要素, 用于定位在播流被重复解析/重建打断的触发点。
+  reportFeDiag('live-render', `ready=${readyId} show=${showId} playId=${livePlaybackId} reuse=${reuseStage} oldCard=${!!oldStage} playing=${livePlaying} shown=${liveShown} paused=${livePaused} cands=${liveCands.length} shell=${shellPlayer}`);
 
   // 清掉网格/隐藏卡片; 复用分支保留旧 stage 节点, 其余场景连同旧 stage 一起移除重建。
   [...box.children].forEach(c => { if (reuseStage && c === oldStage) return; c.remove(); });
@@ -2952,7 +2955,7 @@ function renderLive() {
     // 声音: 静音/恢复切换。
     const mute = mkMetaBtn(t('mute'));
     liveMuteWrap = mute.wrap; liveMuteBtn = mute.btn;
-    mute.wrap.onclick = e => { e.stopPropagation(); video.muted = !video.muted; liveMuted = video.muted; syncLiveMuteIcon(); };
+    mute.wrap.onclick = e => { e.stopPropagation(); video.muted = !video.muted; liveMuted = video.muted; try { localStorage.setItem('liveMuted', liveMuted ? '1' : '0'); } catch (_) {} syncLiveMuteIcon(); };
     syncLiveMuteIcon();
     // 弹幕开关: 占位, 后续推出。
     const dan = mkMetaBtn(t('danmaku'), true);
@@ -2986,6 +2989,11 @@ function renderLive() {
 
     // 重新解析拉取最新流: 清旧候选与旧 hls, 进加载转圈态。
     const startPlayback = (gesture) => {
+      // 自动/恢复场景去重: 同一路已出帧在播, 不重复解析销毁, 避免轮询重渲染把在播流打断重建。
+      if (!gesture && livePlaybackId === playingSrc.id && livePlaying && liveShown && liveVideo) {
+        reportFeDiag('live-reuse-skip', `id=${playingSrc.id} cands=${liveCands.length}`);
+        return;
+      }
       liveGesture = gesture === true;
       livePlaybackId = playingSrc.id;
       liveShown = false;
