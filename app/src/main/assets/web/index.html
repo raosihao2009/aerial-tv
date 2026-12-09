@@ -937,7 +937,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1311;
+const PAGE_VER = 1312;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2503,7 +2503,7 @@ function armLiveFrameProbe() {
   };
   let lastT = video.currentTime || 0, push = 0, lastFrames = framesNow(), loggedNoVideo = false, audioAnchor = null;
   // 静默挂死口径(对标电视 PlaybackWatchdog): 位置推进或出帧才算存活; 连续无进展到窗口阈值, 复核位置仍不动才救场。
-  let lastPos = -1, lastAliveAt = 0, deadStreak = 0, wdFrames = framesNow();
+  let lastPos = -1, lastAliveAt = 0, deadStreak = 0, wdFrames = framesNow(), unmuteTried = false;
   const NO_VIDEO_TIMEOUT_MS = 7000;
   const sample = () => {
     const proto = liveCurKind || (liveFlv ? 'flv' : (liveHls ? 'hls' : 'direct'));
@@ -2537,6 +2537,8 @@ function armLiveFrameProbe() {
   const bornAt = performance.now();
   const watchdog = setInterval(() => {
     if (liveShown) return;
+    // 绑的 video 已被换路/重建替换: 旧探测自清理, 不再读空元素误判 dead。
+    if (video !== liveVideo) { clearInterval(watchdog); return; }
     const s = sample();
     // 存活只认位置推进或出帧; 缓冲拉到切片不算存活(对标电视看门狗口径)。
     const posDelta = lastPos < 0 ? 1000 : s.t - lastPos;
@@ -2558,10 +2560,20 @@ function armLiveFrameProbe() {
     if (s.videoActive) { audioAnchor = null; return; }
     if (s.t > 0.1) {
       if (audioAnchor === null) audioAnchor = performance.now();
-      else if (performance.now() - audioAnchor > NO_VIDEO_TIMEOUT_MS) {
-        reportFeDiag('live-no-video-timeout', `${s.proto} t=${s.t.toFixed(2)} rs=${video.readyState} ${s.vw}x${s.vh} frames=${s.frames}`);
-        clearInterval(watchdog);
-        nextLiveCandidate();
+      else {
+        const idleMs = performance.now() - audioAnchor;
+        // 自动静音起流出帧停滞: 先解除静音重放一次(有声往往能把视频轨激活); 被策略拒则保持静音, 继续走超时换候选。
+        if (!unmuteTried && !liveGesture && video.muted && idleMs > 2500) {
+          unmuteTried = true;
+          reportFeDiag('live-auto-unmute', `t=${s.t.toFixed(2)} frames=${s.frames}`);
+          try { video.muted = false; } catch (e) {}
+          livePlayVideo(video, { kind: liveCurKind });
+        }
+        if (idleMs > NO_VIDEO_TIMEOUT_MS) {
+          reportFeDiag('live-no-video-timeout', `${s.proto} t=${s.t.toFixed(2)} rs=${video.readyState} ${s.vw}x${s.vh} frames=${s.frames}`);
+          clearInterval(watchdog);
+          nextLiveCandidate();
+        }
       }
     } else {
       audioAnchor = null;
@@ -2657,7 +2669,8 @@ const liveVideoState = (video, cand) => {
   const snap = (ev) => {
     let err = '';
     try { if (video.error) err = ' err=' + video.error.code; } catch (e) {}
-    reportFeDiag('live-vstate', `${ev} ${tag} rs=${video.readyState} ns=${video.networkState} ${video.videoWidth}x${video.videoHeight}${err}`);
+    const evName = ev && ev.type ? ev.type : String(ev);
+    reportFeDiag('live-vstate', `${evName} ${tag} rs=${video.readyState} ns=${video.networkState} ${video.videoWidth}x${video.videoHeight}${err}`);
   };
   ['loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'error', 'suspend'].forEach(ev => {
     try { video.removeEventListener(ev, snap); video.addEventListener(ev, snap); } catch (e) {}
@@ -2731,7 +2744,7 @@ function attachLiveCandidate() {
       lowLatencyMode: true,
     });
     liveHls = hls;
-    let fragCount = 0;
+    let fragCount = 0, bufCount = 0;
     hls.loadSource(cand.url);
     hls.attachMedia(video);
     hls.on(Hls.Events.MANIFEST_PARSED, (ev, data) => {
@@ -2742,7 +2755,14 @@ function attachLiveCandidate() {
     hls.on(Hls.Events.LEVEL_LOADED, () => { reportFeDiag('live-hls-level', 'loaded'); });
     hls.on(Hls.Events.FRAG_LOADED, () => {
       fragCount++;
-      if (fragCount === 1 || fragCount === 3 || fragCount === 10) reportFeDiag('live-hls-frag', `#${fragCount}`);
+      if (fragCount === 1 || fragCount === 3 || fragCount === 10) reportFeDiag('live-hls-frag', `loaded#${fragCount}`);
+    });
+    hls.on(Hls.Events.FRAG_BUFFERED, () => {
+      bufCount++;
+      if (bufCount === 1 || bufCount === 3 || bufCount === 10) reportFeDiag('live-hls-buf', `buffered#${bufCount}`);
+    });
+    hls.on(Hls.Events.FRAG_LOAD_ERROR, (ev, data) => {
+      reportFeDiag('live-hls-frag-err', `${data && data.type}/${data && data.details}`);
     });
     hls.on(Hls.Events.ERROR, (ev, data) => {
       const resp = data && data.response ? ` http=${data.response.code}` : '';
