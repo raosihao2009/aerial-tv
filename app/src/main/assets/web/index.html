@@ -160,7 +160,7 @@
     cursor: pointer; transition: background-color .15s ease;
   }
   .pcard .hrow + .hrow { margin-top: 8px; }
-  .pcard .hrow:active { background: var(--fill-solid); }
+  /* 整行卡片不做按下染色/下沉: 只有右侧「显示」按钮保留自己的按压态。 */
   .pcard .hrow .thumb {
     width: 52px; aspect-ratio: 16 / 9; border-radius: 7px; flex: none; overflow: hidden;
     object-fit: cover; background: var(--fill-solid);
@@ -304,6 +304,8 @@
   /* 自定义行(工作日/周末/休息/最晚到)不画按下置灰反馈。 */
   .item.pnum:active { background: none; }
   .psld { gap: 10px; }
+  /* 按键音量卡: 标题行与滑块行之间不画分隔线。 */
+  .pcard .phead + .psld::before { content: none; }
   /* 滑块: 轨道和蓝色进度各画一条, 圆点自己画, 位置按圆点半径收进去, 两头才对得上。 */
   .psld .rg { position: relative; flex: 1; min-width: 0; height: 30px; }
   .psld .rg .track { position: absolute; left: 12px; right: 12px; top: 13px; height: 4px; border-radius: 2px; background: var(--fill); }
@@ -589,10 +591,15 @@
   .live-card .phead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 15px 16px 0; }
   .live-card .phead .live-title { font-size: 17px; font-weight: 600; color: var(--label); flex: none; }
   .live-card .phead .live-meta { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
-  .live-card .phead .stage-name { font-size: 14px; font-weight: 500; color: var(--secondary); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* 取流模式气泡: 手机自取=黄, 电视直给=绿。 */
-  .live-card .phead .stage-name.src-local { background: #FFD60A; color: #1c1c1e; padding: 2px 10px; border-radius: 999px; }
-  .live-card .phead .stage-name.src-shared { background: #34C759; color: #fff; padding: 2px 10px; border-radius: 999px; }
+  .live-card .phead .stage-name {
+    font-size: 12px; font-weight: 500; color: var(--secondary);
+    padding: 2px 9px; border-radius: 7px; background: var(--fill);
+    border: 1px solid var(--sep); max-width: 170px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  /* 取流模式小标签: 浅灰底 + 细描边, 只用描边/文字色区分, 不做整块填充。手机自取=琥珀, 电视直给=绿。 */
+  .live-card .phead .stage-name.src-local { color: #8a6d00; background: rgba(255,214,10,.12); border-color: rgba(196,160,20,.45); }
+  .live-card .phead .stage-name.src-shared { color: #1f8a3d; background: rgba(52,199,89,.10); border-color: rgba(52,199,89,.40); }
   /* 标题与说明的间距对齐普通卡片 ptitle+pdesc(上间距 6px), 不用通用 psub 的 14px。 */
   .live-card .psub { padding: 6px 16px 2px; }
   .live-stage .stage-badge { flex: none; }
@@ -864,7 +871,7 @@
         <div class="psub" data-i18n="wx_place_h"></div>
         <form class="field" id="placeForm">
           <input id="placeName" type="text" placeholder="显示名（可选）" autocomplete="off">
-          <button class="link wsave" id="placeBtn" data-i18n="set"></button>
+          <button class="link wsave" id="placeBtn" data-i18n="save"></button>
         </form>
       </div>
       <div class="wxsep"></div>
@@ -941,7 +948,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1322;
+const PAGE_VER = 1323;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -963,6 +970,8 @@ const clampScroll = () => { const m = scrollerEl(); if (m) m.scrollTop = Math.mi
 /* 标题下缘渐隐层只在滚离顶部后出现: 在顶部时不压常驻首卡。 */
 const syncHeadScroll = () => { const m = scrollerEl(), h = document.querySelector('header'); if (m && h) h.classList.toggle('scrolled', m.scrollTop > 0); };
 let state = null, stateJson = '';
+/* 最近一次 state 拉取是否成功: 失败(离网/换网)时电视下发候选不可用, 取流回退本机解析。 */
+let stateReachable = true;
 // 早期脚本异常先落本地, 下份诊断对照是渲染前抛错还是接口没回。
 window.addEventListener('error', function (ev) {
   const msg = String(ev.message || '') + ' @ ' + (ev.filename || '') + ':' + (ev.lineno || '');
@@ -2916,6 +2925,8 @@ function showLivePoster() {
 function renderLive() {
   const box = $('#liveBody');
   if (!box || !state) return;   // state 还没到就等 render() 再来一次
+  // 网格/预览卡整段重建时保留主滚动位置, 避免 DOM 批量替换把页面带到底部。
+  const _y0 = scrollY();
 
   const sources = (state && state.liveSources) || [];
   const visible = sources.filter(s => !s.hidden);
@@ -3081,8 +3092,8 @@ function renderLive() {
       video.classList.remove('ready');
       playBtn.style.display = '';
       playBtn.classList.add('loading');
-      // 取流来源: shared 用电视下发候选; local(或父亲未下发)走壳解析。
-      const shared = liveStreamIsShared();
+      // 取流来源: shared 用电视下发候选; local(或父亲未下发/当前连不上电视)走壳解析。
+      const shared = liveStreamIsShared() && stateReachable;
       const sharedStreams = (state && state.liveStreams && state.liveStreams[playingSrc.id]) || [];
       if (shared && sharedStreams.length) {
         const arr = sharedStreams.map(s => typeof s === 'string'
@@ -3237,6 +3248,7 @@ function renderLive() {
     onTap: () => liveSheet(s),
     onShow: () => api('api/live-source/hide', { id: s.id, hide: '0' }).then(take).catch(() => {}),
   })), '显示'));
+  requestAnimationFrame(() => setScrollY(_y0));
 }
 
 /* 没有隐藏项时的空态气泡: 标题下面一行说明, 不再是孤零零一行脚注。 */
@@ -5814,7 +5826,7 @@ const initialTab = cachedActive === '1' ? 'more' : (startTab === 'more' ? 'home'
 show(initialTab, true, 'startup');
 scrollerEl().addEventListener('scroll', () => { syncHeadScroll(); spyPrefsTab(); clampScroll(); }, { passive: true });
 syncHeadScroll();
-async function refresh() { try { state = await api('api/state'); render(); syncFocusClasses(); loadSaver(); } catch (e) { const m = String(e && e.message || e); try { localStorage.setItem('aerial-last-refresh-err', m); } catch (_) {} reportFeDiag('state', m); } }
+async function refresh() { try { state = await api('api/state'); stateReachable = true; render(); syncFocusClasses(); loadSaver(); } catch (e) { stateReachable = false; const m = String(e && e.message || e); try { localStorage.setItem('aerial-last-refresh-err', m); } catch (_) {} reportFeDiag('state', m); } }
 
 // 焦点描边局部跟随: 不整表重建, 直接在现有卡片上挪 .focused 类。
 // 直播网格(.kind=live)对照 focusLiveId; 应用/文件夹网格对照 focusAppKey。
