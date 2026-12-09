@@ -792,8 +792,9 @@
     .toast { transform: translate(-50%, 0); }
   }
 </style>
-<script src="/vendor/hls.min.js"></script>
-<script src="/vendor/flv.min.js"></script>
+<script>window.__libLoad = window.__libLoad || {};</script>
+<script src="/vendor/hls.min.js" onerror="window.__libLoad.hls='net-err'"></script>
+<script src="/vendor/flv.min.js" onerror="window.__libLoad.flv='net-err'"></script>
 </head>
 <body>
 <!-- 首帧纯白遮罩: 不区分儿童/长辈模式, 内容与设置首次就绪前整屏盖白, 避免未布局的页签/标题一闪; 就绪后移除。 -->
@@ -937,7 +938,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1312;
+const PAGE_VER = 1313;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2233,6 +2234,20 @@ function liveLog(tag, msg) {
     if (liveTrace.length > 80) liveTrace.shift();
   } catch (e) {}
 }
+/* 顶层脚本/运行时异常: 带文件名/行号进 diag, 定位 vendor 库在真机 WebView 是否执行抛错中断。 */
+try {
+  window.addEventListener('error', (ev) => {
+    const msg = (ev && ev.message) || '?';
+    const file = (ev && ev.filename) || '';
+    const line = (ev && ev.lineno) || 0;
+    reportFeDiag('live-fe-err', `${msg} @${file}:${line}`);
+  });
+} catch (e) {}
+/* 库加载探测: 区分网络 404/加载失败 vs 执行中断导致全局未挂载。 */
+(function reportLibs() {
+  const ll = window.__libLoad || {};
+  reportFeDiag('live-lib', `hls=${typeof window.Hls}${ll.hls ? '/' + ll.hls : ''} flv=${typeof window.flvjs}${ll.flv ? '/' + ll.flv : ''}`);
+})();
 /* 弹窗打开时把顶部系统状态栏一起压成遮罩灰(与 .scrim 叠白底同色), 关闭后回到纯白;
    深色模式本就黑底, 不动那条 meta。 */
 function applyBarDim(on) {
@@ -2651,7 +2666,7 @@ window.__onLiveCandidates = function(id, arr) {
   liveCands = Array.isArray(arr) ? arr : [];
   liveCandIdx = 0;
   const cap = liveCapability();
-  reportFeDiag('live-cap', `mse=${cap.mse} flv=${cap.flvExists}/${cap.flvOk} hls=${cap.hlsExists}/${cap.hlsOk} mp4="${cap.canMp4}" hlsNative="${cap.canHls}"`);
+  reportFeDiag('live-cap', `mse=${cap.mse} flv=${cap.flvExists}/${cap.flvOk}(${typeof window.flvjs}) hls=${cap.hlsExists}/${cap.hlsOk}(${typeof window.Hls}) mp4="${cap.canMp4}" hlsNative="${cap.canHls}"`);
   // 按当前能力稳定重排: 不支持的通路沉后, HEVC 沉后; 同分组保持壳返回序。
   liveCands = liveCands
     .map((c, i) => ({ c, i }))
@@ -2730,8 +2745,11 @@ function attachLiveCandidate() {
       });
       livePlayVideo(video, cand);
     } else {
-      reportFeDiag('live-degrade', `flv-unsupported codec=${cand.codec || '-'}`);
-      nextLiveCandidate();
+      // flv.js 未挂载/不支持: 不直接跳过该 FLV 候选, 先退回原生 video 直连尝试(部分内核可解封装 http-flv);
+      // 起播失败由看门狗判死后再换下一路。
+      reportFeDiag('live-degrade', `flvjs-missing, fallback native-src codec=${cand.codec || '-'}`);
+      video.src = cand.url;
+      livePlayVideo(video, cand);
     }
     return;
   }
@@ -2744,22 +2762,32 @@ function attachLiveCandidate() {
       lowLatencyMode: true,
     });
     liveHls = hls;
-    let fragCount = 0, bufCount = 0;
+    let fragCount = 0, bufCount = 0, loadCount = 0;
     hls.loadSource(cand.url);
     hls.attachMedia(video);
     hls.on(Hls.Events.MANIFEST_PARSED, (ev, data) => {
       const lv = (data && data.levels && data.levels[0]) || {};
-      reportFeDiag('live-hls-manifest', `levels=${(data && data.levels && data.levels.length) || 0} first=${lv.height || '-'}p/${lv.bitrate || '-'} ${lv.videoCodec || lv.codec || '-'}`);
+      reportFeDiag('live-hls-manifest', `hlsjs=${Hls.version || '-'} levels=${(data && data.levels && data.levels.length) || 0} first=${lv.height || '-'}p/${lv.bitrate || '-'} ${lv.videoCodec || lv.codec || '-'}`);
       livePlayVideo(video, cand);
     });
     hls.on(Hls.Events.LEVEL_LOADED, () => { reportFeDiag('live-hls-level', 'loaded'); });
+    hls.on(Hls.Events.FRAG_LOADING, () => {
+      loadCount++;
+      if (loadCount <= 2 || loadCount === 5) reportFeDiag('live-hls-frag', `loading#${loadCount}`);
+    });
     hls.on(Hls.Events.FRAG_LOADED, () => {
       fragCount++;
       if (fragCount === 1 || fragCount === 3 || fragCount === 10) reportFeDiag('live-hls-frag', `loaded#${fragCount}`);
     });
+    hls.on(Hls.Events.FRAG_PARSED, (ev, data) => {
+      const f = (data && data.frag) || {};
+      reportFeDiag('live-hls-parsed', `sn=${f.sn} codec=${f.codec || '-'}`);
+    });
     hls.on(Hls.Events.FRAG_BUFFERED, () => {
       bufCount++;
-      if (bufCount === 1 || bufCount === 3 || bufCount === 10) reportFeDiag('live-hls-buf', `buffered#${bufCount}`);
+      let range = '';
+      try { const b = video.buffered; if (b && b.length) range = ` ${b.start(b.length - 1).toFixed(1)}-${b.end(b.length - 1).toFixed(1)}`; } catch (e) {}
+      if (bufCount === 1 || bufCount === 3 || bufCount === 10) reportFeDiag('live-hls-buf', `buffered#${bufCount}${range}`);
     });
     hls.on(Hls.Events.FRAG_LOAD_ERROR, (ev, data) => {
       reportFeDiag('live-hls-frag-err', `${data && data.type}/${data && data.details}`);
