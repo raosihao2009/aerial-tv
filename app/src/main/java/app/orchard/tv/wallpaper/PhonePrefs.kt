@@ -142,6 +142,15 @@ object PhonePrefs {
             )
             put(
                 item(
+                    "liveStreamSource", "seg", s(R.string.st_live_stream_src), s(R.string.st_live_stream_src_hint),
+                    AerialSettings.streamSource.name.lowercase(),
+                    listOf(
+                        "local" to s(R.string.st_live_src_local), "shared" to s(R.string.st_live_src_shared),
+                    ),
+                ),
+            )
+            put(
+                item(
                     "jankSensitivity", "seg", s(R.string.st_live_jank), s(R.string.st_live_jank_hint),
                     AerialSettings.jankSensitivity.name.lowercase(),
                     listOf(
@@ -415,6 +424,10 @@ object PhonePrefs {
                 val v = enumOf(AerialSettings.JankSensitivity.Off, AerialSettings.JankSensitivity.Low,
                     AerialSettings.JankSensitivity.Medium, AerialSettings.JankSensitivity.High, name = value)
                 if (v == null) false else { AerialSettings.chooseJankSensitivity(v as AerialSettings.JankSensitivity); true }
+            }
+            "liveStreamSource" -> {
+                val v = enumOf(AerialSettings.StreamSource.Local, AerialSettings.StreamSource.Shared, name = value)
+                if (v == null) false else { AerialSettings.chooseStreamSource(v as AerialSettings.StreamSource); true }
             }
             "effects" -> {
                 val v = enumOf(Effects.Auto, Effects.Full, Effects.Lite, name = value)

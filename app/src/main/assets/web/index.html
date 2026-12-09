@@ -938,7 +938,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1320;
+const PAGE_VER = 1321;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2231,6 +2231,26 @@ function syncLiveMuteIcon() {
     liveMuteWrap.classList.toggle('on', muted);
   }
 }
+
+/* 从后端下发的 prefs.groups 里按 key 取当前值; prefs 未到/无此项返回空串。 */
+function prefsItemValue(key) {
+  if (!prefs || !prefs.groups) return '';
+  for (const g of prefs.groups) {
+    if (!g.items) continue;
+    const it = g.items.find(x => x.key === key);
+    if (it) return it.value == null ? '' : String(it.value);
+  }
+  return '';
+}
+/* 取流来源: shared=沿用电视下发候选; 其余(含未读到)按 local 本机解析。 */
+function liveStreamIsShared() { return prefsItemValue('liveStreamSource') === 'shared'; }
+/* 按 URL 推断候选通路: m3u8=hls, flv=flv, mp4=fmp4。 */
+function kindFromUrl(u) {
+  if (/m3u8/i.test(u)) return 'hls';
+  if (/\.flv(?:[?#]|$)/i.test(u)) return 'flv';
+  if (/mp4/i.test(u)) return 'fmp4';
+  return 'direct';
+}
 function clearResolveTimer() { if (liveResolveTimer) { clearTimeout(liveResolveTimer); liveResolveTimer = null; } }
 function sheetLog(ev, src) {
   try {
@@ -3056,26 +3076,37 @@ function renderLive() {
       video.classList.remove('ready');
       playBtn.style.display = '';
       playBtn.classList.add('loading');
-      reportFeDiag('live-resolve', `req id=${playingSrc.id}`);
-      Android.resolveLive(JSON.stringify({ id: playingSrc.id, url: playingSrc.url }));
-      // 解析等待兜底: 10s 仍未回候选, 重发一次解析; 再超时则回海报, 不干等遮罩转圈。
-      const RESOLVE_TIMEOUT_MS = 10000;
-      const armResolveTimeout = () => {
-        clearResolveTimer();
-        liveResolveTimer = setTimeout(() => {
-          if (liveShown || liveCands.length || livePaused) return;
-          if (!liveResolveRetried) {
-            liveResolveRetried = true;
-            reportFeDiag('live-resolve-timeout', `id=${livePlaybackId} retry`);
-            if (window.Android && Android.resolveLive) Android.resolveLive(JSON.stringify({ id: livePlaybackId, url: playingSrc.url }));
-            armResolveTimeout();
-          } else {
-            reportFeDiag('live-resolve-timeout', `id=${livePlaybackId} give-up`);
-            showLivePoster();
-          }
-        }, RESOLVE_TIMEOUT_MS);
-      };
-      armResolveTimeout();
+      // 取流来源: shared 用电视下发候选; local(或父亲未下发)走壳解析。
+      const shared = liveStreamIsShared();
+      const sharedStreams = (state && state.liveStreams && state.liveStreams[playingSrc.id]) || [];
+      if (shared && sharedStreams.length) {
+        const arr = sharedStreams.map(s => typeof s === 'string'
+          ? { url: s, kind: kindFromUrl(s), codec: '' }
+          : { url: s.url, kind: s.kind || kindFromUrl(s.url), codec: s.codec || '' });
+        reportFeDiag('live-resolve', `shared id=${playingSrc.id} n=${arr.length}`);
+        __onLiveCandidates(playingSrc.id, arr);
+      } else {
+        reportFeDiag('live-resolve', `req id=${playingSrc.id}`);
+        Android.resolveLive(JSON.stringify({ id: playingSrc.id, url: playingSrc.url }));
+        // 解析等待兜底: 10s 仍未回候选, 重发一次解析; 再超时则回海报, 不干等遮罩转圈。
+        const RESOLVE_TIMEOUT_MS = 10000;
+        const armResolveTimeout = () => {
+          clearResolveTimer();
+          liveResolveTimer = setTimeout(() => {
+            if (liveShown || liveCands.length || livePaused) return;
+            if (!liveResolveRetried) {
+              liveResolveRetried = true;
+              reportFeDiag('live-resolve-timeout', `id=${livePlaybackId} retry`);
+              if (window.Android && Android.resolveLive) Android.resolveLive(JSON.stringify({ id: livePlaybackId, url: playingSrc.url }));
+              armResolveTimeout();
+            } else {
+              reportFeDiag('live-resolve-timeout', `id=${livePlaybackId} give-up`);
+              showLivePoster();
+            }
+          }, RESOLVE_TIMEOUT_MS);
+        };
+        armResolveTimeout();
+      }
     };
     // 暴露给全局候选耗尽自动重试回调(不经过 renderLive 闭包)。
     window.__liveStartPlayback = startPlayback;

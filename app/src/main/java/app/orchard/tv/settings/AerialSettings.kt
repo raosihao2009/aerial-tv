@@ -86,6 +86,10 @@ object AerialSettings {
     enum class JankSensitivity { Off, Low, Medium, High }
     var jankSensitivity by mutableStateOf(JankSensitivity.Medium); private set
 
+    /** 手机端直播取流来源: Local=手机按本机网络解析; Shared=沿用电视下发的候选. 默认 Local. */
+    enum class StreamSource { Local, Shared }
+    var streamSource by mutableStateOf(StreamSource.Local); private set
+
 
     /**
      * TV inputs the owner took out of the inputs list, by id: ports the firmware lists but the TV
@@ -292,6 +296,7 @@ object AerialSettings {
         livePreviewEnabled = prefs.getBoolean("live_preview", true)
         splashVeilEnabled = prefs.getBoolean("splash_veil", true)
         jankSensitivity = runCatching { JankSensitivity.valueOf(prefs.getString("jank_sensitivity", null) ?: "Medium") }.getOrDefault(JankSensitivity.Medium)
+        streamSource = runCatching { StreamSource.valueOf(prefs.getString("live_stream_source", null) ?: "Local") }.getOrDefault(StreamSource.Local)
         screensaverClock = prefs.getBoolean("screensaver_clock", true)
         screensaverCaption = prefs.getBoolean("screensaver_caption", true)
         // Before 1.28 this was on or off; on meant whichever sounds Aerial played.
@@ -477,6 +482,11 @@ object AerialSettings {
     fun chooseJankSensitivity(s: JankSensitivity) {
         jankSensitivity = s
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("jank_sensitivity", s.name) }
+    }
+
+    fun chooseStreamSource(s: StreamSource) {
+        streamSource = s
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("live_stream_source", s.name) }
     }
 
     fun chooseScreensaverClock(on: Boolean) {

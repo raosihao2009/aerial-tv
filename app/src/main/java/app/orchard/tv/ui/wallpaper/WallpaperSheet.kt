@@ -606,6 +606,17 @@ private fun LiveSection(biliMirror: BiliMirror) {
         )
         Row2(
             {
+                // 取流来源: 手机自取按本机网络解析; 电视直给沿用电视下发的候选。
+                ChoiceCell(
+                    R.string.st_live_stream_src, stringResource(R.string.st_live_stream_src_hint),
+                    listOf(
+                        AerialSettings.StreamSource.Local to R.string.st_live_src_local,
+                        AerialSettings.StreamSource.Shared to R.string.st_live_src_shared,
+                    ),
+                    AerialSettings.streamSource, AerialSettings::chooseStreamSource,
+                )
+            },
+            {
                 // 画质不再有全局开关: 每张直播卡的画质在直播菜单里按台选。
                 ChoiceCell(
                     R.string.st_live_jank, stringResource(R.string.st_live_jank_hint),

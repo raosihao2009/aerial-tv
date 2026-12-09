@@ -46,6 +46,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.orchard.tv.LiveSource
 import app.orchard.tv.R
+import app.orchard.tv.apps.LiveStreamShare
 import app.orchard.tv.ui.BootVeil
 import app.orchard.tv.wallpaper.Images
 import app.orchard.tv.wallpaper.Wallpapers
@@ -976,6 +977,8 @@ fun ChannelFocusPreview(
         }
         DiagLog.i("直播预览: 取流地址 = $streamUrl")
         DiagLog.i("直播预览: 候选 ${cands?.index ?: 0}/${cands?.urls?.size ?: 0} 首起播=$firstRun")
+        // 把当前有序候选共享给手机端「电视直给」模式; 换路不改变候选池, 重载刷新后下次进入再同步。
+        cands?.let { LiveStreamShare.update(source.id, it.urls) }
 
         if (streamUrl == null) {
             // 解析失败(可能已下播或网络未就绪)
@@ -1637,6 +1640,7 @@ fun ChannelFocusPreview(
             // 预览销毁(切到非直播卡片/退出直播)时把加载图收掉, 别留在屏幕上
             onLoadingChange(false)
             onActuallyPlayingChange(false)
+            LiveStreamShare.clear()
             lifecycleOwner.lifecycle.removeObserver(obs)
             watchdogRef.value?.stop()
             cancelStallWatch()

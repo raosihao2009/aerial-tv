@@ -18,6 +18,7 @@ import app.orchard.tv.apps.BiliLoginState
 import app.orchard.tv.apps.CustomIcons
 import app.orchard.tv.apps.IconLibrary
 import app.orchard.tv.apps.LiveQualityOptions
+import app.orchard.tv.apps.LiveStreamShare
 import app.orchard.tv.apps.SourceDevice
 import app.orchard.tv.apps.SourceLooks
 import app.orchard.tv.apps.TileArtFactory
@@ -809,6 +810,15 @@ class PhoneServer private constructor(private val context: Context, private val 
             .put("pendingLiveId", HomeViewModel.instance?.pendingLiveSourceId ?: "")
             // 真正出帧在播的源: 新流开播成功(onSwitched)且在播才给 current; 手机端等这一路就绪后再加载, 不在电视 pending 起流期抢跑新源。
             .put("readyLiveId", if (HomeViewModel.instance?.liveActuallyPlaying == true) HomeViewModel.instance?.currentLiveSourceId ?: "" else "")
+            // 电视直给模式: 仅在当前在播源一致时, 把电视探速排好的有序候选流下发给手机端。
+            .put("liveStreams", JSONObject().apply {
+                val vm = HomeViewModel.instance
+                if (vm?.liveActuallyPlaying == true && LiveStreamShare.sourceId == vm.currentLiveSourceId) {
+                    val arr = JSONArray()
+                    LiveStreamShare.urls.forEach { arr.put(it) }
+                    put(LiveStreamShare.sourceId, arr)
+                }
+            })
     }
 
     /** 生效图标的文件修改时间: 换图后时间戳变, 前端图标 URL 带新 stamp 破缓存; 走内置图为 0。 */
