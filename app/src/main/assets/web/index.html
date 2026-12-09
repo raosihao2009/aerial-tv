@@ -592,6 +592,7 @@
   .live-card .phead .live-title { font-size: 17px; font-weight: 600; color: var(--label); flex: none; }
   .live-card .phead .live-meta { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
   .live-card .phead .stage-name {
+    display: inline-flex; align-items: center; gap: 5px;
     font-size: 12px; font-weight: 500; color: var(--secondary);
     padding: 2px 9px; border-radius: 7px; background: var(--fill);
     border: 1px solid var(--sep); max-width: 170px;
@@ -600,9 +601,13 @@
   /* 取流模式小标签: 浅灰底 + 细描边, 只用描边/文字色区分, 不做整块填充。手机自取=琥珀, 电视直给=绿。 */
   .live-card .phead .stage-name.src-local { color: #8a6d00; background: rgba(255,214,10,.12); border-color: rgba(196,160,20,.45); }
   .live-card .phead .stage-name.src-shared { color: #1f8a3d; background: rgba(52,199,89,.10); border-color: rgba(52,199,89,.40); }
+  /* 状态小圆点: 直播中=蓝, 已开播=绿, 未开播=红; 与源名合并在同一个标签里。 */
+  .live-card .phead .stage-name .live-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--secondary); }
+  .live-card .phead .stage-name .live-dot.onlive { background: #007AFF; }
+  .live-card .phead .stage-name .live-dot.onair { background: #34C759; }
+  .live-card .phead .stage-name .live-dot.off { background: #FF3B30; }
   /* 标题与说明的间距对齐普通卡片 ptitle+pdesc(上间距 6px), 不用通用 psub 的 14px。 */
   .live-card .psub { padding: 6px 16px 2px; }
-  .live-stage .stage-badge { flex: none; }
   .live-stage .meta-right { flex: 1; display: flex; align-items: flex-start; }
   .live-stage .mbtn { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 5px; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .live-stage .meta-btn { width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--fill); color: var(--label); display: grid; place-items: center; cursor: pointer; }
@@ -948,7 +953,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1323;
+const PAGE_VER = 1324;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -960,6 +965,19 @@ const pageVerCheck = (r) => {
 };
 const $ = s => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+/* 字节数自适应单位: 1024 进制, 小文件不再显示成 0.0 MB。 */
+function formatBytes(n) {
+  n = Number(n) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1048576).toFixed(1) + ' MB';
+}
+/* 用临时锚点触发浏览器/WebView 下载; 不经过按钮自身的 onclick 拦截。 */
+function triggerDownload(url, name) {
+  const a = document.createElement('a');
+  a.href = url; if (name) a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
 /* 主界面滚动容器(同弹窗内部滚动): 视口不滚, 滚动位置都挂在 main 上, 避免再出现视口滚动条。 */
 const scrollerEl = () => document.querySelector('main');
 const scrollY = () => scrollerEl() ? scrollerEl().scrollTop : 0;
@@ -2248,18 +2266,6 @@ function syncLiveMuteIcon() {
   }
 }
 
-/* 从后端下发的 prefs.groups 里按 key 取当前值; prefs 未到/无此项返回空串。 */
-function prefsItemValue(key) {
-  if (!prefs || !prefs.groups) return '';
-  for (const g of prefs.groups) {
-    if (!g.items) continue;
-    const it = g.items.find(x => x.key === key);
-    if (it) return it.value == null ? '' : String(it.value);
-  }
-  return '';
-}
-/* 取流来源: shared=沿用电视下发候选; 其余(含未读到)按 local 本机解析。 */
-function liveStreamIsShared() { return prefsItemValue('liveStreamSource') === 'shared'; }
 /* 按 URL 推断候选通路: m3u8=hls, flv=flv, mp4=fmp4。 */
 function kindFromUrl(u) {
   if (/m3u8/i.test(u)) return 'hls';
@@ -2965,13 +2971,15 @@ function renderLive() {
     liveVideo = oldStage.querySelector('.stage-video');
     livePoster = oldStage.querySelector('.stage-poster');
     livePlayBtn = oldStage.querySelector('.stage-play');
-    const nm = oldStage.querySelector('.stage-name'); if (nm) { nm.textContent = playingSrc.name || ''; liveNameEl = nm; paintLiveSourceMode(); }
-    const badge = oldStage.querySelector('.stage-badge');
-    if (badge) {
+    const nm = oldStage.querySelector('.stage-name');
+    if (nm) {
+      nm.textContent = playingSrc.name || '';
+      const dot = el('i', 'live-dot');
+      nm.prepend(dot);
+      liveNameEl = nm; paintLiveSourceMode();
       if (playingSrc.bili !== false && playingSrc.status !== 0) {
-        badge.className = 'lbadge ' + (playingSrc.status === 2 ? 'off' : 'live');
-        badge.textContent = playingSrc.status === 2 ? t('live_off') : t('live_on');
-      } else { badge.className = 'stage-badge'; badge.textContent = ''; }
+        dot.className = 'live-dot ' + (playingSrc.status === 2 ? 'off' : 'onlive');
+      }
     }
     const iconU = liveIconUrl(playingSrc);
     const pimg = oldStage.querySelector('.stage-poster img'); if (pimg) pimg.src = iconU;
@@ -2986,12 +2994,13 @@ function renderLive() {
     card.dataset.liveId = playingSrc.id;
     const phead = el('div', 'phead');
     const liveTitle = el('span', 'live-title', t('live_preview'));
-    const stageBadge = el('span', 'stage-badge');
     const stageName = el('span', 'stage-name', playingSrc.name || '');
+    const liveDot = el('i', 'live-dot');
+    stageName.prepend(liveDot);
     liveNameEl = stageName;
     paintLiveSourceMode();
     const headMeta = el('span', 'live-meta');
-    headMeta.append(stageBadge, stageName);
+    headMeta.append(stageName);
     phead.append(liveTitle, headMeta);
     card.appendChild(phead);
     card.appendChild(el('div', 'psub', t('live_preview_hint')));
@@ -3055,10 +3064,8 @@ function renderLive() {
     stage.appendChild(stageBox); stage.appendChild(stageMeta);
     card.appendChild(stage);
     if (playingSrc.bili !== false && playingSrc.status !== 0) {
-      const bcls = playingSrc.status === 2 ? 'off' : 'live';
-      const btxt = playingSrc.status === 2 ? t('live_off') : t('live_on');
-      stageBadge.className = 'lbadge ' + bcls;
-      stageBadge.textContent = btxt;
+      const dcls = playingSrc.status === 2 ? 'off' : 'onlive';
+      liveDot.className = 'live-dot ' + dcls;
     }
     box.appendChild(card);
     liveStageBox = stageBox; liveVideo = video; livePoster = poster; livePlayBtn = playBtn;
@@ -3092,10 +3099,10 @@ function renderLive() {
       video.classList.remove('ready');
       playBtn.style.display = '';
       playBtn.classList.add('loading');
-      // 取流来源: shared 用电视下发候选; local(或父亲未下发/当前连不上电视)走壳解析。
-      const shared = liveStreamIsShared() && stateReachable;
-      const sharedStreams = (state && state.liveStreams && state.liveStreams[playingSrc.id]) || [];
-      if (shared && sharedStreams.length) {
+      // 取流来源严格按实际起播候选: 后端在这一路当下下发了候选(电视直给)才走 shared;
+      // 其余(盒子不可达/后端无候选)一律壳本机解析, 不再受盒子里存的偏好影响。
+      const sharedStreams = stateReachable && state && state.liveStreams ? (state.liveStreams[playingSrc.id] || []) : [];
+      if (sharedStreams.length) {
         const arr = sharedStreams.map(s => typeof s === 'string'
           ? { url: s, kind: kindFromUrl(s), codec: '' }
           : { url: s.url, kind: s.kind || kindFromUrl(s.url), codec: s.codec || '' });
@@ -3104,7 +3111,7 @@ function renderLive() {
         __onLiveCandidates(playingSrc.id, arr);
       } else {
         liveSourceMode = 'local'; paintLiveSourceMode();
-        reportFeDiag('live-resolve', `req id=${playingSrc.id}`);
+        reportFeDiag('live-resolve', `req id=${playingSrc.id} reachable=${stateReachable ? 1 : 0}`);
         Android.resolveLive(JSON.stringify({ id: playingSrc.id, url: playingSrc.url }));
         // 解析等待兜底: 10s 仍未回候选, 重发一次解析; 再超时则回海报, 不干等遮罩转圈。
         const RESOLVE_TIMEOUT_MS = 10000;
@@ -3409,10 +3416,10 @@ function liveSheet(s) {
             ticks++;
             try {
               const st = await api('api/state');
-              take(st);
+              stateReachable = true; take(st);
               if (st.selectedLiveId === s.id) { stopWatchPoll(); watchBtn.textContent = t('watch_watching'); paintBadge(); }
               else if (ticks >= 12) { stopWatchPoll(); watchBtn.disabled = false; paintWatch(); paintBadge(); }
-            } catch (e) {}
+            } catch (e) { stateReachable = false; if (state) state.liveStreams = {}; }
           }, 1200);
         } catch (e) { watchPolling = false; toast(t('toast_set_fail')); watchBtn.disabled = false; paintWatch(); }
       };
@@ -3557,7 +3564,8 @@ function post(path, data, cb) {
   const body = new URLSearchParams(data).toString();
   fetch(base + path.replace(/^\//, ''), { method: 'POST', body })
     .then(r => r.json())
-    .then(s => { state = s; if (cb) cb(); else refresh(); });
+    .then(s => { stateReachable = true; state = s; if (cb) cb(); else refresh(); })
+    .catch(() => { stateReachable = false; if (state) state.liveStreams = {}; });
 }
 
 // 壁纸卡片归类: 与电视端 catOf 同口径, 供选项卡高亮与定位使用。
@@ -5054,17 +5062,24 @@ $('#iconFile').onchange = async e => {
 /* More tab: diagnostics. */
 // 显示日志文件: 只把最近 24 小时的日志拉到页面里显示, 不弹下载框 —— 想存到手机上走下面的「下载」。
 $('#logBtn').onclick = async () => {
-  const b = $('#logBtn'); const label = b.textContent;
+  const b = $('#logBtn');
+  const baseLabel = t('diag_export');
   b.disabled = true; b.textContent = t('diag_collecting');
   try {
     const r = await fetch(base + 'api/log', { cache: 'no-store' });
     if (!r.ok) throw new Error(r.status);
-    $('#diag').textContent = await r.text();
+    const text = await r.text();
+    $('#diag').textContent = text;
     $('#diag').hidden = false; $('#diagActions').hidden = false;
     shown = 'api/log';
+    const bytes = new TextEncoder().encode(text).length;
+    b.textContent = baseLabel + ' · ' + formatBytes(bytes);
+    // 拉取完成即自动弹下载框, 不用再点一次。
+    triggerDownload(base + 'api/log?download=1', 'aerial-log.txt');
   } catch (e) {
+    b.textContent = baseLabel;
     toast(t('toast_diag_fail'));
-  } finally { b.disabled = false; b.textContent = label; }
+  } finally { b.disabled = false; }
 };
 /* More tab: backup. 浏览器要等电视那头把 zip 打完、回了响应头, 才肯弹下载框; 这段十几秒里
    下载框会先冒出来再干等, 看着就像卡死。所以先在这一页把打包跑起来, 全程显示用时, 打完之后
@@ -5088,11 +5103,14 @@ async function packBackup() {
       const d = await (await fetch(base + 'api/backup/state', { cache: 'no-store' })).json();
       if (d.state === 'ready') {
         clearInterval(timer); packBusy = false; packReady = true;
-        const mb = (d.bytes / 1048576).toFixed(1);
+        const size = formatBytes(d.bytes);
         const sec = ((d.ms || 0) / 1000).toFixed(1);
-        b.textContent = t('backup_save') + ' · ' + mb + ' MB · ' + sec + 's';
+        const name = d.name || 'aerial-backup.zip';
+        b.textContent = t('backup_save') + ' · ' + size + ' · ' + sec + 's';
         b.href = base + 'api/backup';
-        b.download = d.name || 'aerial-backup.zip';
+        b.download = name;
+        // 打包完成即自动弹下载框, 不用再点一次按钮。
+        triggerDownload(base + 'api/backup', name);
         return;
       }
       if (d.state === 'failed') throw new Error(d.error || 'failed');
@@ -5239,10 +5257,8 @@ $('#diagCopy').onclick = () => toast(t(copyDiag() ? 'toast_copied' : 'toast_copy
 // 这份状态由两个"显示"按钮各自记下(shown), download=1 让电视那头回成附件。
 let shown = 'api/diagnostics';
 $('#diagDownload').onclick = () => {
-  const a = document.createElement('a');
-  a.href = base + shown + (shown.indexOf('?') < 0 ? '?' : '&') + 'download=1';
-  a.download = shown === 'api/log' ? 'aerial-log.txt' : 'aerial-diag.txt';
-  document.body.appendChild(a); a.click(); a.remove();
+  const url = base + shown + (shown.indexOf('?') < 0 ? '?' : '&') + 'download=1';
+  triggerDownload(url, shown === 'api/log' ? 'aerial-log.txt' : 'aerial-diag.txt');
 };
 /* 把一段文字塞进剪贴板: 页面在局域网 http 上, navigator.clipboard 用不了, 只能靠一个屏幕外的输入框。 */
 function copyText(text) {
@@ -5335,7 +5351,7 @@ let hiddenRetry = false;
 function buildHomeView(view, L) {
   if (hiddenRetry && hiddenUnlocked && !L.hidden.length && L.hiddenCount) {
     hiddenRetry = false;
-    api('api/state').then(take).catch(() => {});
+    api('api/state').then(st => { stateReachable = true; take(st); }).catch(() => { stateReachable = false; if (state) state.liveStreams = {}; });
   }
   // 应用卡片: 一张气泡 — 标题、说明、卡片网格。
   const gc = el('div', 'list pcard'); view.appendChild(gc);
@@ -5826,7 +5842,7 @@ const initialTab = cachedActive === '1' ? 'more' : (startTab === 'more' ? 'home'
 show(initialTab, true, 'startup');
 scrollerEl().addEventListener('scroll', () => { syncHeadScroll(); spyPrefsTab(); clampScroll(); }, { passive: true });
 syncHeadScroll();
-async function refresh() { try { state = await api('api/state'); stateReachable = true; render(); syncFocusClasses(); loadSaver(); } catch (e) { stateReachable = false; const m = String(e && e.message || e); try { localStorage.setItem('aerial-last-refresh-err', m); } catch (_) {} reportFeDiag('state', m); } }
+async function refresh() { try { state = await api('api/state'); stateReachable = true; render(); syncFocusClasses(); loadSaver(); } catch (e) { stateReachable = false; if (state) state.liveStreams = {}; const m = String(e && e.message || e); try { localStorage.setItem('aerial-last-refresh-err', m); } catch (_) {} reportFeDiag('state', m); } }
 
 // 焦点描边局部跟随: 不整表重建, 直接在现有卡片上挪 .focused 类。
 // 直播网格(.kind=live)对照 focusLiveId; 应用/文件夹网格对照 focusAppKey。
