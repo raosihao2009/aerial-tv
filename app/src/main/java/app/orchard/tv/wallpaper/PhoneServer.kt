@@ -683,10 +683,11 @@ class PhoneServer private constructor(private val context: Context, private val 
         context.assets.open("web/pca.json").bufferedReader().use { it.readText() }
     )
 
-    /** 网页第三方库(hls.js 等)离线内置在 assets/web/vendor/; 白名单文件名, 拦路径穿越。 */
+    /** 网页第三方库(hls.js/flv.js 等)离线内置在 assets/web/vendor/; 白名单文件名, 拦路径穿越。 */
+    private val vendorAllowed = setOf("hls.min.js", "flv.min.js")
     private fun vendorAsset(name: String): Response {
         val safe = name.substringBefore('?').substringBefore('#')
-        if (safe != "hls.min.js") return text(Response.Status.NOT_FOUND, "Not found")
+        if (safe !in vendorAllowed) return text(Response.Status.NOT_FOUND, "Not found")
         val body = context.assets.open("web/vendor/$safe").bufferedReader().use { it.readText() }
         return newFixedLengthResponse(Response.Status.OK, "application/javascript; charset=utf-8", body)
     }

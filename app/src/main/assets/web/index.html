@@ -938,7 +938,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1313;
+const PAGE_VER = 1314;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2650,11 +2650,12 @@ function liveCapability() {
   const canHls = v.canPlayType ? v.canPlayType('application/vnd.apple.mpegurl') : '';
   return { mse, flvExists, flvOk, hlsExists, hlsOk, canMp4, canHls };
 }
-/* 候选打分: 当前通路被 WebView 支持才靠前; HEVC 编码沉到 AVC 之后(老 WebView 解码兼容差)。 */
+/* 候选打分: 当前通路被 WebView 支持才靠前; HEVC 编码沉到 AVC 之后(老 WebView 解码兼容差)。
+   同为支持时 FLV 优先于 HLS: 实测原生 Exo 走 FLV 出帧正常, H5 的 HLS(MSE) 易在第二片卡加载, 对齐原生首选 FLV。 */
 function rankCand(c, cap) {
   let score = 0;
   if (c.codec === 'hevc') score -= 2;
-  if (c.kind === 'flv') score += cap.flvOk ? 1 : -5;
+  if (c.kind === 'flv') score += cap.flvOk ? 2 : -5;
   else if (c.kind === 'hls') score += cap.hlsOk ? 1 : -5;
   return score;
 }
