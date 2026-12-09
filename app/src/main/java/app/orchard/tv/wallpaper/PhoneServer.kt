@@ -121,6 +121,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                 path == "/api/focus-keys" -> json(JSONObject()
                     .put("focusAppKey", HomeViewModel.instance?.focusedAppKey ?: "")
                     .put("focusLiveId", HomeViewModel.instance?.focusedLiveId ?: "")
+                    .put("readyLiveId", if (HomeViewModel.instance?.liveActuallyPlaying == true) HomeViewModel.instance?.currentLiveSourceId ?: "" else "")
                 )
                 // 手机端「更多」: 默认把内容回到页面里显示, 带 download=1 才作为附件下载。
                 // 这两种是同一份文本, 区别只在响应头 —— 页面里看和存到手机上下载目录各走一条。
@@ -806,6 +807,8 @@ class PhoneServer private constructor(private val context: Context, private val 
             .put("playingLiveId", if (HomeViewModel.instance?.livePlaying == true) HomeViewModel.instance?.currentLiveSourceId ?: "" else "")
             // 刚选中、还在等新流开播提交的源; 非空表示正在切源, 手机端切换期间不重新挂载/起流旧路。
             .put("pendingLiveId", HomeViewModel.instance?.pendingLiveSourceId ?: "")
+            // 真正出帧在播的源: 新流开播成功(onSwitched)且在播才给 current; 手机端等这一路就绪后再加载, 不在电视 pending 起流期抢跑新源。
+            .put("readyLiveId", if (HomeViewModel.instance?.liveActuallyPlaying == true) HomeViewModel.instance?.currentLiveSourceId ?: "" else "")
     }
 
     /** 生效图标的文件修改时间: 换图后时间戳变, 前端图标 URL 带新 stamp 破缓存; 走内置图为 0。 */

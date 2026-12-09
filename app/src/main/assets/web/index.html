@@ -938,7 +938,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1315;
+const PAGE_VER = 1316;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2205,6 +2205,17 @@ let liveResolveRetried = false;
 let liveGesture = false;
 /* 当前试播候选的通路(kind), 供看门狗/打点归类, 避免实例销毁后反推成 direct。 */
 let liveCurKind = '';
+/* 当前预览静音按钮(wrap/btn)引用: 自动起流设静音后同步图标, 避免「图标有声、实际静音」状态不一致。 */
+let liveMuteWrap = null, liveMuteBtn = null;
+const LIVE_SVG_SOUND = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.4 9.4 0 0 1 0 13"/></svg>';
+const LIVE_SVG_MUTE = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="m16.5 9.5 5 5M21.5 9.5l-5 5"/></svg>';
+function syncLiveMuteIcon() {
+  if (liveMuteWrap && liveMuteBtn) {
+    const muted = !!(liveVideo && liveVideo.muted);
+    liveMuteBtn.innerHTML = muted ? LIVE_SVG_MUTE : LIVE_SVG_SOUND;
+    liveMuteWrap.setAttribute('aria-checked', String(muted));
+  }
+}
 function clearResolveTimer() { if (liveResolveTimer) { clearTimeout(liveResolveTimer); liveResolveTimer = null; } }
 function sheetLog(ev, src) {
   try {
@@ -2582,6 +2593,7 @@ function armLiveFrameProbe() {
           unmuteTried = true;
           reportFeDiag('live-auto-unmute', `t=${s.t.toFixed(2)} frames=${s.frames}`);
           try { video.muted = false; } catch (e) {}
+          syncLiveMuteIcon();
           livePlayVideo(video, { kind: liveCurKind });
         }
         if (idleMs > NO_VIDEO_TIMEOUT_MS) {
@@ -2620,6 +2632,7 @@ function destroyLivePlayback(keepCands) {
   if (!keepCands) { liveCands = []; liveCandIdx = 0; livePaused = false; }
   livePlaying = false;
   liveShown = false;
+  liveMuteWrap = null; liveMuteBtn = null;
 }
 
 /* 在播中被点击 / 切后台: 暂停画面并回到图标+三角的占位遮挡态, 不销毁已挂流。 */
@@ -2723,6 +2736,7 @@ function attachLiveCandidate() {
   reportFeDiag('live-attach', `idx=${liveCandIdx}/${liveCands.length} proto=${cand.kind} codec=${cand.codec || '-'} gesture=${liveGesture}`);
   // 无手势自动起流先静音放行(避开自动播放策略挂起); 手势起流保留用户音量偏好。自动静音出帧后不自动解除, 由用户点声音键开启。
   video.muted = !liveGesture;
+  syncLiveMuteIcon();
   if (cand.kind === 'direct') {
     video.src = cand.url;
     livePlayVideo(video, cand);
@@ -2838,22 +2852,22 @@ function renderLive() {
   const playingId = state.playingLiveId || '';
   const pendingId = state.pendingLiveId || '';
   const focusId = state.focusLiveId || '';
-  // 有待开播的新源且还没提交到在播源: 处于切源加载期。此时旧路不再重新挂载/起流, 避免把切换前的直播又加载一遍。
-  const switching = !!(pendingId && pendingId !== playingId);
-  // 预览与网格蓝框统一跟随焦点(无焦点回退在播源); 切源加载期不再抢跑 pending 新流——
-  // 否则新流已在预览起流、蓝框还停在旧源, 出现「预览提前换、与焦点不符」。
-  const showId = focusId || playingId;
+  // 电视端已出帧在播的源(actuallyPlaying): 手机端起流目标只认这一路; 焦点仅用于网格蓝框高亮, 不驱动起流。
+  const readyId = state.readyLiveId || '';
+  // 有待开播的新源且还没就绪提交: 处于切源加载期。此阶段保留手机旧路, 不解析/起流新源, 等电视端出帧后再切。
+  const switching = !!(pendingId && pendingId !== readyId);
+  const showId = readyId;
   const playingSrc = showId ? sources.find(s => s.id === showId) : null;
   if (showId !== renderLive._lastShowId) {
     renderLive._lastShowId = showId;
-    liveLog('live-show', `focus=${focusId} playing=${playingId} pending=${pendingId} show=${showId} switching=${switching}`);
+    liveLog('live-show', `focus=${focusId} playing=${playingId} ready=${readyId} pending=${pendingId} show=${showId} switching=${switching}`);
   }
   const shellPlayer = !!(window.Android && Android.resolveLive);
 
-  // 列表增/删/隐藏/改名/换图标只刷新网格与隐藏名单: 在播源没变、非切源加载期时复用旧 stage 与播放器,
+  // 列表增/删/隐藏/改名/换图标只刷新网格与隐藏名单: 在播源没变时复用旧 stage 与播放器,
   // 不销毁 video/hls/flv, 避免一次无关操作就让预览黑一下重新缓冲。
   const oldStage = box.querySelector(':scope > .live-card');
-  const reuseStage = !!(oldStage && playingSrc && shellPlayer && !switching &&
+  const reuseStage = !!(oldStage && playingSrc && shellPlayer &&
       playingSrc.url && playingSrc.url.trim() && oldStage.dataset.liveId === playingSrc.id);
 
   // 清掉网格/隐藏卡片; 复用分支保留旧 stage 节点, 其余场景连同旧 stage 一起移除重建。
@@ -2878,7 +2892,7 @@ function renderLive() {
     const blur = oldStage.querySelector('.stage-blur'); if (blur) blur.style.backgroundImage = `url("${iconU}")`;
   } else if (shellPlayer && playingSrc && playingSrc.url && String(playingSrc.url).trim()) {
     liveStageBox = null; liveVideo = null; livePoster = null;
-    const wasPlaying = livePlaybackId === playingId;
+    const wasPlaying = livePlaybackId === readyId;
     // 重建 stage 前先销毁上一路绑定; 已起播的路保留候选池, 恢复时直接挂新 video, 不重复走壳解析。
     // 切源加载期不保留旧路候选, 防止旧候选被误挂回新 video。
     destroyLivePlayback(switching ? false : wasPlaying);
@@ -2930,12 +2944,10 @@ function renderLive() {
       return { wrap, btn, lab };
     };
     // 声音: 静音/恢复切换。
-    const svgSound = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.4 9.4 0 0 1 0 13"/></svg>';
-    const svgMute = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="m16.5 9.5 5 5M21.5 9.5l-5 5"/></svg>';
     const mute = mkMetaBtn(t('mute'));
-    const syncMute = () => { mute.btn.innerHTML = video.muted ? svgMute : svgSound; mute.wrap.setAttribute('aria-checked', String(video.muted)); };
-    mute.wrap.onclick = e => { e.stopPropagation(); video.muted = !video.muted; syncMute(); };
-    syncMute();
+    liveMuteWrap = mute.wrap; liveMuteBtn = mute.btn;
+    mute.wrap.onclick = e => { e.stopPropagation(); video.muted = !video.muted; syncLiveMuteIcon(); };
+    syncLiveMuteIcon();
     // 弹幕开关: 占位, 后续推出。
     const dan = mkMetaBtn(t('danmaku'), true);
     dan.btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg>';
@@ -5707,15 +5719,16 @@ function syncFocusClasses() {
     });
   });
 }
-let lastFocusAppKey = '', lastFocusLiveId = '';
+let lastFocusAppKey = '', lastFocusLiveId = '', lastReadyLiveId = '';
 async function pollFocusKeys() {
   try {
     const f = await api('api/focus-keys');
-    const ak = f.focusAppKey || '', lk = f.focusLiveId || '';
-    if (ak === lastFocusAppKey && lk === lastFocusLiveId) return;
-    lastFocusAppKey = ak; lastFocusLiveId = lk;
-    if (state) { state.focusAppKey = ak; state.focusLiveId = lk; }
+    const ak = f.focusAppKey || '', lk = f.focusLiveId || '', rk = f.readyLiveId || '';
+    if (ak === lastFocusAppKey && lk === lastFocusLiveId && rk === lastReadyLiveId) return;
+    lastFocusAppKey = ak; lastFocusLiveId = lk; lastReadyLiveId = rk;
+    if (state) { state.focusAppKey = ak; state.focusLiveId = lk; state.readyLiveId = rk; }
     syncFocusClasses();
+    render();
   } catch (e) {}
 }
 
