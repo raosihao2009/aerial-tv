@@ -501,6 +501,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val exists = liveSources.any { it.id == id }
         DiagLog.i("观看选源: id=$id 存在=$exists 旧pending=$pendingLiveSourceId current=$currentLiveSourceId playing=$livePlaying 焦点=$focusedAppKey")
         if (!exists) return
+        // 上一个源还挂起未提交就被新点击覆盖: 记录被覆盖的旧 pending, 复测时判断是否手机端重复起流/叠加点击导致一路路切不过去。
+        if (pendingLiveSourceId != null && pendingLiveSourceId != id) {
+            DiagLog.i("观看选源: 覆盖挂起源 $pendingLiveSourceId -> $id")
+        }
         pendingLiveSourceId = id
     }
 

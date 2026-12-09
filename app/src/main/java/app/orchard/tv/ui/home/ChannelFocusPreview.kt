@@ -1045,11 +1045,24 @@ fun ChannelFocusPreview(
             // 恢复中: 原地重载自己在管换地址与超时, 这里的独立兜底不要再触发一次切备用源/弹失效提示。
             if (recovering.get()) return@launch
             if (!ready) {
-                DiagLog.event("直播预览: 加载超时 ${loadTimeoutMs / 1000}s (${if (firstRun) "首次" else "切换"}), 切换到下一个可用源")
+                val hasOld = player != null && player !== exo
+                DiagLog.event("直播预览: 加载超时 ${loadTimeoutMs / 1000}s (${if (firstRun) "首次" else "切换"}), hasOld=$hasOld 旧源下线=${oldSourceOffline()}")
                 setLoading(false, "起流超时")
                 val offline = withContext(Dispatchers.IO) { checkIfOffline(source, context) }
-                val target = pickNextLiveOrLeave(source?.id, offline)
-                if (target != null) showToast(failureToast(offline = offline, hasOld = player != null, fallbackLabel = target, oldLabel = currentPlayingName, httpRejected = lastErrorIsBadHttp))
+                if (hasOld && !oldSourceOffline()) {
+                    // 切换新源失败: 回退到旧源(本来就在播), 不就近挑别的台; 先释放卡在加载的新播放器, 避免双解码器占住。
+                    exo.release()
+                    player?.playWhenReady = true
+                    suspectHeld.set(false)
+                    playingSourceId?.let { onRevert(it) }
+                    if (!oldSourceHealthy()) {
+                        showToast(failureToast(offline = offline, hasOld = true, oldLabel = currentPlayingName))
+                    }
+                    onRevertFail()
+                } else {
+                    val target = pickNextLiveOrLeave(source?.id, offline)
+                    if (target != null) showToast(failureToast(offline = offline, hasOld = hasOld, fallbackLabel = target, oldLabel = currentPlayingName, httpRejected = lastErrorIsBadHttp))
+                }
                 suppressSwitchToast = false
             }
         }

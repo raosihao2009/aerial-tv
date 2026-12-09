@@ -938,7 +938,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1316;
+const PAGE_VER = 1317;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2201,8 +2201,11 @@ let livePaused = false;
 let liveResolveTimer = null;
 /* 本路起流是否已重试过解析一次: 避免解析挂死时无限重发。 */
 let liveResolveRetried = false;
-/* 本次起流是否来自用户手势(点击/刷新); 自动分支为 false。无手势起流先静音放行, 出帧后再尝试恢复声音。 */
+/* 本次起流是否来自用户手势(点击/刷新); 自动分支为 false。 */
 let liveGesture = false;
+/* 跨切源保留的静音偏好: 切源重建新 video 时沿用, 不被强制重置。默认 true 先走静音放行避开自动播放策略;
+   用户在某一路手动开声后写回 false, 后续切换沿用有声。 */
+let liveMuted = true;
 /* 当前试播候选的通路(kind), 供看门狗/打点归类, 避免实例销毁后反推成 direct。 */
 let liveCurKind = '';
 /* 当前预览静音按钮(wrap/btn)引用: 自动起流设静音后同步图标, 避免「图标有声、实际静音」状态不一致。 */
@@ -2214,6 +2217,8 @@ function syncLiveMuteIcon() {
     const muted = !!(liveVideo && liveVideo.muted);
     liveMuteBtn.innerHTML = muted ? LIVE_SVG_MUTE : LIVE_SVG_SOUND;
     liveMuteWrap.setAttribute('aria-checked', String(muted));
+    // 与自动播放按钮一致: 静音态用蓝底白字高亮, 避免图标/状态脱节。
+    liveMuteWrap.classList.toggle('on', muted);
   }
 }
 function clearResolveTimer() { if (liveResolveTimer) { clearTimeout(liveResolveTimer); liveResolveTimer = null; } }
@@ -2593,6 +2598,7 @@ function armLiveFrameProbe() {
           unmuteTried = true;
           reportFeDiag('live-auto-unmute', `t=${s.t.toFixed(2)} frames=${s.frames}`);
           try { video.muted = false; } catch (e) {}
+          liveMuted = false;
           syncLiveMuteIcon();
           livePlayVideo(video, { kind: liveCurKind });
         }
@@ -2734,8 +2740,8 @@ function attachLiveCandidate() {
   // 每路候选重新挂载首帧探测, 旧监听先清理, 避免上一路残留事件误撤遮挡。
   armLiveFrameProbe();
   reportFeDiag('live-attach', `idx=${liveCandIdx}/${liveCands.length} proto=${cand.kind} codec=${cand.codec || '-'} gesture=${liveGesture}`);
-  // 无手势自动起流先静音放行(避开自动播放策略挂起); 手势起流保留用户音量偏好。自动静音出帧后不自动解除, 由用户点声音键开启。
-  video.muted = !liveGesture;
+  // 沿用跨切源保留的静音偏好: 不再按手势强制重置, 上一路开过声则切源后仍有声。
+  video.muted = liveMuted;
   syncLiveMuteIcon();
   if (cand.kind === 'direct') {
     video.src = cand.url;
@@ -2946,7 +2952,7 @@ function renderLive() {
     // 声音: 静音/恢复切换。
     const mute = mkMetaBtn(t('mute'));
     liveMuteWrap = mute.wrap; liveMuteBtn = mute.btn;
-    mute.wrap.onclick = e => { e.stopPropagation(); video.muted = !video.muted; syncLiveMuteIcon(); };
+    mute.wrap.onclick = e => { e.stopPropagation(); video.muted = !video.muted; liveMuted = video.muted; syncLiveMuteIcon(); };
     syncLiveMuteIcon();
     // 弹幕开关: 占位, 后续推出。
     const dan = mkMetaBtn(t('danmaku'), true);
@@ -3037,11 +3043,12 @@ function renderLive() {
       startPlayback(false);
     } else if (!livePaused && autoOn) {
       // 自动播放: 进预览即起流; 延后一帧让 video 先完成布局, 避开同帧初始化 hls/flv+MSE 的竞争。
-      reportFeDiag('live-auto', `id=${playingSrc.id}`);
+      reportFeDiag('live-auto', `id=${playingSrc.id} paused=${livePaused} autoOn=${autoOn} ready=${readyId} switching=${switching} wasPlaying=${wasPlaying}`);
       livePlaying = true;
       requestAnimationFrame(() => { if (livePlaying && !livePaused) startPlayback(false); });
     } else {
       // 新源尚未点击, 或处于被暂停遮挡态: 先停掉壳上一路, 回到占位。
+      reportFeDiag('live-idle', `paused=${livePaused} autoOn=${autoOn} ready=${readyId} switching=${switching} wasPlaying=${wasPlaying}`);
       if (window.Android && Android.stopLive) Android.stopLive();
     }
     // 点击分流: 已出帧在播 → 暂停回图标遮挡; 加载中 → 不打断起流; 待播/遮挡态 → 重新加载最新流。
