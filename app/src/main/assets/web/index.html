@@ -938,7 +938,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1319;
+const PAGE_VER = 1320;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2211,6 +2211,13 @@ let liveCurKind = '';
 /* 会话级 FLV 不可靠记忆: 本机 WebView 上 FLV 被判死(frames=0)后, 后续候选把 FLV 沉到 HLS 之后,
    不再每次切源都先白等一路 FLV 死路。仅内存态, 刷新页面重置。 */
 let liveFlvUnreliable = false;
+/* 最近一次清单/分片网络活动时间戳: 看门狗据此区分「首片下载中」与「真挂死」, 避免 rs<=1 就误杀。 */
+let liveNetAt = 0;
+/* 本路候选耗尽后的自动重试次数; 新起流/切源清零。 */
+let liveRetryCount = 0;
+let liveRetryTimer = null;
+/* 当前起流目标 id/url, 供候选耗尽后自动重新解析起流(不依赖 renderLive 闭包)。 */
+let liveTargetId = '', liveTargetUrl = '';
 /* 当前预览静音按钮(wrap/btn)引用: 自动起流设静音后同步图标, 避免「图标有声、实际静音」状态不一致。 */
 let liveMuteWrap = null, liveMuteBtn = null;
 const LIVE_SVG_SOUND = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.4 9.4 0 0 1 0 13"/></svg>';
@@ -2568,6 +2575,8 @@ function armLiveFrameProbe() {
   // 兜底走独立墙钟定时器: 不依赖 timeupdate 触发频率(老 WebView 纯音频流可能不派发该事件),
   // 也不被 readyState<2 卡住; 音频/进度已动(t>0.1)即开始计时, 宽限内视频轨始终不激活就换下一路。
   const DEAD_WINDOW_MS = 8000, DEAD_FALLBACK = 2, WARMUP_MS = 3000;
+  // 首片下载宽限: rs<=1 但最近 3s 内仍有清单/分片网络活动, 视为初始化中, 不计死路。
+  const NET_STALE_MS = 3000;
   const bornAt = performance.now();
   const watchdog = setInterval(() => {
     if (liveShown) return;
@@ -2580,10 +2589,11 @@ function armLiveFrameProbe() {
     const frameGrew = s.frames > wdFrames; wdFrames = s.frames;
     const alive = posDelta >= 100 || frameGrew;
     if (alive) lastAliveAt = performance.now();
-    // 静默挂死: 拿不到数据(readyState<=1), 或连续 DEAD_WINDOW 无任何实质进展; 起播 warmup 内不判死。
+    // 静默挂死: 拿不到数据(readyState<=1)且网络也停滞, 或连续 DEAD_WINDOW 无任何实质进展; 起播 warmup 内不判死。
     const idle = video.readyState <= 1;
     const warm = performance.now() - bornAt < WARMUP_MS;
-    const dead = !warm && (idle || (lastAliveAt > 0 && performance.now() - lastAliveAt > DEAD_WINDOW_MS));
+    const netStale = liveNetAt <= 0 || performance.now() - liveNetAt > NET_STALE_MS;
+    const dead = !warm && ((idle && netStale && !alive) || (lastAliveAt > 0 && performance.now() - lastAliveAt > DEAD_WINDOW_MS));
     deadStreak = dead ? deadStreak + 1 : Math.max(0, deadStreak - 1);
     if (deadStreak >= DEAD_FALLBACK) {
       reportFeDiag('live-dead', `${s.proto} t=${s.t.toFixed(2)} rs=${video.readyState} posD=${posDelta} frames=${s.frames} alive=${alive}`);
@@ -2638,6 +2648,8 @@ function armLiveFrameProbe() {
    keepCands=true 时保留候选池(页面重建恢复已起播的路, 直接挂新 video, 不重复走壳解析)。 */
 function destroyLivePlayback(keepCands) {
   clearResolveTimer();
+  clearRetryTimer();
+  liveRetryCount = 0; liveTargetId = ''; liveTargetUrl = '';
   if (frameProbeCleanup) { try { frameProbeCleanup(); } catch (e) {} frameProbeCleanup = null; }
   if (liveHls) { try { liveHls.destroy(); } catch (e) {} liveHls = null; }
   if (liveFlv) { try { liveFlv.destroy(); } catch (e) {} liveFlv = null; }
@@ -2737,6 +2749,7 @@ function attachLiveCandidate() {
   const cand = liveCands[liveCandIdx];
   const video = liveVideo;
   liveCurKind = cand.kind;
+  liveNetAt = 0;
   liveVideoState(video, cand);
   if (liveHls) { try { liveHls.destroy(); } catch (e) {} liveHls = null; }
   if (liveFlv) { try { liveFlv.destroy(); } catch (e) {} liveFlv = null; }
@@ -2768,7 +2781,7 @@ function attachLiveCandidate() {
       );
       liveFlv = flv;
       flv.attachMediaElement(video);
-      flv.on(flvjs.Events.MEDIA_ATTACHED, () => { try { flv.load(); } catch (e) {} });
+      flv.on(flvjs.Events.MEDIA_ATTACHED, () => { liveNetAt = performance.now(); try { flv.load(); } catch (e) {} });
       // 只在网络/媒体致命错误才换路; 直播追边、短暂抖动等非致命 ERROR 不中断当前路。
       flv.on(flvjs.Events.ERROR, (type, detail) => {
         reportFeDiag('live-flv-err', type + '/' + detail);
@@ -2794,27 +2807,33 @@ function attachLiveCandidate() {
     });
     liveHls = hls;
     let fragCount = 0, bufCount = 0, loadCount = 0;
+    const touchNet = () => { liveNetAt = performance.now(); };
     hls.loadSource(cand.url);
     hls.attachMedia(video);
     hls.on(Hls.Events.MANIFEST_PARSED, (ev, data) => {
+      touchNet();
       const lv = (data && data.levels && data.levels[0]) || {};
       reportFeDiag('live-hls-manifest', `hlsjs=${Hls.version || '-'} levels=${(data && data.levels && data.levels.length) || 0} first=${lv.height || '-'}p/${lv.bitrate || '-'} ${lv.videoCodec || lv.codec || '-'}`);
       livePlayVideo(video, cand);
     });
-    hls.on(Hls.Events.LEVEL_LOADED, () => { reportFeDiag('live-hls-level', 'loaded'); });
+    hls.on(Hls.Events.LEVEL_LOADED, () => { touchNet(); reportFeDiag('live-hls-level', 'loaded'); });
     hls.on(Hls.Events.FRAG_LOADING, () => {
+      touchNet();
       loadCount++;
       if (loadCount <= 2 || loadCount === 5) reportFeDiag('live-hls-frag', `loading#${loadCount}`);
     });
     hls.on(Hls.Events.FRAG_LOADED, () => {
+      touchNet();
       fragCount++;
       if (fragCount === 1 || fragCount === 3 || fragCount === 10) reportFeDiag('live-hls-frag', `loaded#${fragCount}`);
     });
     hls.on(Hls.Events.FRAG_PARSED, (ev, data) => {
+      touchNet();
       const f = (data && data.frag) || {};
       reportFeDiag('live-hls-parsed', `sn=${f.sn} codec=${f.codec || '-'}`);
     });
     hls.on(Hls.Events.FRAG_BUFFERED, () => {
+      touchNet();
       bufCount++;
       let range = '';
       try { const b = video.buffered; if (b && b.length) range = ` ${b.start(b.length - 1).toFixed(1)}-${b.end(b.length - 1).toFixed(1)}`; } catch (e) {}
@@ -2837,11 +2856,26 @@ function attachLiveCandidate() {
   }
 }
 
+function clearRetryTimer() { if (liveRetryTimer) { clearTimeout(liveRetryTimer); liveRetryTimer = null; } }
+
 function nextLiveCandidate() {
   liveCandIdx++;
   reportFeDiag('live-next', `idx=${liveCandIdx}/${liveCands.length}`);
-  if (liveCandIdx < liveCands.length) attachLiveCandidate();
-  else showLivePoster();
+  if (liveCandIdx < liveCands.length) { attachLiveCandidate(); return; }
+  // 候选耗尽: 自动场景且未被手动暂停, 限次自动重新解析起流, 不直接停海报等手动点。
+  if (!liveGesture && !livePaused && liveTargetId && liveRetryCount < 2) {
+    liveRetryCount++;
+    reportFeDiag('live-auto-retry', `id=${liveTargetId} retry=${liveRetryCount}`);
+    clearRetryTimer();
+    liveRetryTimer = setTimeout(() => {
+      if (liveShown || livePaused) return;
+      // 电视端已切到别的源: 不再重试旧源。
+      if (state && state.readyLiveId && state.readyLiveId !== liveTargetId) return;
+      if (typeof window.__liveStartPlayback === 'function') window.__liveStartPlayback(false);
+    }, 2500);
+    return;
+  }
+  showLivePoster();
 }
 
 function showLivePoster() {
@@ -3005,6 +3039,10 @@ function renderLive() {
       }
       liveGesture = gesture === true;
       livePlaybackId = playingSrc.id;
+      liveTargetId = playingSrc.id;
+      liveTargetUrl = playingSrc.url;
+      liveRetryCount = 0;
+      clearRetryTimer();
       liveShown = false;
       liveCands = []; liveCandIdx = 0;
       liveResolveRetried = false;
@@ -3039,7 +3077,8 @@ function renderLive() {
       };
       armResolveTimeout();
     };
-
+    // 暴露给全局候选耗尽自动重试回调(不经过 renderLive 闭包)。
+    window.__liveStartPlayback = startPlayback;
     if (tab !== 'live') {
       // 不在直播页: 后台轮询重渲染不得自动起流/挂载候选, 否则声音会泄露到应用菜单/个性化。
       if (window.Android && Android.stopLive) Android.stopLive();
