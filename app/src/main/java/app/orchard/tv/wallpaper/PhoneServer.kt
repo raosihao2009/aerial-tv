@@ -1112,9 +1112,11 @@ class PhoneServer private constructor(private val context: Context, private val 
 
     private fun liveFrame(idRaw: String): Response {
         val id = idRaw.substringBefore('?')
-        // 流帧快照已不再抓取: 兜底返回预生成的图标模糊垫图, 供手机端垫底。
+        // 流帧快照只有 TextureView 通路抓得到; 选 SurfaceView 时退回预生成的图标模糊垫图。
         runCatching { app.orchard.tv.apps.LiveAvatar.ensureBlur(context, id) }
-        val file = app.orchard.tv.apps.LiveAvatar.frameFile(context, id).takeIf { it.exists() }
+        val snapshot = if (AerialSettings.surfaceViewRender) null
+        else app.orchard.tv.apps.LiveAvatar.frameFile(context, id).takeIf { it.exists() }
+        val file = snapshot
             ?: app.orchard.tv.apps.LiveAvatar.blurFile(context, id).takeIf { it.exists() }
             ?: return text(Response.Status.NOT_FOUND, "")
         val bytes = file.readBytes()

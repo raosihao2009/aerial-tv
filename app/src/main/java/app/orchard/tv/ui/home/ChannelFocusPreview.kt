@@ -110,11 +110,17 @@ fun ChannelFocusPreview(
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     // 渲染视图: SurfaceView(默认, 硬件直出更锐) 或 TextureView(兜底回退)。类型用 Any? 容纳两种。
     var renderView by remember { mutableStateOf<Any?>(null) }
-    // 预生成模糊垫图: 基于卡片图标裁铺屏幕比例 + 软模糊落盘 live_blur_<id>.jpg, 不抓直播流帧。
-    // 仅作首进/待机的静态海报背景, 垫在视频层下方; 切源间隙不翻垫图(非全屏留边会暴露)。
+    // 垫图: 垫在视频层下方, 供 contain 留边与首帧前垫底。
+    // 归属严格跟着"当前画面所属的源"(posterId)走 —— 切源时先不换, 新流首帧渲染完才换,
+    // 否则用户还看着旧源, 留边却露着新源的图标, 观感很怪。
     var blurFrame by remember { mutableStateOf<ImageBitmap?>(null) }
+    var posterId by remember { mutableStateOf<String?>(null) }
     // 当前视频宽高比(宽/高), 0 表示尺寸未知; 视频层按它在容器内 contain 居中, 不把画面拽满整个 surface。
     var videoAspect by remember { mutableStateOf(0f) }
+    // 新流尺寸先挂起, 等首帧渲染后再应用: 切到不同比例的源时, 旧末帧不会被按新比例拉伸一下。
+    var pendingAspect by remember { mutableStateOf(0f) }
+    // 本次播放是否已经渲染出首帧(切源时重置)。
+    var frameShown by remember { mutableStateOf(false) }
 
     var restartSignal by remember { mutableStateOf(0) }
     // 每次真正离开前台(ON_STOP)自增: 正在取流/加载的那条协程跟着取消, 免得在后台悄悄起播。
@@ -137,16 +143,19 @@ fun ChannelFocusPreview(
     val streamCache = remember { mutableMapOf<String, StreamCandidates>() }
     val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
 
-    // 确保预生成垫图存在并加载到背景: IO 线程生成/取缓存, 主线程解码成位图; 新图就绪才替换旧垫图兜底。
-    fun loadBlurPoster() {
-        val id = source?.id ?: return
+    // 加载该路的垫图: 先确保图标模糊底图存在, 再按渲染视图挑图源。
+    // TextureView 能抓帧, 优先用该路的真实画面快照(留边看着是同一幅画面); 没抓过就退回图标模糊图。
+    // SurfaceView 是独立硬件层, 应用侧取不到位图, 只能用图标模糊图。
+    fun loadPoster(id: String) {
         scope.launch {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { app.orchard.tv.apps.LiveAvatar.ensureBlur(context, id) }
             }
             if (st.disposed) return@launch
             runCatching {
-                val file = app.orchard.tv.apps.LiveAvatar.blurFile(context, id)
+                val snapshot = if (AerialSettings.surfaceViewRender) null
+                else app.orchard.tv.apps.LiveAvatar.frameFile(context, id).takeIf { it.exists() }
+                val file = snapshot ?: app.orchard.tv.apps.LiveAvatar.blurFile(context, id)
                 val bmp = android.graphics.BitmapFactory.decodeFile(file.path) ?: return@runCatching
                 blurFrame = bmp.asImageBitmap()
             }
@@ -1106,11 +1115,26 @@ fun ChannelFocusPreview(
                         "rot=${videoSize.unappliedRotationDegrees} pxRatio=${videoSize.pixelWidthHeightRatio} " +
                         "互换=$rotated 显示=${w}x${h} ratio=$ratio"
                 )
-                videoAspect = ratio
+                // 比例变化只在"已经出帧"后才立刻应用, 或者 SurfaceView 通路(切源本来就是黑层, 没有
+                // 旧帧会被拉伸)。TextureView 通路要保住旧末帧: 先挂起, 等新流首帧渲染完再一次性换,
+                // 否则切换到不同比例的源时, 旧末帧会被按新比例拉一下, 看着就是一段拉伸动画。
+                if (frameShown || AerialSettings.surfaceViewRender) {
+                    videoAspect = ratio
+                } else {
+                    pendingAspect = ratio
+                }
             }
             override fun onRenderedFirstFrame() {
                 lastFirstFrameAt = System.currentTimeMillis()
                 DiagLog.i("直播预览: 首帧 id=${source.id} player=${if (player === exo) "已绑定" else "未绑定"}")
+                frameShown = true
+                // 挂起的比例此刻才上: 新画面已经在, 换成正确比例不会让旧画面被拉伸。
+                if (pendingAspect > 0f) {
+                    videoAspect = pendingAspect
+                    pendingAspect = 0f
+                }
+                // 垫图此刻才跟着换到这一路: 在此之前用户看的还是旧源, 垫图不能先变。
+                posterId = source.id
                 logDeviceDecoders()
                 logTrackCodecs(exo)
                 // 出帧兜底: 真出画面后遮罩若仍残留, 主动撤下。重载/恢复真忙态保留; 嫌疑持有在出帧后解除。
@@ -1393,6 +1417,9 @@ fun ChannelFocusPreview(
             }
             old?.release()
             player = exo
+            // 新的一路从零开始算首帧; TextureView 通路此时仍挂着上一路末帧(不隐藏视频层)。
+            frameShown = false
+            pendingAspect = 0f
             // 跳到直播边缘(缓冲末尾), 避免音视频从不同位置开始导致画面超前声音
             // 同样别贴死在缓冲末尾, 留 2 秒垫子, 否则起播瞬间就再饿一次
             exo.seekTo(
@@ -1498,9 +1525,38 @@ fun ChannelFocusPreview(
         }
     }
 
-    // 源变化(进预览/切源)时加载预生成图标模糊垫图, 垫底与切源间隙兜底。
+    // 垫图只跟"当前画面所属的源"走: posterId 在首帧渲染后才切到新源, 所以点别的卡片时
+    // 垫图不会先变成新源(那时用户看的还是旧源), 留边不会露出别的台的图标。
+    LaunchedEffect(posterId) {
+        posterId?.let { loadPoster(it) }
+    }
+
+    // 首次进预览(还没有播放器)时先把该路的图标垫图铺上, 免得起流那几秒留边处只有壁纸。
     LaunchedEffect(source?.id) {
-        loadBlurPoster()
+        if (player == null) posterId = source?.id
+    }
+
+    // TextureView 通路抓帧: 起播后定时把当前纹理缩成小图存盘, 作为这一路的真实画面垫图,
+    // 同时供手机端 live-frame 取快照。SurfaceView 是独立硬件层, 应用侧取不到位图, 这条不跑。
+    LaunchedEffect(player, renderView, posterId) {
+        if (renderView !is TextureView || player == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(1_500)
+        while (true) {
+            val tv = renderView as? TextureView ?: break
+            val id = posterId ?: break
+            if (st.disposed) break
+            if (!st.paused && tv.width > 0 && tv.height > 0 && tv.isAvailable) {
+                val shot = runCatching { tv.getBitmap(480, 270) }.getOrNull()
+                if (shot != null) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { app.orchard.tv.apps.LiveAvatar.saveFrame(context, id, shot) }
+                    }
+                    // 留边处换成真实画面, 和主画面是同一幅图; 下一张来了自然替换, 旧图交 GC。
+                    if (posterId == id && !st.disposed) blurFrame = shot.asImageBitmap()
+                }
+            }
+            kotlinx.coroutines.delay(30_000)
+        }
     }
 
     // 兜底: 冷/热启动后偶尔出现"焦点就在直播卡上、预览却不起播", 非要按一下方向键让焦点重落
@@ -1681,6 +1737,7 @@ fun ChannelFocusPreview(
             playerListenerRef.value = null
             p?.release()
             blurFrame = null
+            posterId = null
         }
     }
 
