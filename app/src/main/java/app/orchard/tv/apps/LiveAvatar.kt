@@ -3,6 +3,10 @@ package app.orchard.tv.apps
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import app.orchard.tv.wallpaper.Images
+import app.orchard.tv.wallpaper.Wallpapers
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -40,6 +44,7 @@ object LiveAvatar {
     /** 直播地址变更后清掉旧主播头像缓存, 避免新房主头像拉取前卡片还挂着上一路的头像。 */
     fun invalidateAvatar(context: Context, id: String) {
         runCatching { File(context.filesDir, "live_avatar_$id.jpg").takeIf { it.exists() }?.delete() }
+        invalidateBlur(context, id)
     }
 
     /** 用户上传图文件, 不存在返回 null。 */
@@ -61,6 +66,51 @@ object LiveAvatar {
     /** 清掉某路的帧快照(换地址/删除源时)。 */
     fun invalidateFrame(context: Context, id: String) {
         runCatching { frameFile(context, id).takeIf { it.exists() }?.delete() }
+    }
+
+    /** 预生成模糊垫图文件: 基于卡片图标裁剪铺满 + 软模糊落盘, 不依赖直播流帧。 */
+    fun blurFile(context: Context, id: String): File = File(context.filesDir, "live_blur_$id.jpg")
+
+    /** 清掉某路的预生成垫图(图标/头像/上传图更新后重生成)。 */
+    fun invalidateBlur(context: Context, id: String) {
+        runCatching { blurFile(context, id).takeIf { it.exists() }?.delete() }
+    }
+
+    /**
+     * 确保该路预生成模糊垫图存在: 取当前卡片图标(上传 > 头像 > 内置)裁铺屏幕比例后软模糊落盘;
+     * 旧垫图已存在且新于图标则跳过。无图标退中性灰底板。需在 IO 线程调用。
+     */
+    fun ensureBlur(context: Context, id: String) {
+        val out = blurFile(context, id)
+        val src = resolve(context, id)?.takeIf { it.exists() }
+        if (out.exists() && out.lastModified() >= (src?.lastModified() ?: 0L)) return
+        val icon = src?.let { BitmapFactory.decodeFile(it.path) } ?: builtInIcon(context, id)
+        val base = icon ?: neutralBitmap()
+        val w = Wallpapers.screenW.coerceAtLeast(1)
+        val h = Wallpapers.screenH.coerceAtLeast(1)
+        val covered = Images.cover(base, w, h)
+        val frosted = Images.frost(covered)
+        FileOutputStream(out).use { frosted.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+        if (covered !== base) covered.recycle()
+        frosted.recycle()
+        if (icon == null) base.recycle()
+    }
+
+    /** 内置六路直播图标解码; 无匹配返回 null。与 Apps.kt builtInLiveIcon 一致。 */
+    private fun builtInIcon(context: Context, id: String): Bitmap? = when (id) {
+        "preset_0" -> app.orchard.tv.R.drawable.live_cctv
+        "preset_1" -> app.orchard.tv.R.drawable.live_yangshipin
+        "preset_2" -> app.orchard.tv.R.drawable.live_cctvkuikan
+        "preset_3" -> app.orchard.tv.R.drawable.live_kuikan
+        "preset_4" -> app.orchard.tv.R.drawable.live_dongfangmingzhu
+        "preset_5" -> app.orchard.tv.R.drawable.live_dengzi
+        else -> null
+    }?.let { BitmapFactory.decodeResource(context.resources, it) }
+
+    private fun neutralBitmap(): Bitmap {
+        val b = Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888)
+        Canvas(b).drawColor(Color.rgb(38, 40, 46))
+        return b
     }
 
     fun hasUpload(context: Context, id: String): Boolean = uploadFile(context, id) != null
@@ -149,6 +199,7 @@ object LiveAvatar {
             val out = File(context.filesDir, "live_avatar_$id.jpg")
             FileOutputStream(out).use { scaled.compress(Bitmap.CompressFormat.JPEG, 85, it) }
             if (scaled != bmp) scaled.recycle()
+            invalidateBlur(context, id)
             app.orchard.tv.system.DiagLog.i("头像: 已缓存 id=$id room=$roomId 字节=${out.length()}")
         }.onFailure {
             app.orchard.tv.system.DiagLog.i("头像: 下载写盘失败 id=$id: ${it.message ?: it::class.java.simpleName}")

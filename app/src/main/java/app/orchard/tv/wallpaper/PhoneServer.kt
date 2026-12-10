@@ -189,6 +189,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                             val fos = java.io.FileOutputStream(out)
                             scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, fos)
                             fos.close()
+                            app.orchard.tv.apps.LiveAvatar.invalidateBlur(context, id)
                         }
                     }
                     onMain {
@@ -1111,8 +1112,11 @@ class PhoneServer private constructor(private val context: Context, private val 
 
     private fun liveFrame(idRaw: String): Response {
         val id = idRaw.substringBefore('?')
-        val file = app.orchard.tv.apps.LiveAvatar.frameFile(context, id)
-        if (!file.exists()) return text(Response.Status.NOT_FOUND, "")
+        // 流帧快照已不再抓取: 兜底返回预生成的图标模糊垫图, 供手机端垫底。
+        runCatching { app.orchard.tv.apps.LiveAvatar.ensureBlur(context, id) }
+        val file = app.orchard.tv.apps.LiveAvatar.frameFile(context, id).takeIf { it.exists() }
+            ?: app.orchard.tv.apps.LiveAvatar.blurFile(context, id).takeIf { it.exists() }
+            ?: return text(Response.Status.NOT_FOUND, "")
         val bytes = file.readBytes()
         return newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(bytes), bytes.size.toLong()).apply {
             addHeader("Cache-Control", "no-store")

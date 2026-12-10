@@ -55,8 +55,6 @@ import app.orchard.tv.R
 import app.orchard.tv.apps.LiveStreamShare
 import app.orchard.tv.apps.BiliAccount
 import app.orchard.tv.ui.BootVeil
-import app.orchard.tv.wallpaper.Images
-import app.orchard.tv.wallpaper.Wallpapers
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.apps.BiliLiveApi
 import app.orchard.tv.apps.LiveQualityOptions
@@ -110,11 +108,13 @@ fun ChannelFocusPreview(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
-    // 渲染视图: SurfaceView(默认, 硬件直出更锐) 或 TextureView(兜底, 可抓帧/保留末帧)。类型用 Any? 容纳两种。
+    // 渲染视图: SurfaceView(默认, 硬件直出更锐) 或 TextureView(兜底回退)。类型用 Any? 容纳两种。
     var renderView by remember { mutableStateOf<Any?>(null) }
-    // 首帧模糊背景: 出帧后抓当前直播帧, 裁剪铺满设备比例再软模糊, 垫在 contain 留边的视频下方;
-    // 未出帧/抓帧失败时为 null, 透出下层壁纸。切源时清掉旧帧, 避免上一路画面留在背景里。
+    // 预生成模糊垫图: 基于卡片图标裁铺屏幕比例 + 软模糊落盘 live_blur_<id>.jpg, 不抓直播流帧。
+    // 垫在 contain 留边与切源间隙的视频层下方; 未出图时为 null, 透出下层壁纸。
     var blurFrame by remember { mutableStateOf<ImageBitmap?>(null) }
+    // 切源间隙隐藏视频层: 旧解码器停后 SurfaceView 独立层清空露黑, 隐藏后下层垫图透出; 新流首帧再显回。
+    var videoHidden by remember { mutableStateOf(false) }
     // 当前视频宽高比(宽/高), 0 表示尺寸未知; 视频层按它在容器内 contain 居中, 不把画面拽满整个 surface。
     var videoAspect by remember { mutableStateOf(0f) }
 
@@ -139,32 +139,20 @@ fun ChannelFocusPreview(
     val streamCache = remember { mutableMapOf<String, StreamCandidates>() }
     val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
 
-    // 抓当前直播帧做模糊背景: 裁剪铺满屏幕比例后软模糊; 抓不到/空帧就保留上一张垫图,
-    // 不把背景清成黑/绿, 也不抛错。
-    fun grabBlurFrame(s: TextureView) {
-        if (st.disposed) return
-        val bmp = try { s.bitmap } catch (t: Throwable) { null } ?: return
-        if (bmp.width <= 0 || bmp.height <= 0) { runCatching { bmp.recycle() }; return }
-        DiagLog.i("直播预览: 垫图抓帧 缓冲位图=${bmp.width}x${bmp.height} 视频比例=$videoAspect")
-        val w = Wallpapers.screenW.coerceAtLeast(1)
-        val h = Wallpapers.screenH.coerceAtLeast(1)
-        val covered = Images.cover(bmp, w, h)
-        // 落盘当前帧快照: 手机端垫图经本地接口取这同一张(手机 H5 跨源抓不到流帧)。
-        val frameId = source?.id
-        if (frameId != null) runCatching { app.orchard.tv.apps.LiveAvatar.saveFrame(context, frameId, covered) }
-        val frosted = Images.frost(covered)
-        if (covered !== bmp) runCatching { covered.recycle() }
-        runCatching { bmp.recycle() }
-        blurFrame = frosted.asImageBitmap()
-    }
-    fun captureBlur() {
-        // SurfaceView 没有 getBitmap, 抓不到直播帧: 跳过垫图与手机端快照, 留边处透出下层壁纸。
-        val s = renderView as? TextureView ?: return
-        // 两次抓帧让垫图尽快与新画面对齐: 第一次紧跟首帧(约一帧)先替下旧垫图,
-        // 第二次在画面稳定后复核一次, 避免首帧瞬间读到的还是旧末帧、垫图一直停在旧画面。
-        // 切源过渡期旧垫图/旧末帧一直保留兜底; 任一帧抓不到都不覆盖背景。
-        scope.launch { kotlinx.coroutines.delay(32); grabBlurFrame(s) }
-        scope.launch { kotlinx.coroutines.delay(250); grabBlurFrame(s) }
+    // 确保预生成垫图存在并加载到背景: IO 线程生成/取缓存, 主线程解码成位图; 新图就绪才替换旧垫图兜底。
+    fun loadBlurPoster() {
+        val id = source?.id ?: return
+        scope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { app.orchard.tv.apps.LiveAvatar.ensureBlur(context, id) }
+            }
+            if (st.disposed) return@launch
+            runCatching {
+                val file = app.orchard.tv.apps.LiveAvatar.blurFile(context, id)
+                val bmp = android.graphics.BitmapFactory.decodeFile(file.path) ?: return@runCatching
+                blurFrame = bmp.asImageBitmap()
+            }
+        }
     }
 
     // 选中视频轨编码/码率/分辨率打点: 区分直播走 AVC 还是 HEVC、轨码率与原生尺寸, 复测"同 1080p 仍偏柔"是否编码/码率落差。
@@ -1125,7 +1113,7 @@ fun ChannelFocusPreview(
             override fun onRenderedFirstFrame() {
                 lastFirstFrameAt = System.currentTimeMillis()
                 DiagLog.i("直播预览: 首帧 id=${source.id} player=${if (player === exo) "已绑定" else "未绑定"}")
-                captureBlur()
+                videoHidden = false
                 logDeviceDecoders()
                 logTrackCodecs(exo)
                 // 出帧兜底: 真出画面后遮罩若仍残留, 主动撤下。重载/恢复真忙态保留; 嫌疑持有在出帧后解除。
@@ -1405,6 +1393,8 @@ fun ChannelFocusPreview(
             // 就是切源起不来。无缝画面要靠解码器自己保留最后一帧, 不能靠并存两个 player。
             if (old != null) {
                 DiagLog.i("直播预览: 切源释放旧播放器 并存=${System.currentTimeMillis() - switchEnteredAt}ms 旧=$oldName 新=${source.id}")
+                // 旧解码器停后 SurfaceView 独立层清空露黑: 先隐藏视频层, 露出下层预生成垫图兜底。
+                videoHidden = true
             }
             old?.release()
             player = exo
@@ -1511,6 +1501,11 @@ fun ChannelFocusPreview(
             wakeFromIdle(next)
             showToast("「${next.name}」已开播")
         }
+    }
+
+    // 源变化(进预览/切源)时加载预生成图标模糊垫图, 垫底与切源间隙兜底。
+    LaunchedEffect(source?.id) {
+        loadBlurPoster()
     }
 
     // 兜底: 冷/热启动后偶尔出现"焦点就在直播卡上、预览却不起播", 非要按一下方向键让焦点重落
@@ -1709,14 +1704,14 @@ fun ChannelFocusPreview(
         // FIT contain 居中, 缓冲与缩放由框架按帧对齐; 不再自绘 contain 矩形、不手设
         // setDefaultBufferSize(裸 TextureView 自算矩形+手设缓冲是右缘绿/黑缝的根源)。
         AndroidView(
-            // 全灭待机时把视频层透明掉, 让下层壁纸透出来; 旧直播末帧也就不会挡在壁纸上。
-            modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper) 0f else 1f),
+            // 全灭待机或切源间隙把视频层透明掉, 露出下层垫图/壁纸; 旧直播末帧也就不会挡在壁纸上。
+            modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper || videoHidden) 0f else 1f),
             factory = { ctx ->
                 val frame = AspectRatioFrameLayout(ctx).apply {
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 }
                 // 默认 SurfaceView: 独立视频层硬件直出, 画面更锐(对齐 BT/官方 PlayerView)。
-                // 兜底 TextureView: 切源保留末帧纹理无缝、可抓帧垫图; 个别 Amlogic 黑屏时回退。
+                // 兜底 TextureView: 个别 Amlogic 切源黑屏时回退。
                 val view = if (AerialSettings.surfaceViewRender) {
                     SurfaceView(ctx)
                 } else {
