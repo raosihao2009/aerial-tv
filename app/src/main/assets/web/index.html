@@ -953,7 +953,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1326;
+const PAGE_VER = 1327;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2233,6 +2233,8 @@ let liveResolveTimer = null;
 let liveResolveRetried = false;
 /* 本次起流是否来自用户手势(点击/刷新); 自动分支为 false。 */
 let liveGesture = false;
+/* 外部焦点抢占导致 video 被系统暂停的上次重试时间戳, 用于节流防死循环。 */
+let livePauseRetryAt = 0;
 /* 跨切源/跨刷新保留的静音偏好: 切源重建新 video 时沿用, 不被强制重置。默认 true 先走静音放行避开自动播放策略;
    用户在某一路手动开声后写回 false 并落本地, 后续切换与刷新页面沿用有声。localStorage 约定 '1'=静音 / '0'=有声。 */
 let liveMuted = (function () { try { return localStorage.getItem('liveMuted') !== '0'; } catch (e) { return true; } })();
@@ -2683,12 +2685,28 @@ function armLiveFrameProbe() {
   if (typeof video.requestVideoFrameCallback === 'function') {
     video.requestVideoFrameCallback(() => { if (!liveShown) markShown(); });
   }
+  // 分屏/画中画等场景: 另一 App 抢占音频焦点, 内核把在播 video 暂停(画面卡最后一帧)。
+  // 主动暂停/离页/切源收尾不干预; 仅对已出帧的在播流做延时恢复兜底, 并打点便于复测定位。
+  const onExternalPause = () => {
+    if (livePaused || !livePlaying || !liveShown) return;
+    const now = performance.now();
+    if (livePauseRetryAt && now - livePauseRetryAt < 1500) return;
+    livePauseRetryAt = now;
+    reportFeDiag('live-external-pause', `rs=${video.readyState} ns=${video.networkState}`);
+    setTimeout(() => {
+      if (livePlaying && !livePaused && liveVideo) {
+        try { const p = liveVideo.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+      }
+    }, 300);
+  };
   video.addEventListener('playing', onPlaying);
   video.addEventListener('timeupdate', onTime);
+  video.addEventListener('pause', onExternalPause);
   frameProbeCleanup = () => {
     clearInterval(watchdog);
     video.removeEventListener('playing', onPlaying);
     video.removeEventListener('timeupdate', onTime);
+    video.removeEventListener('pause', onExternalPause);
   };
 }
 
