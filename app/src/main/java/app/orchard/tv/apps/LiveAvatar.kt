@@ -51,6 +51,11 @@ object LiveAvatar {
     fun uploadFile(context: Context, id: String): File? =
         File(context.filesDir, "live_icon_$id.jpg").takeIf { it.exists() }
 
+    /** 删掉某路源的上传图缓存(源删除时); 换地址不清——图是用户自己传的, 保留可切回。 */
+    fun invalidateIcon(context: Context, id: String) {
+        runCatching { File(context.filesDir, "live_icon_$id.jpg").takeIf { it.exists() }?.delete() }
+    }
+
     /** 直播帧快照文件: 电视端出帧后落盘, 供手机端垫图取同一张(手机 H5 跨源抓不到流帧)。 */
     fun frameFile(context: Context, id: String): File = File(context.filesDir, "live_frame_$id.jpg")
 

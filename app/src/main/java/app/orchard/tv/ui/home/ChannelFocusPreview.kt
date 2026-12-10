@@ -1562,6 +1562,9 @@ fun ChannelFocusPreview(
                         runCatching { app.orchard.tv.apps.LiveAvatar.saveFrame(context, id, shot) }
                         runCatching { app.orchard.tv.wallpaper.Images.frost(shot) }.getOrNull()
                     }
+                    // 春晚几小时长播: 抓帧 bitmap 用完即回收, 别让 30s 一张的小图堆到原生内存。
+                    // saveFrame 不回收入参、frost 内部也只取缩放副本, shot 到此不再被引用。
+                    runCatching { if (!shot.isRecycled) shot.recycle() }
                     if (soft != null && posterId == id && !st.disposed) blurFrame = soft.asImageBitmap()
                 }
             }
@@ -2006,6 +2009,8 @@ private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<Str
     data class StreamItem(val qn: Int, val url: String, val direct: Boolean,
                           val codec: String, val fmt: String, val bitrate: Long)
     val all = mutableListOf<StreamItem>()
+    // 被本地规则剔除的条目(原因+条数), 一并打点: 对照 BT 线路表看少的是不是这几类。
+    val dropped = mutableListOf<String>()
     for (i in 0 until streams.length()) {
         val s = streams.getJSONObject(i)
         val protocol = s.optString("protocol_name", "")
@@ -2026,9 +2031,9 @@ private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<Str
                 // 直连(FLV)里的 HEVC: media3 FlvExtractor 不识别 FLV 内 HEVC(codec id 12), 起播必撞 3003
                 // "Video format not supported: 12"; 实测同一路 HEVC 走 HLS(ts) 可正常解码。故直连 HEVC
                 // 一律剔除, 不再让它占直连坑位; HEVC 只保留 HLS 兜底。
-                if (isDirect && isHevc) continue
+                if (isDirect && isHevc) { dropped.add("直连HEVC"); continue }
                 // HLS 行: 仅当设备完全没有 HEVC 解码器时才剔除(容器解复用没问题, 卡在硬解/软解)。
-                if (isHls && isHevc && !hevcDecoderSupported) continue
+                if (isHls && isHevc && !hevcDecoderSupported) { dropped.add("HLS-HEVC无解码"); continue }
                 val uiArr = codec.getJSONArray("url_info")
                 val baseUrl = codec.getString("base_url")
                 val qn = codec.optInt("current_qn", 0)
@@ -2070,13 +2075,14 @@ private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<Str
     // 取流被压到低清(≤250)时, 用同一份 cookie 调 nav 复核服务端是否仍认登录态:
     // login=cookie 有效但取流被风控; anon=cookie 已失效; fail=探测失败(不据此清登录态)。
     val nav = if (selectedQn <= 250) BiliLiveApi.navLoginState() else "skip"
-    // 候选轨全量清单: 按 qn 去重 CDN host, 列出编码/封装/协议/码率, 对照 BT 看是否漏了更优 HEVC/HLS 轨。
-    val cand = all.groupBy { it.qn }.toSortedMap(compareByDescending<Int> { it })
-        .map { (qn, items) ->
-            val c = items.first()
-            "qn=$qn ${c.codec}/${c.fmt}/${if (c.direct) "direct" else "hls"} br=${c.bitrate}"
-        }
-    DiagLog.i("直播预览: 候选轨 ${cand.joinToString(" | ")}")
+    // 候选轨全量清单: 逐条列出编码/封装/协议/CDN host(不再按 qn 去重, 否则 host 数被吞),
+    // 真机日志可直接数出几条、各是什么, 对照 BT 的线路表逐项比对漏了哪几类。
+    val candAll = all.mapIndexed { i, c ->
+        val host = runCatching { java.net.URL(c.url).host }.getOrDefault("-")
+        "#${i + 1} qn=${c.qn} ${c.codec}/${c.fmt}/${if (c.direct) "direct" else "hls"} $host"
+    }
+    DiagLog.i("直播预览: 候选轨 ${all.size} 条: ${candAll.joinToString(" | ")}")
+    if (dropped.isNotEmpty()) DiagLog.i("直播预览: 本地剔除 ${dropped.size} 类: ${dropped.joinToString("、")}")
     DiagLog.i(
         "直播预览: 账号 loggedIn=${BiliAccount.loggedIn} uid=${BiliAccount.uid ?: "-"} " +
             "cookieLen=$cookieLen valLen=[$valLen] quote=$hasQuote pct=$hasPct nav=$nav " +

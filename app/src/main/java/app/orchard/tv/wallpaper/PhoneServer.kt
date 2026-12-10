@@ -601,6 +601,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                     }
                     app.orchard.tv.apps.LiveAvatar.invalidateAvatar(context, id)
                     app.orchard.tv.apps.LiveAvatar.invalidateFrame(context, id)
+                    app.orchard.tv.apps.LiveAvatar.invalidateIcon(context, id)
                     onMain {
                         val verb = if (id.startsWith("preset_")) "隐藏" else "删除"
                         app.orchard.tv.HomeViewModel.instance?.onLiveSourceDeleted(id, verb)

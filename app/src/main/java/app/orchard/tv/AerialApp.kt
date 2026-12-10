@@ -27,5 +27,9 @@ class AerialApp : Application() {
             runCatching { app.orchard.tv.guard.RevivalSync.ensure(this) }
                 .onFailure { DiagLog.e("复活: sync 账户准备失败", it) }
         }.apply { this.name = "revival-sync-setup"; isDaemon = true }.start()
+        // 私有目录兜底清理: 照片超量/超龄、孤立上传图, 后台跑不卡启动。
+        Thread {
+            runCatching { app.orchard.tv.system.StorageTrim.run(this) }
+        }.apply { this.name = "storage-trim"; isDaemon = true }.start()
     }
 }
