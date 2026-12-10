@@ -90,6 +90,13 @@ object AerialSettings {
     enum class StreamSource { Local, Shared }
     var streamSource by mutableStateOf(StreamSource.Local); private set
 
+    /**
+     * 直播预览视频层: true=SurfaceView(独立视频层硬件直出, 画面更锐, 对齐 BT/官方 PlayerView);
+     * false=TextureView(SurfaceTexture 经合成器上屏, 偏柔, 但切源保留末帧纹理无缝、可抓帧垫图)。
+     * 默认 SurfaceView; 个别 Amlogic 切源黑屏/遮罩被盖时可切回 TextureView 兜底。
+     */
+    var surfaceViewRender by mutableStateOf(true); private set
+
 
     /**
      * TV inputs the owner took out of the inputs list, by id: ports the firmware lists but the TV
@@ -297,6 +304,7 @@ object AerialSettings {
         splashVeilEnabled = prefs.getBoolean("splash_veil", true)
         jankSensitivity = runCatching { JankSensitivity.valueOf(prefs.getString("jank_sensitivity", null) ?: "Medium") }.getOrDefault(JankSensitivity.Medium)
         streamSource = runCatching { StreamSource.valueOf(prefs.getString("live_stream_source", null) ?: "Local") }.getOrDefault(StreamSource.Local)
+        surfaceViewRender = prefs.getBoolean("surface_view_render", true)
         screensaverClock = prefs.getBoolean("screensaver_clock", true)
         screensaverCaption = prefs.getBoolean("screensaver_caption", true)
         // Before 1.28 this was on or off; on meant whichever sounds Aerial played.
@@ -487,6 +495,11 @@ object AerialSettings {
     fun chooseStreamSource(s: StreamSource) {
         streamSource = s
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("live_stream_source", s.name) }
+    }
+
+    fun chooseSurfaceViewRender(on: Boolean) {
+        surfaceViewRender = on
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("surface_view_render", on) }
     }
 
     fun chooseScreensaverClock(on: Boolean) {

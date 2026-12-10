@@ -1,6 +1,7 @@
 package app.orchard.tv.ui.home
 
 import android.net.Uri
+import android.view.SurfaceView
 import android.view.TextureView
 import android.widget.FrameLayout
 import androidx.compose.animation.core.animateFloatAsState
@@ -109,7 +110,8 @@ fun ChannelFocusPreview(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
-    var surface by remember { mutableStateOf<TextureView?>(null) }
+    // 渲染视图: SurfaceView(默认, 硬件直出更锐) 或 TextureView(兜底, 可抓帧/保留末帧)。类型用 Any? 容纳两种。
+    var renderView by remember { mutableStateOf<Any?>(null) }
     // 首帧模糊背景: 出帧后抓当前直播帧, 裁剪铺满设备比例再软模糊, 垫在 contain 留边的视频下方;
     // 未出帧/抓帧失败时为 null, 透出下层壁纸。切源时清掉旧帧, 避免上一路画面留在背景里。
     var blurFrame by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -156,7 +158,8 @@ fun ChannelFocusPreview(
         blurFrame = frosted.asImageBitmap()
     }
     fun captureBlur() {
-        val s = surface ?: return
+        // SurfaceView 没有 getBitmap, 抓不到直播帧: 跳过垫图与手机端快照, 留边处透出下层壁纸。
+        val s = renderView as? TextureView ?: return
         // 两次抓帧让垫图尽快与新画面对齐: 第一次紧跟首帧(约一帧)先替下旧垫图,
         // 第二次在画面稳定后复核一次, 避免首帧瞬间读到的还是旧末帧、垫图一直停在旧画面。
         // 切源过渡期旧垫图/旧末帧一直保留兜底; 任一帧抓不到都不覆盖背景。
@@ -1712,16 +1715,18 @@ fun ChannelFocusPreview(
                 val frame = AspectRatioFrameLayout(ctx).apply {
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 }
-                val tv = TextureView(ctx).apply {
-                    // 必须是 TextureView 而不是 SurfaceView: 切源时旧 player release 后,
-                    // TextureView 会把最后渲染的那一帧纹理留在原地, 新流首帧上来直接替换 ->
-                    // 视觉上无缝。SurfaceView 是独立视频层, 解码器一停这一层就被清空,
-                    // Amlogic(TCL) 上表现为黑屏(当贝的显示管线会保留最后一帧, 所以在当贝看不到)。
+                // 默认 SurfaceView: 独立视频层硬件直出, 画面更锐(对齐 BT/官方 PlayerView)。
+                // 兜底 TextureView: 切源保留末帧纹理无缝、可抓帧垫图; 个别 Amlogic 黑屏时回退。
+                val view = if (AerialSettings.surfaceViewRender) {
+                    SurfaceView(ctx)
+                } else {
+                    TextureView(ctx)
+                }.apply {
                     isFocusable = false
                     isFocusableInTouchMode = false
-                    surface = this
                 }
-                frame.addView(tv, FrameLayout.LayoutParams(
+                renderView = view
+                frame.addView(view, FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT))
                 frame
@@ -1730,13 +1735,17 @@ fun ChannelFocusPreview(
                 // 比例未知(首帧前)保持铺满; 出尺寸后交给标准视图按比例 contain 收敛。
                 if (videoAspect > 0f) frame.setAspectRatio(videoAspect)
             },
-            onRelease = { surface = null },
+            onRelease = { renderView = null },
         )
-        // player 或 surface 变化时重新绑定
-        LaunchedEffect(player, surface) {
-            val p = player; val s = surface
-            if (p != null && s != null) {
-                p.setVideoTextureView(s)
+        // player 或渲染视图变化时重新绑定
+        LaunchedEffect(player, renderView) {
+            val p = player; val v = renderView
+            if (p != null && v != null) {
+                DiagLog.i("直播预览: 渲染视图=${if (v is SurfaceView) "SurfaceView" else "TextureView"}")
+                when (v) {
+                    is SurfaceView -> p.setVideoSurfaceView(v)
+                    is TextureView -> p.setVideoTextureView(v)
+                }
                 if (p.playbackState == Player.STATE_IDLE) p.prepare()
                 p.playWhenReady = true
             }
