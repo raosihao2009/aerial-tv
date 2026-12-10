@@ -953,7 +953,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1332;
+const PAGE_VER = 1333;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -3051,6 +3051,17 @@ function renderLive() {
   // 入口诊断: 记录本次渲染的判定要素, 用于定位在播流被重复解析/重建打断的触发点。
   reportFeDiag('live-render', `ready=${readyId} show=${showId} playId=${livePlaybackId} reuse=${reuseStage} oldCard=${!!oldStage} playing=${livePlaying} shown=${liveShown} paused=${livePaused} cands=${liveCands.length} shell=${shellPlayer}`);
 
+  // 非直播页轮询: 不建/不留直播卡与播放器。否则在 home/个性化阶段就会把直播卡建进 DOM,
+  // 等真正点进直播 Tab 时命中复用分支, 复用只回写标题、cands=0 时静默卡海报, 首次不起流。
+  if (tab !== 'live') {
+    destroyLivePlayback();
+    liveStageBox = null; liveVideo = null; livePoster = null; livePlayBtn = null; livePlaybackId = '';
+    const off = box.querySelector(':scope > .live-card'); if (off) off.remove();
+    if (window.Android && Android.stopLive) Android.stopLive();
+    reportFeDiag('live-off-tab', `tab=${tab} cands=${liveCands.length}`);
+    return;
+  }
+
   // 清掉网格/隐藏卡片; 复用分支保留旧 stage 节点, 其余场景连同旧 stage 一起移除重建。
   [...box.children].forEach(c => { if (reuseStage && c === oldStage) return; c.remove(); });
 
@@ -3074,13 +3085,20 @@ function renderLive() {
     const pimg = oldStage.querySelector('.stage-poster img'); if (pimg) pimg.src = iconU;
     const blur = oldStage.querySelector('.stage-blur'); if (blur) blur.style.backgroundImage = `url("${iconU}")`;
     // 复用兜底: 旧卡被系统暂停/尚未出帧, 且非手动暂停、自动播放开着时, 复用分支不能静默卡海报;
-    // 候选在就重置下标续挂当前路; 候选丢则不在此处重建(交 resume 路径/下一轮 render 处理)。
+    // 候选在就重置下标续挂当前路; 候选丢则移除残留卡重建解析, 不把起流留给下一次切页。
     const autoOnR = localStorage.getItem('liveAutoPlay') !== '0';
-    if (!liveUserPaused && autoOnR && !liveShown && liveVideo && liveCands.length) {
-      livePlaying = true;
-      liveCandIdx = 0;
-      reportFeDiag('live-reuse-resume', `id=${playingSrc.id} cands=${liveCands.length}`);
-      attachLiveCandidate();
+    if (!liveUserPaused && autoOnR && !liveShown && liveVideo) {
+      if (liveCands.length) {
+        livePlaying = true;
+        liveCandIdx = 0;
+        reportFeDiag('live-reuse-resume', `id=${playingSrc.id} cands=${liveCands.length}`);
+        attachLiveCandidate();
+      } else {
+        reportFeDiag('live-reuse-rebuild', `id=${playingSrc.id} cands=0`);
+        oldStage.remove();
+        destroyLivePlayback(false);
+        renderLive();
+      }
     }
   } else if (shellPlayer && playingSrc && playingSrc.url && String(playingSrc.url).trim()) {
     liveStageBox = null; liveVideo = null; livePoster = null;
