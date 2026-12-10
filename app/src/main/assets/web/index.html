@@ -953,7 +953,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1331;
+const PAGE_VER = 1332;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2222,6 +2222,8 @@ let liveHls = null;
 let liveFlv = null;
 /* 壳解析回传的可播候选池与当前试播下标; 起流失败向后换路。 */
 let liveCands = [];
+/* 候选池快照: 起流中途被重建/销毁清空 liveCands 时, 换路仍能从快照继续, 不至于换空停海报。 */
+let liveCandPool = [];
 let liveCandIdx = 0;
 /* 用户已手动点击起播顶部小窗的源 id; 空 = 仍是「图标 + 三角播放键」的待播占位态。 */
 let livePlaybackId = '';
@@ -2728,7 +2730,7 @@ function destroyLivePlayback(keepCands) {
   if (liveVideo) {
     try { liveVideo.muted = true; liveVideo.pause(); liveVideo.removeAttribute('src'); liveVideo.load(); } catch (e) {}
   }
-  if (!keepCands) { liveCands = []; liveCandIdx = 0; livePaused = false; }
+  if (!keepCands) { liveCands = []; liveCandPool = []; liveCandIdx = 0; livePaused = false; }
   livePlaying = false;
   liveShown = false;
   liveMuteWrap = null; liveMuteBtn = null;
@@ -2813,6 +2815,7 @@ window.__onLiveCandidates = function(id, arr) {
     .sort((a, b) => rankCand(b.c, cap) - rankCand(a.c, cap) || a.i - b.i)
     .map(x => x.c);
   const detail = liveCands.map((c, i) => `[${i}]${c.kind}/${c.codec || '-'}`).join(' ');
+  liveCandPool = liveCands.slice();
   reportFeDiag('live-cands', `id=${id} n=${liveCands.length} flvUnrel=${liveFlvUnreliable ? 1 : 0} ${detail}`);
   if (!liveCands.length) { showLivePoster(); return; }
   attachLiveCandidate();
@@ -2833,16 +2836,22 @@ const liveVideoState = (video, cand) => {
 };
 /* 统一起播: 记 play promise 三态(成功/拒绝); 无手势起流已在 attach 处先静音放行。 */
 const livePlayVideo = (video, cand) => {
+  const noteFlvUnreliable = (reason) => {
+    if (cand.kind !== 'flv' || liveFlvUnreliable) return;
+    liveFlvUnreliable = true;
+    reportFeDiag('live-flv-dead-mem', 'flv unreliable: ' + reason);
+  };
   let p = null;
-  try { p = video.play(); } catch (e) { reportFeDiag('live-play-reject', (cand.kind || 'direct') + ' sync ' + (e && e.name || '?')); nextLiveCandidate(); return null; }
+  try { p = video.play(); } catch (e) { const r = e && e.name || '?'; reportFeDiag('live-play-reject', (cand.kind || 'direct') + ' sync ' + r); noteFlvUnreliable(r); nextLiveCandidate(); return null; }
   if (p && p.then) {
     p.then(() => reportFeDiag('live-play-ok', cand.kind || 'direct'))
-     .catch(e => { reportFeDiag('live-play-reject', (cand.kind || 'direct') + ' ' + (e && e.name || '?')); nextLiveCandidate(); });
+     .catch(e => { const r = e && e.name || '?'; reportFeDiag('live-play-reject', (cand.kind || 'direct') + ' ' + r); noteFlvUnreliable(r); nextLiveCandidate(); });
   }
   return p;
 };
 
 function attachLiveCandidate() {
+  if (!liveCands.length && liveCandPool.length) liveCands = liveCandPool.slice();
   if (!liveVideo || liveCandIdx >= liveCands.length) { showLivePoster(); return; }
   const cand = liveCands[liveCandIdx];
   const video = liveVideo;
@@ -2958,8 +2967,12 @@ function clearRetryTimer() { if (liveRetryTimer) { clearTimeout(liveRetryTimer);
 
 function nextLiveCandidate() {
   liveCandIdx++;
-  reportFeDiag('live-next', `idx=${liveCandIdx}/${liveCands.length}`);
-  if (liveCandIdx < liveCands.length) { attachLiveCandidate(); return; }
+  const total = liveCands.length || liveCandPool.length;
+  // 本会话 FLV 已判不可靠: 换路跳过剩余 FLV, 直接走 HLS, 不重复白等死路。
+  const arr = liveCands.length ? liveCands : liveCandPool;
+  while (liveFlvUnreliable && liveCandIdx < total && arr[liveCandIdx] && arr[liveCandIdx].kind === 'flv') liveCandIdx++;
+  reportFeDiag('live-next', `idx=${liveCandIdx}/${total} pool=${liveCandPool.length}`);
+  if (liveCandIdx < total) { attachLiveCandidate(); return; }
   // 候选耗尽: 自动场景且未被手动暂停, 限次自动重新解析起流, 不直接停海报等手动点。
   if (!liveGesture && !livePaused && liveTargetId && liveRetryCount < 2) {
     liveRetryCount++;
