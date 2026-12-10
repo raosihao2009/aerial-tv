@@ -144,21 +144,29 @@ fun ChannelFocusPreview(
     val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
 
     // 加载该路的垫图: 先确保图标模糊底图存在, 再按渲染视图挑图源。
-    // TextureView 能抓帧, 优先用该路的真实画面快照(留边看着是同一幅画面); 没抓过就退回图标模糊图。
+    // TextureView 能抓帧, 优先用该路的真实画面快照; 没抓过就退回图标模糊图。
     // SurfaceView 是独立硬件层, 应用侧取不到位图, 只能用图标模糊图。
+    // 关键: 真实画面快照必须做模糊(Images.frost)才能当垫图 —— 垫图是按 cover 裁铺整屏的,
+    // 竖屏源在横屏容器里 contain 只占中间一条, 左右露出的就是这张铺满图; 不模糊就是两侧
+    // 清清楚楚的放大画面, 看着像同一帧被并排拼了三份。
     fun loadPoster(id: String) {
         scope.launch {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            // 解码 + 模糊都在 IO 线程: frost 要缩图并跑三遍 boxBlur, 放主线程会卡一下。
+            val soft = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { app.orchard.tv.apps.LiveAvatar.ensureBlur(context, id) }
-            }
+                runCatching {
+                    val snapshot = if (AerialSettings.surfaceViewRender) null
+                    else app.orchard.tv.apps.LiveAvatar.frameFile(context, id).takeIf { it.exists() }
+                    val file = snapshot ?: app.orchard.tv.apps.LiveAvatar.blurFile(context, id)
+                    DiagLog.i("直播预览: 垫图 id=$id 来源=${if (snapshot != null) "快照" else "图标图"} 模糊=是")
+                    // 图标模糊图本身已经是软的, 再 frost 一次无副作用; 快照必须 frost。
+                    android.graphics.BitmapFactory.decodeFile(file.path)?.let { bmp ->
+                        if (snapshot != null) app.orchard.tv.wallpaper.Images.frost(bmp) else bmp
+                    }
+                }.getOrNull()
+            } ?: return@launch
             if (st.disposed) return@launch
-            runCatching {
-                val snapshot = if (AerialSettings.surfaceViewRender) null
-                else app.orchard.tv.apps.LiveAvatar.frameFile(context, id).takeIf { it.exists() }
-                val file = snapshot ?: app.orchard.tv.apps.LiveAvatar.blurFile(context, id)
-                val bmp = android.graphics.BitmapFactory.decodeFile(file.path) ?: return@runCatching
-                blurFrame = bmp.asImageBitmap()
-            }
+            blurFrame = soft.asImageBitmap()
         }
     }
 
@@ -1548,11 +1556,13 @@ fun ChannelFocusPreview(
             if (!st.paused && tv.width > 0 && tv.height > 0 && tv.isAvailable) {
                 val shot = runCatching { tv.getBitmap(480, 270) }.getOrNull()
                 if (shot != null) {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    // 落盘存清晰帧(手机端 live-frame 快照要看得清), 当垫图用的另做一张模糊的:
+                    // 垫图按 cover 铺满整屏, 竖屏源 contain 留下的左右两条露的就是它, 不模糊会像拼接。
+                    val soft = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         runCatching { app.orchard.tv.apps.LiveAvatar.saveFrame(context, id, shot) }
+                        runCatching { app.orchard.tv.wallpaper.Images.frost(shot) }.getOrNull()
                     }
-                    // 留边处换成真实画面, 和主画面是同一幅图; 下一张来了自然替换, 旧图交 GC。
-                    if (posterId == id && !st.disposed) blurFrame = shot.asImageBitmap()
+                    if (soft != null && posterId == id && !st.disposed) blurFrame = soft.asImageBitmap()
                 }
             }
             kotlinx.coroutines.delay(30_000)
