@@ -159,6 +159,15 @@ object PhonePrefs {
                     ),
                 ),
             )
+            put(
+                item(
+                    "renderView", "seg", s(R.string.st_live_render_view), s(R.string.st_live_render_view_hint),
+                    if (AerialSettings.surfaceViewRender) "1" else "0",
+                    listOf(
+                        "1" to s(R.string.st_live_render_surface), "0" to s(R.string.st_live_render_texture),
+                    ),
+                ),
+            )
         }))
 
         // ---- 外观与声音 ----
@@ -420,6 +429,7 @@ object PhonePrefs {
             "homeLocked" -> { AerialSettings.chooseHomeLocked(on); true }
             "cecSwitch" -> { AerialSettings.chooseCecSwitch(on); true }
             "livePreviewEnabled" -> { AerialSettings.chooseLivePreview(on); true }
+            "renderView" -> { AerialSettings.chooseSurfaceViewRender(on); true }
             "jankSensitivity" -> {
                 val v = enumOf(AerialSettings.JankSensitivity.Off, AerialSettings.JankSensitivity.Low,
                     AerialSettings.JankSensitivity.Medium, AerialSettings.JankSensitivity.High, name = value)

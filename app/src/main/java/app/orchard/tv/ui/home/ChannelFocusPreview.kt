@@ -111,10 +111,8 @@ fun ChannelFocusPreview(
     // 渲染视图: SurfaceView(默认, 硬件直出更锐) 或 TextureView(兜底回退)。类型用 Any? 容纳两种。
     var renderView by remember { mutableStateOf<Any?>(null) }
     // 预生成模糊垫图: 基于卡片图标裁铺屏幕比例 + 软模糊落盘 live_blur_<id>.jpg, 不抓直播流帧。
-    // 垫在 contain 留边与切源间隙的视频层下方; 未出图时为 null, 透出下层壁纸。
+    // 仅作首进/待机的静态海报背景, 垫在视频层下方; 切源间隙不翻垫图(非全屏留边会暴露)。
     var blurFrame by remember { mutableStateOf<ImageBitmap?>(null) }
-    // 切源间隙隐藏视频层: 旧解码器停后 SurfaceView 独立层清空露黑, 隐藏后下层垫图透出; 新流首帧再显回。
-    var videoHidden by remember { mutableStateOf(false) }
     // 当前视频宽高比(宽/高), 0 表示尺寸未知; 视频层按它在容器内 contain 居中, 不把画面拽满整个 surface。
     var videoAspect by remember { mutableStateOf(0f) }
 
@@ -1113,7 +1111,6 @@ fun ChannelFocusPreview(
             override fun onRenderedFirstFrame() {
                 lastFirstFrameAt = System.currentTimeMillis()
                 DiagLog.i("直播预览: 首帧 id=${source.id} player=${if (player === exo) "已绑定" else "未绑定"}")
-                videoHidden = false
                 logDeviceDecoders()
                 logTrackCodecs(exo)
                 // 出帧兜底: 真出画面后遮罩若仍残留, 主动撤下。重载/恢复真忙态保留; 嫌疑持有在出帧后解除。
@@ -1393,8 +1390,6 @@ fun ChannelFocusPreview(
             // 就是切源起不来。无缝画面要靠解码器自己保留最后一帧, 不能靠并存两个 player。
             if (old != null) {
                 DiagLog.i("直播预览: 切源释放旧播放器 并存=${System.currentTimeMillis() - switchEnteredAt}ms 旧=$oldName 新=${source.id}")
-                // 旧解码器停后 SurfaceView 独立层清空露黑: 先隐藏视频层, 露出下层预生成垫图兜底。
-                videoHidden = true
             }
             old?.release()
             player = exo
@@ -1704,8 +1699,8 @@ fun ChannelFocusPreview(
         // FIT contain 居中, 缓冲与缩放由框架按帧对齐; 不再自绘 contain 矩形、不手设
         // setDefaultBufferSize(裸 TextureView 自算矩形+手设缓冲是右缘绿/黑缝的根源)。
         AndroidView(
-            // 全灭待机或切源间隙把视频层透明掉, 露出下层垫图/壁纸; 旧直播末帧也就不会挡在壁纸上。
-            modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper || videoHidden) 0f else 1f),
+            // 全灭待机把视频层透明掉透出壁纸; 切源间隙不翻垫图(非全屏留边会暴露)。
+            modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper) 0f else 1f),
             factory = { ctx ->
                 val frame = AspectRatioFrameLayout(ctx).apply {
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -1727,6 +1722,19 @@ fun ChannelFocusPreview(
                 frame
             },
             update = { frame ->
+                // 偏好切换: 当前子视图类型与所选不符则重建, renderView 变化触发下方重新绑定。
+                val wantSurface = AerialSettings.surfaceViewRender
+                val child = frame.getChildAt(0)
+                if (child != null && wantSurface != (child is SurfaceView)) {
+                    frame.removeView(child)
+                    val v = if (wantSurface) SurfaceView(context) else TextureView(context)
+                    v.isFocusable = false
+                    v.isFocusableInTouchMode = false
+                    frame.addView(v, FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT))
+                    renderView = v
+                }
                 // 比例未知(首帧前)保持铺满; 出尺寸后交给标准视图按比例 contain 收敛。
                 if (videoAspect > 0f) frame.setAspectRatio(videoAspect)
             },

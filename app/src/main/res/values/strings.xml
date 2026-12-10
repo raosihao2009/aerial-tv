@@ -154,6 +154,10 @@
     <string name="st_live_jank">Auto switch</string>
     <string name="st_live_stream_src">Stream source</string>
     <string name="st_live_stream_src_hint">This phone re-resolves over its own network (stable off-home/VPN); From TV reuses the TV line and starts faster.</string>
+    <string name="st_live_render_view">Renderer</string>
+    <string name="st_live_render_view_hint">SurfaceView outputs the video layer directly and looks sharper; TextureView composites through the SurfaceTexture (softer, but keeps the last frame and allows frame capture).</string>
+    <string name="st_live_render_surface">SurfaceView</string>
+    <string name="st_live_render_texture">TextureView</string>
     <string name="st_live_src_local">This phone</string>
     <string name="st_live_src_shared">From TV</string>
     <string name="st_bili_account">B站账号</string>

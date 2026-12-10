@@ -349,6 +349,10 @@
     <string name="st_live_stream_src_hint">手机自取按本机网络解析，异地/VPN 更稳；电视直给沿用电视线路，起流更快。</string>
     <string name="st_live_src_local">手机自取</string>
     <string name="st_live_src_shared">电视直给</string>
+    <string name="st_live_render_view">渲染视图</string>
+    <string name="st_live_render_view_hint">SurfaceView 独立层直出更清晰；TextureView 经合成器上屏偏柔，但切源保留末帧、可抓帧垫图。</string>
+    <string name="st_live_render_surface">SurfaceView 直出</string>
+    <string name="st_live_render_texture">TextureView 兼容</string>
     <string name="st_bili_account_hint">登录后直播可选更高画质；登录信息只存在本机。</string>
     <string name="st_bili_account_on">B站账号（已登录）</string>
     <string name="st_bili_hint_uid">UID %1$s · 登录后可选更高直播画质，只存本机。</string>

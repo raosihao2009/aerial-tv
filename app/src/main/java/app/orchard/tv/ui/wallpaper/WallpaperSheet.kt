@@ -630,6 +630,16 @@ private fun LiveSection(biliMirror: BiliMirror) {
                 )
             },
         )
+        Row2(
+            {
+                // 渲染视图: SurfaceView 直出更锐; TextureView 合成偏柔但保末帧/可抓帧。
+                ChoiceCell(
+                    R.string.st_live_render_view, stringResource(R.string.st_live_render_view_hint),
+                    listOf(true to R.string.st_live_render_surface, false to R.string.st_live_render_texture),
+                    AerialSettings.surfaceViewRender, AerialSettings::chooseSurfaceViewRender,
+                )
+            },
+        )
     }
     Spacer(Modifier.height(12.dp))
 }
