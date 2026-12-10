@@ -47,6 +47,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.orchard.tv.LiveSource
 import app.orchard.tv.R
 import app.orchard.tv.apps.LiveStreamShare
+import app.orchard.tv.apps.BiliAccount
 import app.orchard.tv.ui.BootVeil
 import app.orchard.tv.wallpaper.Images
 import app.orchard.tv.wallpaper.Wallpapers
@@ -1937,6 +1938,14 @@ private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<Str
     val tail = all.filter { it.qn != selectedQn }.sortedByDescending { it.qn }.sortedByDescending { it.direct }
     val ordered = head + tail
     LiveQualityOptions.setActiveQn(sourceId, ordered.first().qn)
+    // 账号登录态与实际下发档位打点(只记键名/档位, 不打 cookie 值): 复测用来区分是登录态没带上,
+    // 还是已登录却被服务端压回低清。
+    val cookieKeys = BiliAccount.cookie?.split(";")?.mapNotNull { it.substringBefore("=").trim().ifEmpty { null } }?.toSet().orEmpty()
+    DiagLog.i(
+        "直播预览: 账号 loggedIn=${BiliAccount.loggedIn} uid=${BiliAccount.uid ?: "-"} " +
+            "hasSessdata=${"SESSDATA" in cookieKeys} hasBiliJct=${"bili_jct" in cookieKeys} hasDedeUserID=${"DedeUserID" in cookieKeys} " +
+            "accept_qn=${BiliLiveApi.acceptedQn(bodyData)} 选中=$selectedQn"
+    )
     ordered.map { it.url }
 }.getOrElse { emptyList() }
 

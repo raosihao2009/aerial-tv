@@ -1,6 +1,7 @@
 package app.orchard.tv
 
 import android.app.Application
+import app.orchard.tv.apps.BiliAccount
 import app.orchard.tv.system.DiagLog
 
 /**
@@ -14,6 +15,9 @@ class AerialApp : Application() {
     override fun onCreate() {
         super.onCreate()
         DiagLog.init(this)
+        // 登录态要在任何进程入口(含无障碍/后台服务拉起、不经 MainActivity)就从 prefs 载入内存,
+        // 否则取流 cookieHeader 读到的是 null 内存态, 已登录也会被当匿名访客压到超清 720p。
+        BiliAccount.init(this)
         val name = if (android.os.Build.VERSION.SDK_INT >= 28) {
             runCatching { getProcessName() }.getOrNull()
         } else null
