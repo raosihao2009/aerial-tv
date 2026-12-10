@@ -25,6 +25,27 @@ object BiliLiveApi {
     fun cookieHeader(): String =
         listOfNotNull("buvid3=${buvid3()}", BiliAccount.cookie).joinToString("; ")
 
+    /**
+     * 用本地 cookie 复核服务端是否仍认登录态。
+     * @return login=已登录; anon=服务端未登录(-101/未登录); fail=网络或解析失败(不据此清登录态)。
+     * 与取流用同一份 [cookieHeader], 用来二分: 取流被压匿名时, 是 cookie 失效还是取流接口被风控。
+     */
+    fun navLoginState(): String = runCatching {
+        val c = URL("https://api.bilibili.com/x/web-interface/nav").openConnection() as HttpURLConnection
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
+        c.setRequestProperty("Referer", "https://www.bilibili.com/")
+        c.setRequestProperty("Cookie", cookieHeader())
+        c.connectTimeout = 8_000; c.readTimeout = 8_000
+        val root = JSONObject(c.inputStream.bufferedReader().readText()); c.disconnect()
+        val code = root.optInt("code", -1)
+        val isLogin = root.optJSONObject("data")?.optBoolean("is_login", false) ?: false
+        when {
+            code == 0 && isLogin -> "login"
+            code == -101 || !isLogin -> "anon"
+            else -> "fail"
+        }
+    }.getOrElse { "fail" }
+
     /** 请求 play info, 返回响应的 data 节点; 失败为 null。qn=0 表示不指定档。 */
     fun playInfo(roomId: Long, qn: Int = 0): JSONObject? = runCatching {
         val api = "https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo?room_id=$roomId" +

@@ -1938,14 +1938,29 @@ private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<Str
     val tail = all.filter { it.qn != selectedQn }.sortedByDescending { it.qn }.sortedByDescending { it.direct }
     val ordered = head + tail
     LiveQualityOptions.setActiveQn(sourceId, ordered.first().qn)
-    // 账号登录态与实际下发档位打点(只记键名/档位, 不打 cookie 值): 复测用来区分是登录态没带上,
-    // 还是已登录却被服务端压回低清。
-    val cookieKeys = BiliAccount.cookie?.split(";")?.mapNotNull { it.substringBefore("=").trim().ifEmpty { null } }?.toSet().orEmpty()
+    // 账号登录态与实际下发档位打点(只记键名/长度/档位, 不记 cookie 原值): 复测用来区分是
+    // 登录态没带上、cookie 值残缺/损坏, 还是已登录却被取流接口压回低清。
+    val cookieParts = BiliAccount.cookie?.split(";")?.mapNotNull {
+        val eq = it.indexOf("=")
+        if (eq <= 0) null else it.substring(0, eq).trim() to it.substring(eq + 1).trim()
+    }.orEmpty()
+    val cookieLen = BiliAccount.cookie?.length ?: 0
+    val valLen = cookieParts.joinToString(",") { "${it.first}=${it.second.length}" }
+    val hasQuote = cookieParts.any { it.second.startsWith("\"") || it.second.endsWith("\"") }
+    val hasPct = cookieParts.any { "%" in it.second }
+    // 取流被压到低清(≤250)时, 用同一份 cookie 调 nav 复核服务端是否仍认登录态:
+    // login=cookie 有效但取流被风控; anon=cookie 已失效; fail=探测失败(不据此清登录态)。
+    val nav = if (selectedQn <= 250) BiliLiveApi.navLoginState() else "skip"
     DiagLog.i(
         "直播预览: 账号 loggedIn=${BiliAccount.loggedIn} uid=${BiliAccount.uid ?: "-"} " +
-            "hasSessdata=${"SESSDATA" in cookieKeys} hasBiliJct=${"bili_jct" in cookieKeys} hasDedeUserID=${"DedeUserID" in cookieKeys} " +
+            "cookieLen=$cookieLen valLen=[$valLen] quote=$hasQuote pct=$hasPct nav=$nav " +
             "accept_qn=${BiliLiveApi.acceptedQn(bodyData)} 选中=$selectedQn"
     )
+    // 兜底: nav 明确判未登录才清本地失效登录态; fail(网络/解析异常)绝不清, 避免误登出。
+    if (nav == "anon" && BiliAccount.loggedIn) {
+        DiagLog.i("直播预览: 服务端复核未登录, 本地 cookie 失效已清除, 需重新扫码登录")
+        BiliAccount.clear()
+    }
     ordered.map { it.url }
 }.getOrElse { emptyList() }
 

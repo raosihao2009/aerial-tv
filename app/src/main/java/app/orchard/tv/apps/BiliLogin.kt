@@ -155,7 +155,10 @@ object BiliLogin {
         c.headerFields["Set-Cookie"]?.forEach { raw ->
             val pair = raw.substringBefore(";")
             val eq = pair.indexOf("=")
-            if (eq > 0) out[pair.substring(0, eq).trim()] = pair.substring(eq + 1).trim()
+            if (eq > 0) {
+                // 剥掉值两端引号(个别 Set-Cookie 对值做了引号包裹), 否则服务端比对 SESSDATA 不匹配。
+                out[pair.substring(0, eq).trim()] = pair.substring(eq + 1).trim().trim('"')
+            }
         }
         return out
     }

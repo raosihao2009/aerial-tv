@@ -34,9 +34,9 @@ object BiliAccount {
     fun save(cookies: Map<String, String>) {
         val sess = cookies["SESSDATA"]
         if (sess.isNullOrEmpty()) return
-        val joined = cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
+        val joined = cookies.entries.joinToString("; ") { (k, v) -> "$k=${v.trim().trim('"')}" }
         cookie = joined
-        uid = cookies["DedeUserID"] ?: uid
+        uid = cookies["DedeUserID"]?.trim() ?: uid
         prefs.edit {
             putString(KEY_COOKIE, joined)
             putString(KEY_UID, uid)
