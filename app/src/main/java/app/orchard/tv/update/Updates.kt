@@ -720,7 +720,15 @@ object Updates {
     fun onHomeResumed() {
         homeInFront = true
         checker?.setActive(true)
+        if (install !is Install.Idle) DiagLog.i("更新: 回前台 install=$install awaiting=${awaiting != null}")
         if (install == Install.Opened) install = Install.Idle
+        // Waiting/Opened 都必须有一条活跃会话在等才成立; 会话已被清掉(成功/放弃/失败)却还挂着
+        // 引导态, 多见于走第三方下载器装完、旧进程没被替换的设备 —— 不能一直停在"去安装器确认"。
+        // 判据与 resetInstall 一致: awaiting 为空就复位; 已下载校验过的 APK 下次点按仍可复用。
+        if (awaiting == null && install == Install.Waiting) {
+            DiagLog.i("更新: 回前台发现会话已结束仍挂等待态, 复位为可再点")
+            install = Install.Idle
+        }
         awaiting?.let {
             // Only returning from a requested confirmation releases the session's button.
             // Visiting another app while awaiting an answer must not forget the update.

@@ -1924,7 +1924,8 @@ private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<Str
         return@runCatching emptyList()
     }
     val streams = bodyData.getJSONObject("playurl_info").getJSONObject("playurl").getJSONArray("stream")
-    data class StreamItem(val qn: Int, val url: String, val direct: Boolean)
+    data class StreamItem(val qn: Int, val url: String, val direct: Boolean,
+                          val codec: String, val fmt: String, val bitrate: Long)
     val all = mutableListOf<StreamItem>()
     for (i in 0 until streams.length()) {
         val s = streams.getJSONObject(i)
@@ -1952,10 +1953,13 @@ private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<Str
                 val uiArr = codec.getJSONArray("url_info")
                 val baseUrl = codec.getString("base_url")
                 val qn = codec.optInt("current_qn", 0)
+                var br = codec.optLong("bitrate", -1L)
+                if (br < 0) br = f.optLong("bandwidth", -1L)
+                val fmtName = f.optString("format_name", "?")
                 // 同一 codec 下的每个 CDN host 都是一条独立候选, 重载时先换备用节点
                 for (u in 0 until uiArr.length()) {
                     val ui = uiArr.getJSONObject(u)
-                    all.add(StreamItem(qn, ui.getString("host") + baseUrl + ui.getString("extra"), isDirect))
+                    all.add(StreamItem(qn, ui.getString("host") + baseUrl + ui.getString("extra"), isDirect, codecName, fmtName, br))
                 }
             }
         }
@@ -1987,6 +1991,13 @@ private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<Str
     // 取流被压到低清(≤250)时, 用同一份 cookie 调 nav 复核服务端是否仍认登录态:
     // login=cookie 有效但取流被风控; anon=cookie 已失效; fail=探测失败(不据此清登录态)。
     val nav = if (selectedQn <= 250) BiliLiveApi.navLoginState() else "skip"
+    // 候选轨全量清单: 按 qn 去重 CDN host, 列出编码/封装/协议/码率, 对照 BT 看是否漏了更优 HEVC/HLS 轨。
+    val cand = all.groupBy { it.qn }.toSortedMap(compareByDescending<Int> { it })
+        .map { (qn, items) ->
+            val c = items.first()
+            "qn=$qn ${c.codec}/${c.fmt}/${if (c.direct) "direct" else "hls"} br=${c.bitrate}"
+        }
+    DiagLog.i("直播预览: 候选轨 ${cand.joinToString(" | ")}")
     DiagLog.i(
         "直播预览: 账号 loggedIn=${BiliAccount.loggedIn} uid=${BiliAccount.uid ?: "-"} " +
             "cookieLen=$cookieLen valLen=[$valLen] quote=$hasQuote pct=$hasPct nav=$nav " +
