@@ -46,6 +46,9 @@ import android.media.MediaCodecList
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
+import androidx.media3.exoplayer.mediacodec.DefaultMediaCodecAdapterFactory
 import app.orchard.tv.LiveSource
 import app.orchard.tv.R
 import app.orchard.tv.apps.LiveStreamShare
@@ -1046,7 +1049,7 @@ fun ChannelFocusPreview(
             // 上反复 DECODER_INIT_FAILED / FAILED_RUNTIME_CHECK, 一帧都不出; 允许回退后
             // 还有软解这条路能播, 而不是整路源直接判失败。
             .setRenderersFactory(
-                androidx.media3.exoplayer.DefaultRenderersFactory(context)
+                RecordingRenderersFactory(context)
                     .setEnableDecoderFallback(true)
             )
             .setTrackSelector(trackSelector)
@@ -2161,6 +2164,32 @@ private object StreamHealth {
         }
         return true
     }
+}
+
+/**
+ * 包装默认解码器工厂: 只记录实际实例化的视频解码器名并归类硬解/软解, 解码器选择与解码行为完全沿用默认实现,
+ * 不改播放链路。复测"同 1080p 仍偏柔"时, 先确认直播有没有回退到 google/c2.android 软解。
+ */
+private class RecordingAdapterFactory(context: android.content.Context) : MediaCodecAdapter.Factory {
+    private val delegate = DefaultMediaCodecAdapterFactory(context)
+
+    override fun createAdapter(config: MediaCodecAdapter.Configuration): MediaCodecAdapter {
+        val codecName = config.codecInfo.name
+        val kind = when {
+            codecName.startsWith("OMX.google.") ||
+                codecName.startsWith("c2.android.") ||
+                codecName.startsWith("c2.google.") -> "软解"
+            else -> "硬解"
+        }
+        DiagLog.i("直播预览: 实际解码 $kind codec=$codecName")
+        return delegate.createAdapter(config)
+    }
+}
+
+/** 注入 [RecordingAdapterFactory] 的渲染工厂: 其余默认工厂行为(解码器回退/扩展渲染器等)保持不变。 */
+private class RecordingRenderersFactory(context: android.content.Context) : DefaultRenderersFactory(context) {
+    private val adapterFactory = RecordingAdapterFactory(context)
+    override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory = adapterFactory
 }
 
 /** 30 秒窗口内救场超过 3 次(即第 4 次起), 看门狗才升级成真正的换源。 */
