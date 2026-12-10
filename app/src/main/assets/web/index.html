@@ -953,7 +953,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1329;
+const PAGE_VER = 1330;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2744,18 +2744,23 @@ function pauseLiveToPoster(byUser) {
 const pauseLiveOnHide = () => { if (livePlaying) pauseLiveToPoster(false); };
 
 /* 回前台/亮屏: 未被前台手动暂停、自动播放开着时恢复这一路。
-   已有在播 video+候选直接续播; 播放器被销毁/无候选则重新渲染解析起流。 */
+   video 与候选都还在就重置下标重新挂当前路续播(不走 renderLive 复用分支——复用只回写标题, 不恢复播放);
+   播放器/候选已丢则移除残留旧卡销毁残留, 再重建解析起流。 */
 const resumeLiveOnShow = () => {
   if (tab !== 'live') return;
   const autoOn = localStorage.getItem('liveAutoPlay') !== '0';
   if (!autoOn) { livePaused = false; return; }
   if (liveUserPaused) return;
-  reportFeDiag('live-resume', `playing=${livePlaying} shown=${liveShown} cands=${liveCands.length}`);
-  if (livePlaying && liveVideo && liveCands.length) {
-    livePaused = false;
-    try { const p = liveVideo.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+  reportFeDiag('live-resume', `playing=${livePlaying} shown=${liveShown} cands=${liveCands.length} video=${!!liveVideo}`);
+  livePaused = false;
+  if (liveVideo && liveCands.length) {
+    livePlaying = true;
+    liveCandIdx = 0;
+    attachLiveCandidate();
   } else {
-    livePaused = false;
+    const old = document.querySelector('#liveBody > .live-card');
+    if (old) old.remove();
+    destroyLivePlayback(false);
     renderLive();
   }
 };
@@ -2981,7 +2986,7 @@ function showLivePoster() {
 
 function renderLive() {
   const box = $('#liveBody');
-  if (!box || !state) return;   // state 还没到就等 render() 再来一次
+  if (!box || !state) { reportFeDiag('live-render-skip', `box=${!!box} state=${!!state} tab=${tab}`); return; }   // state 还没到就等 render() 再来一次
   // 网格/预览卡整段重建时保留主滚动位置, 避免 DOM 批量替换把页面带到底部。
   const _y0 = scrollY();
   const snapScroll = () => { const m = scrollerEl(); return m ? { y: m.scrollTop, sh: m.scrollHeight, ch: m.clientHeight, max: maxScroll() } : null; };
@@ -3046,6 +3051,15 @@ function renderLive() {
     const iconU = liveIconUrl(playingSrc);
     const pimg = oldStage.querySelector('.stage-poster img'); if (pimg) pimg.src = iconU;
     const blur = oldStage.querySelector('.stage-blur'); if (blur) blur.style.backgroundImage = `url("${iconU}")`;
+    // 复用兜底: 旧卡被系统暂停/尚未出帧, 且非手动暂停、自动播放开着时, 复用分支不能静默卡海报;
+    // 候选在就重置下标续挂当前路; 候选丢则不在此处重建(交 resume 路径/下一轮 render 处理)。
+    const autoOnR = localStorage.getItem('liveAutoPlay') !== '0';
+    if (!liveUserPaused && autoOnR && !liveShown && liveVideo && liveCands.length) {
+      livePlaying = true;
+      liveCandIdx = 0;
+      reportFeDiag('live-reuse-resume', `id=${playingSrc.id} cands=${liveCands.length}`);
+      attachLiveCandidate();
+    }
   } else if (shellPlayer && playingSrc && playingSrc.url && String(playingSrc.url).trim()) {
     liveStageBox = null; liveVideo = null; livePoster = null;
     const wasPlaying = livePlaybackId === readyId;
