@@ -953,7 +953,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1328;
+const PAGE_VER = 1329;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2227,8 +2227,8 @@ let livePlaying = false;
 let liveShown = false;
 /* 是否被用户点击/切后台主动暂停回占位; 再点会重新解析加载最新流。 */
 let livePaused = false;
-/* 是否由 App 切后台置的暂停(区别于前台手动点暂停): 回前台按此标记自动恢复, 前台手动暂停不恢复。 */
-let liveBgPaused = false;
+/* 是否由用户在前台手动点暂停(区别于后台/息屏系统暂停): 回前台/亮屏不自动恢复这一路。 */
+let liveUserPaused = false;
 /* 壳解析等待超时计时器; 解析迟迟不回包时兜底重试一次, 再超时回海报。 */
 let liveResolveTimer = null;
 /* 本路起流是否已重试过解析一次: 避免解析挂死时无限重发。 */
@@ -2594,7 +2594,7 @@ function armLiveFrameProbe() {
   if (!video) return;
   const markShown = () => {
     if (liveShown) return;
-    liveShown = true; livePaused = false;
+    liveShown = true; livePaused = false; liveUserPaused = false;
     if (poster) poster.classList.add('off');
     video.classList.add('ready');
     if (playBtn) { playBtn.classList.remove('loading'); playBtn.style.display = 'none'; }
@@ -2730,30 +2730,38 @@ function destroyLivePlayback(keepCands) {
   liveMuteWrap = null; liveMuteBtn = null;
 }
 
-/* 在播中被点击 / 切后台: 暂停画面并回到图标+三角的占位遮挡态, 不销毁已挂流。 */
-function pauseLiveToPoster() {
+/* 在播中被点击 / 切后台: 暂停画面并回到图标+三角的占位遮挡态, 不销毁已挂流。
+   byUser=true 表示前台手动点暂停, 回前台/亮屏不自动恢复; 后台/息屏系统暂停 byUser=false。 */
+function pauseLiveToPoster(byUser) {
   livePaused = true;
+  liveUserPaused = !!byUser;
   if (frameProbeCleanup) { try { frameProbeCleanup(); } catch (e) {} frameProbeCleanup = null; }
   if (liveVideo) { try { liveVideo.pause(); } catch (e) {} }
   showLivePoster();
 }
 
-/* App 切后台/失焦: 在播则同样暂停回占位遮挡; 回前台不自动恢复, 等用户点按钮重新加载最新。 */
-const pauseLiveOnHide = () => { if (livePlaying) { liveBgPaused = true; pauseLiveToPoster(); } };
-/* 回前台: 仅恢复「后台切走」暂停的那一路; 前台手动点暂停(liveBgPaused=false)不动。
-   自动播放开关关着也不恢复, 维持海报占位。 */
+/* App 切后台/息屏失焦: 在播则暂停回占位; 标记为系统暂停, 回前台/亮屏可自动恢复。 */
+const pauseLiveOnHide = () => { if (livePlaying) pauseLiveToPoster(false); };
+
+/* 回前台/亮屏: 未被前台手动暂停、自动播放开着时恢复这一路。
+   已有在播 video+候选直接续播; 播放器被销毁/无候选则重新渲染解析起流。 */
 const resumeLiveOnShow = () => {
-  if (tab !== 'live' || !liveBgPaused) return;
+  if (tab !== 'live') return;
   const autoOn = localStorage.getItem('liveAutoPlay') !== '0';
-  liveBgPaused = false;
   if (!autoOn) { livePaused = false; return; }
-  livePaused = false;
-  reportFeDiag('live-resume', 'bg-paused restored on show');
-  renderLive();
+  if (liveUserPaused) return;
+  reportFeDiag('live-resume', `playing=${livePlaying} shown=${liveShown} cands=${liveCands.length}`);
+  if (livePlaying && liveVideo && liveCands.length) {
+    livePaused = false;
+    try { const p = liveVideo.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+  } else {
+    livePaused = false;
+    renderLive();
+  }
 };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseLiveOnHide(); else resumeLiveOnShow(); });
 window.addEventListener('pagehide', pauseLiveOnHide);
-/* 壳 onResume 兜底: WebView 里 visibilitychange 偶发不触发, 原生回前台再调一次。 */
+/* 壳 onResume 兜底: WebView 里 visibilitychange/onStop 偶发不触发, 原生回前台/亮屏再调一次。 */
 window.__onResumeLive = resumeLiveOnShow;
 
 /* 当前 WebView 解码/解封装能力快照: 区分是 flv.js / hls.js 不支持, 还是 MSE 缺失,
@@ -3220,9 +3228,10 @@ function renderLive() {
     }
     // 点击分流: 已出帧在播 → 暂停回图标遮挡; 加载中 → 不打断起流; 待播/遮挡态 → 重新加载最新流。
     stageBox.onclick = () => {
-      if (livePlaying && liveShown) { pauseLiveToPoster(); return; }
+      if (livePlaying && liveShown) { pauseLiveToPoster(true); return; }
       if (livePlaying) { return; }
       livePaused = false;
+      liveUserPaused = false;
       livePlaybackId = playingSrc.id;
       livePlaying = true;
       startPlayback(true);
