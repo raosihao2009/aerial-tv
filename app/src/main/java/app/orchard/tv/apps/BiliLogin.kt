@@ -41,8 +41,10 @@ object BiliLogin {
     private const val POLL_INTERVAL_MS = 2_000L
 
     suspend fun login(emit: (BiliLoginState) -> Unit) = withContext(Dispatchers.IO) {
-        val gen = runCatching { httpGet(GEN_URL).first }.getOrNull()
-        val data = gen?.let { JSONObject(it).optJSONObject("data") }
+        val genBody = runCatching { httpGet(GEN_URL) }.getOrNull()
+        // generate/poll 响应首段下发的 cookie 一并保留, 新流程换票后并入, 避免漏字段。
+        var sessionCookies: Map<String, String> = genBody?.second.orEmpty()
+        val data = genBody?.let { JSONObject(it.first).optJSONObject("data") }
         val qrUrl = data?.optString("url").orEmpty()
         val key = data?.optString("qrcode_key").orEmpty()
         if (qrUrl.isEmpty() || key.isEmpty()) {
@@ -54,7 +56,9 @@ object BiliLogin {
         val deadline = SystemClock.elapsedRealtime() + DEADLINE_MS
         while (SystemClock.elapsedRealtime() < deadline) {
             delay(POLL_INTERVAL_MS)
-            val pollBody = runCatching { httpGet(POLL_URL.format(URLEncoder.encode(key, "UTF-8"))).first }.getOrNull()
+            val poll = runCatching { httpGet(POLL_URL.format(URLEncoder.encode(key, "UTF-8"))) }.getOrNull()
+            val pollBody = poll?.first
+            if (poll != null) sessionCookies = sessionCookies + poll.second
             // 网络临时抖动: 保持等待, 不清掉二维码; 业务层报错才退出。
             if (pollBody == null) {
                 emit(BiliLoginState.WaitingScan)
@@ -70,7 +74,7 @@ object BiliLogin {
             when (code) {
                 0 -> {
                     val successUrl = d?.optString("url").orEmpty()
-                    val cookies = resolveSuccessUrl(successUrl)
+                    val cookies = sessionCookies + resolveSuccessUrl(successUrl)
                     if (loginCookiesComplete(cookies)) {
                         BiliAccount.save(cookies)
                         emit(BiliLoginState.Success)

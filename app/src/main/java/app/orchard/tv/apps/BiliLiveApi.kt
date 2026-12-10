@@ -11,10 +11,16 @@ import java.net.URL
 object BiliLiveApi {
     private var buvid3: String? = null
 
+    /** 统一 UA: 与直播流数据请求一致的安卓 Chrome Mobile, 对齐 BT 带登录态时的 UA。 */
+    private const val UA =
+        "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+    private const val REFERER = "https://live.bilibili.com/"
+    private const val ORIGIN = "https://www.bilibili.com"
+
     /** 匿名 buvid3: 进程内缓存, 拿不到给占位串(访客档仍能请求)。 */
     fun buvid3(): String = buvid3 ?: runCatching {
         val c = URL("https://api.bilibili.com/x/frontend/finger/spi").openConnection() as HttpURLConnection
-        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
+        c.setRequestProperty("User-Agent", UA)
         c.connectTimeout = 8000; c.readTimeout = 8000
         val body = c.inputStream.bufferedReader().readText(); c.disconnect()
         val b3 = JSONObject(body).getJSONObject("data").getString("b_3")
@@ -32,8 +38,9 @@ object BiliLiveApi {
      */
     fun navLoginState(): String = runCatching {
         val c = URL("https://api.bilibili.com/x/web-interface/nav").openConnection() as HttpURLConnection
-        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
-        c.setRequestProperty("Referer", "https://www.bilibili.com/")
+        c.setRequestProperty("User-Agent", UA)
+        c.setRequestProperty("Referer", REFERER)
+        c.setRequestProperty("Origin", ORIGIN)
         c.setRequestProperty("Cookie", cookieHeader())
         c.connectTimeout = 8_000; c.readTimeout = 8_000
         val root = JSONObject(c.inputStream.bufferedReader().readText()); c.disconnect()
@@ -49,10 +56,11 @@ object BiliLiveApi {
     /** 请求 play info, 返回响应的 data 节点; 失败为 null。qn=0 表示不指定档。 */
     fun playInfo(roomId: Long, qn: Int = 0): JSONObject? = runCatching {
         val api = "https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo?room_id=$roomId" +
-            "&protocol=0,1&format=0,1,2&codec=0,1&qn=$qn&platform=web"
+            "&protocol=0,1&format=0,1,2&codec=0,1&qn=$qn&platform=web&ptype=8&dolby=5&panorama=1"
         val c = URL(api).openConnection() as HttpURLConnection
-        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
-        c.setRequestProperty("Referer", "https://live.bilibili.com/")
+        c.setRequestProperty("User-Agent", UA)
+        c.setRequestProperty("Referer", REFERER)
+        c.setRequestProperty("Origin", ORIGIN)
         c.setRequestProperty("Cookie", cookieHeader())
         c.connectTimeout = 10_000; c.readTimeout = 10_000
         val body = c.inputStream.bufferedReader().readText(); c.disconnect()
@@ -92,8 +100,9 @@ object BiliLiveApi {
 
     private fun getBody(api: String): String? = runCatching {
         val c = URL(api).openConnection() as HttpURLConnection
-        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
-        c.setRequestProperty("Referer", "https://live.bilibili.com/")
+        c.setRequestProperty("User-Agent", UA)
+        c.setRequestProperty("Referer", REFERER)
+        c.setRequestProperty("Origin", ORIGIN)
         c.setRequestProperty("Cookie", cookieHeader())
         c.connectTimeout = 8_000; c.readTimeout = 8_000
         val body = c.inputStream.bufferedReader().readText(); c.disconnect(); body
