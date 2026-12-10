@@ -953,7 +953,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1327;
+const PAGE_VER = 1328;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2227,6 +2227,8 @@ let livePlaying = false;
 let liveShown = false;
 /* 是否被用户点击/切后台主动暂停回占位; 再点会重新解析加载最新流。 */
 let livePaused = false;
+/* 是否由 App 切后台置的暂停(区别于前台手动点暂停): 回前台按此标记自动恢复, 前台手动暂停不恢复。 */
+let liveBgPaused = false;
 /* 壳解析等待超时计时器; 解析迟迟不回包时兜底重试一次, 再超时回海报。 */
 let liveResolveTimer = null;
 /* 本路起流是否已重试过解析一次: 避免解析挂死时无限重发。 */
@@ -2737,9 +2739,22 @@ function pauseLiveToPoster() {
 }
 
 /* App 切后台/失焦: 在播则同样暂停回占位遮挡; 回前台不自动恢复, 等用户点按钮重新加载最新。 */
-const pauseLiveOnHide = () => { if (livePlaying) pauseLiveToPoster(); };
-document.addEventListener('visibilitychange', () => { if (document.hidden) pauseLiveOnHide(); });
+const pauseLiveOnHide = () => { if (livePlaying) { liveBgPaused = true; pauseLiveToPoster(); } };
+/* 回前台: 仅恢复「后台切走」暂停的那一路; 前台手动点暂停(liveBgPaused=false)不动。
+   自动播放开关关着也不恢复, 维持海报占位。 */
+const resumeLiveOnShow = () => {
+  if (tab !== 'live' || !liveBgPaused) return;
+  const autoOn = localStorage.getItem('liveAutoPlay') !== '0';
+  liveBgPaused = false;
+  if (!autoOn) { livePaused = false; return; }
+  livePaused = false;
+  reportFeDiag('live-resume', 'bg-paused restored on show');
+  renderLive();
+};
+document.addEventListener('visibilitychange', () => { if (document.hidden) pauseLiveOnHide(); else resumeLiveOnShow(); });
 window.addEventListener('pagehide', pauseLiveOnHide);
+/* 壳 onResume 兜底: WebView 里 visibilitychange 偶发不触发, 原生回前台再调一次。 */
+window.__onResumeLive = resumeLiveOnShow;
 
 /* 当前 WebView 解码/解封装能力快照: 区分是 flv.js / hls.js 不支持, 还是 MSE 缺失,
    供候选重排与真机日志定位(避免在不支持的通路上秒换两轮才落到可用通路)。 */
@@ -3215,6 +3230,8 @@ function renderLive() {
   } else {
     destroyLivePlayback();
     livePlaybackId = '';
+    // 无在播源(冷启动 readyLiveId 尚未就绪 / 电视端未提交): 记一笔便于 diag 区分是无源还是起流被拒。
+    reportFeDiag('live-no-source', `ready=${readyId} focus=${focusId} playing=${playingId} paused=${livePaused} autoOn=${autoOn} cands=${liveCands.length}`);
     if (window.Android && Android.stopLive) Android.stopLive();
   }
 
