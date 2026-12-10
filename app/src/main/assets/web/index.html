@@ -953,7 +953,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1330;
+const PAGE_VER = 1331;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2079,7 +2079,11 @@ async function api(path, body) {
   return r.json();
 }
 // 手机 WebView 侧的脚本/取数错误回传落后端诊断快照, 电视端 diag 报告能带出, 不必连电脑抓 console。
+// 高频流事件(状态机/分片缓冲)不回传后端诊断缓冲、也不进内存 trace, 避免把判定类打点挤出环形队列;
+// 看门狗直接消费 video 事件, 不依赖这条 trace。
+const LIVE_VERBOSE = new Set(['live-vstate', 'live-hls-level', 'live-hls-frag', 'live-hls-parsed', 'live-hls-buf']);
 function reportFeDiag(tag, msg) {
+  if (LIVE_VERBOSE.has(tag)) return;
   try { liveLog(tag, msg); } catch (_) {}
   try { fetch(base + 'api/diag-hook', { method: 'POST', body: 'FE-ERR ' + tag + ': ' + String(msg) }).catch(() => {}); } catch (_) {}
 }
@@ -2320,7 +2324,7 @@ const liveTrace = [];
 function liveLog(tag, msg) {
   try {
     liveTrace.push(Math.round(performance.now()) + ' [' + tag + '] ' + String(msg || ''));
-    if (liveTrace.length > 80) liveTrace.shift();
+    if (liveTrace.length > 120) liveTrace.shift();
   } catch (e) {}
 }
 /* 顶层脚本/运行时异常: 带文件名/行号进 diag, 定位 vendor 库在真机 WebView 是否执行抛错中断。 */
@@ -3009,15 +3013,20 @@ function renderLive() {
   const playingId = state.playingLiveId || '';
   const pendingId = state.pendingLiveId || '';
   const focusId = state.focusLiveId || '';
-  // 电视端已出帧在播的源(actuallyPlaying): 手机端起流目标只认这一路; 焦点仅用于网格蓝框高亮, 不驱动起流。
   const readyId = state.readyLiveId || '';
   // 有待开播的新源且还没就绪提交: 处于切源加载期。此阶段保留手机旧路, 不解析/起流新源, 等电视端出帧后再切。
   const switching = !!(pendingId && pendingId !== readyId);
-  const showId = readyId;
-  const playingSrc = showId ? sources.find(s => s.id === showId) : null;
+  // 起播目标: TV 原生已出帧在播(ready)优先; 冷启动原生预览尚未出帧时, 退到焦点源, 再退到上次选中源,
+  // 避免手机端干等原生预览一直停在占位海报。兜底源须未隐藏、有地址、且未下播(status!==2)。
+  const selectedId = state.selectedLiveId || '';
+  const fallbackId = focusId || selectedId;
+  const targetId = readyId || fallbackId;
+  const fallbackSrc = targetId ? sources.find(s => s.id === targetId && !s.hidden && s.url && String(s.url).trim() && s.status !== 2) : null;
+  const showId = targetId;
+  const playingSrc = readyId ? sources.find(s => s.id === readyId) : fallbackSrc;
   if (showId !== renderLive._lastShowId) {
     renderLive._lastShowId = showId;
-    liveLog('live-show', `focus=${focusId} playing=${playingId} ready=${readyId} pending=${pendingId} show=${showId} switching=${switching}`);
+    liveLog('live-show', `focus=${focusId} playing=${playingId} ready=${readyId} selected=${selectedId} pending=${pendingId} show=${showId} switching=${switching}`);
   }
   const shellPlayer = !!(window.Android && Android.resolveLive);
 
@@ -3254,7 +3263,8 @@ function renderLive() {
     destroyLivePlayback();
     livePlaybackId = '';
     // 无在播源(冷启动 readyLiveId 尚未就绪 / 电视端未提交): 记一笔便于 diag 区分是无源还是起流被拒。
-    reportFeDiag('live-no-source', `ready=${readyId} focus=${focusId} playing=${playingId} paused=${livePaused} autoOn=${autoOn} cands=${liveCands.length}`);
+    const autoOnV = localStorage.getItem('liveAutoPlay') !== '0';
+    reportFeDiag('live-no-source', `ready=${readyId} focus=${focusId} selected=${selectedId} playing=${playingId} paused=${livePaused} autoOn=${autoOnV} cands=${liveCands.length}`);
     if (window.Android && Android.stopLive) Android.stopLive();
   }
 

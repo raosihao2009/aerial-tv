@@ -43,7 +43,7 @@ object Diagnostics {
 
     /** 手机页逐条回传的 FE 打点(FE-ERR 前缀): 环形追加, 不被整段自检快照覆盖。 */
     private val hookLines = java.util.concurrent.CopyOnWriteArrayList<String>()
-    private const val HOOK_LINE_CAP = 80
+    private const val HOOK_LINE_CAP = 120
 
     fun appendHookLine(line: String) {
         val t = line.trim()
