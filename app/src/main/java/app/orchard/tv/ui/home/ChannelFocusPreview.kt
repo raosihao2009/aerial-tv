@@ -41,6 +41,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
+import android.media.MediaCodecList
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -157,6 +159,35 @@ fun ChannelFocusPreview(
         // 切源过渡期旧垫图/旧末帧一直保留兜底; 任一帧抓不到都不覆盖背景。
         scope.launch { kotlinx.coroutines.delay(32); grabBlurFrame(s) }
         scope.launch { kotlinx.coroutines.delay(250); grabBlurFrame(s) }
+    }
+
+    // 选中视频轨编码/码率/分辨率打点: 区分直播走 AVC 还是 HEVC、轨码率与原生尺寸, 复测"同 1080p 仍偏柔"是否编码/码率落差。
+    fun logTrackCodecs(p: ExoPlayer?) {
+        p ?: return
+        runCatching {
+            val tracks = p.currentTracks
+            for (g in tracks.groups) for (i in 0 until g.length) {
+                if (!g.isTrackSelected(i)) continue
+                val f = g.getTrackFormat(i)
+                val mime = f.sampleMimeType ?: ""
+                if (!mime.startsWith("video/")) continue
+                val codec = when {
+                    mime.contains("hevc") || mime.contains("h265") -> "hevc"
+                    mime.contains("av1") -> "av1"
+                    else -> "avc"
+                }
+                DiagLog.i("直播预览: 视频轨 id=${source?.id} 编码=$codec mime=$mime codecs=${f.codecs ?: "-"} 码率=${f.bitrate} 尺寸=${f.width}x${f.height}")
+            }
+        }
+    }
+
+    // 设备可用解码器清单: google/c2.android 为软解候选, 其余厂牌名(如 OMX.amlogic.*)为硬解; 复测直播是否回退软解。
+    fun logDeviceDecoders() {
+        runCatching {
+            val ml = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+            fun names(mime: String) = ml.codecInfos.filter { !it.isEncoder && it.supportedTypes.contains(mime) }.map { it.name }
+            DiagLog.i("直播预览: 设备解码 avc=[${names(MimeTypes.VIDEO_H264).joinToString(",")}] hevc=[${names(MimeTypes.VIDEO_H265).joinToString(",")}]")
+        }
     }
 
     var retryCount by remember { mutableStateOf(0) }
@@ -1089,6 +1120,8 @@ fun ChannelFocusPreview(
                 lastFirstFrameAt = System.currentTimeMillis()
                 DiagLog.i("直播预览: 首帧 id=${source.id} player=${if (player === exo) "已绑定" else "未绑定"}")
                 captureBlur()
+                logDeviceDecoders()
+                logTrackCodecs(exo)
                 // 出帧兜底: 真出画面后遮罩若仍残留, 主动撤下。重载/恢复真忙态保留; 嫌疑持有在出帧后解除。
                 if (!st.disposed && st.ready && !recovering.get() && !reloadBusy.get()) {
                     if (suspectHeld.get()) suspectHeld.set(false)
