@@ -84,8 +84,8 @@
      相对定位偏移归 0; 胶囊到首卡的 5px 缝由 more 态标题条下缘留白提供。 */
   section[data-tab="more"] .pgroup > .pcard:first-child,
   section[data-tab="more"] .pgroup > :first-child > .pcard:first-child { position: relative; top: 0; margin-top: 0; }
-  /* 信号源气泡是与应用菜单平级的独立容器, 自身补上间距, 避免和上方隐藏卡片气泡贴在一起。 */
-  #inputsBox { margin-top: 10px; }
+  /* 信号源气泡与应用菜单平级: 间距由内部 card 的 pcard margin-top:10px 提供,
+     与 homeBody 其他卡片一致, 容器上不再重复补 margin(否则两层叠成 20px 偏高)。 */
   /* 吸顶标题下面那道 24px 渐隐会压住页面第一张气泡, 正文整体往下站一点。
      别再按容器名字一条条列选择器了 —— 应用菜单是 #homeBody > .view > .pcard,
      直播菜单是 #liveBody > .pcard, 个性化是 .pgroup > .pcard, 「更多」里还有 .hero,
@@ -830,7 +830,7 @@
 <section data-tab="home" hidden>
   <div id="homeBody"></div>
   <div id="inputsBox" hidden>
-    <div class="list" id="inputs"></div>
+    <div id="inputs"></div>
   </div>
   <input id="iconFile" type="file" accept="image/*" hidden>
 </section>
@@ -953,7 +953,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1345;
+const PAGE_VER = 1346;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {

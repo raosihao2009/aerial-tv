@@ -678,8 +678,13 @@ class PhoneServer private constructor(private val context: Context, private val 
         }
     }
 
-    private fun page(): String = context.assets.open("web/index.html").bufferedReader().use { it.readText() }
-        .replace("{{DEVICE}}", Build.MODEL.replace("_", " "))
+    private fun page(): String {
+        // 私有目录有下发页就用缓存(前端可热更, 不必出整包); 没有再回内置 assets。
+        val cache = java.io.File(context.filesDir, "web/index.html")
+        val raw = if (cache.exists()) cache.readText()
+        else context.assets.open("web/index.html").bufferedReader().use { it.readText() }
+        return raw.replace("{{DEVICE}}", Build.MODEL.replace("_", " "))
+    }
 
     /** 省→市→县三级行政区划表, 供手机页天气位置做联动下拉; 离线内置, 不连第三方。 */
     private fun regions(): Response = newFixedLengthResponse(

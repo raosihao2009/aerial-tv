@@ -50,6 +50,8 @@ object Diagnostics {
         if (t.isEmpty()) return
         hookLines.add(t)
         while (hookLines.size > HOOK_LINE_CAP) hookLines.removeAt(0)
+        // 同时进主诊断日志文件: 此前 H5 打点只留在诊断报告快照里, 主 diag 流看不到。
+        DiagLog.i("H5: $t")
     }
 
     fun hookLinesText(): String = hookLines.joinToString("\n")

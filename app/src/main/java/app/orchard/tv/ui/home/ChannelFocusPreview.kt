@@ -679,6 +679,7 @@ fun ChannelFocusPreview(
                         (p.videoDecoderCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0L).toLong()
                     } catch (t: Throwable) { 0L }
                     var ready = false
+                    var renderedFinal = renderBase
                     val deadline = System.currentTimeMillis() + 8_000
                     while (System.currentTimeMillis() < deadline) {
                         kotlinx.coroutines.delay(200)
@@ -686,12 +687,15 @@ fun ChannelFocusPreview(
                         val renderedNow = try {
                             (p.videoDecoderCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0L).toLong()
                         } catch (t: Throwable) { renderBase }
+                        renderedFinal = renderedNow
                         val sawNewFrame = renderedNow > renderBase || lastFirstFrameAt > prepareAt
                         if (p.playbackState == Player.STATE_READY &&
                             p.bufferedPosition - p.currentPosition >= 1500L &&
                             sawNewFrame
                         ) { ready = true; break }
                     }
+                    // 流协议与本轮出帧计数: FLV 路线计数器若一直为 0, 看门狗就缺一路判活依据, 真机日志可核。
+                    val proto = url.substringBefore('?').substringAfterLast('.', "?")
                     if (ready) {
                         // 不能 seekTo(bufferedPosition): 那是缓冲的最末端, 前面一秒数据都没有,
                         // 一起播立刻就再饿一次 —— 表现就是"加载完 1~2 秒又卡"。往回留 2 秒安全垫。
@@ -704,7 +708,7 @@ fun ChannelFocusPreview(
                         consecutiveBad = 0
                         lastErrorIsBadHttp = false
                         currentExpiresAt = parseExpires(url)
-                        DiagLog.i("直播预览: ${stalled.id} 原地重载就绪(第 $rounds 轮)")
+                        DiagLog.i("直播预览: ${stalled.id} 原地重载就绪(第 $rounds 轮) proto=$proto 新帧=${renderedFinal - renderBase}(base=$renderBase)")
                         loaded = true
                         // 看门狗触发后已经 break 结束, 原地重载没换 player, 这里必须重新挂上看门狗,
                         // 否则救回来以后就没人再盯着, 下一次断网冻住连加载图都不会弹。
@@ -759,6 +763,8 @@ fun ChannelFocusPreview(
                 DiagLog.event("直播预览: 原地重载异常: ${t.message}")
                 setLoading(false, "重载异常")
             } finally {
+                val elapsedMs = android.os.SystemClock.elapsedRealtime() - startAt
+                DiagLog.i("直播预览: ${stalled.id} 重载收尾 loaded=$loaded handBack=$handBack selfRetry=$selfRetry 轮次=$rounds 耗时=${elapsedMs}ms")
                 if (loaded) setLoading(false, "重载就绪")
                 recovering.set(false)
                 // 重载结束清掉看门狗嫌疑持有: 否则残留的 suspectHeld 会挡住后续缓冲恢复时的遮罩撤销。
@@ -2037,13 +2043,26 @@ private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<Str
                 val uiArr = codec.getJSONArray("url_info")
                 val baseUrl = codec.getString("base_url")
                 val qn = codec.optInt("current_qn", 0)
-                var br = codec.optLong("bitrate", -1L)
-                if (br < 0) br = f.optLong("bandwidth", -1L)
                 val fmtName = f.optString("format_name", "?")
+                // 码率优先取最终地址 query 里的 origin_bitrate(kbps, web playurl 里最准);
+                // 取不到再回退 codec.bitrate / format.bandwidth(这两个 web 端常缺, 此前一直记成 -1)。
+                fun brOf(url: String): Long {
+                    val fromUrl = runCatching {
+                        java.net.URL(url).query?.split("&")?.mapNotNull {
+                            val eq = it.indexOf("="); if (eq <= 0) null else
+                                it.substring(0, eq) to it.substring(eq + 1)
+                        }?.firstOrNull { it.first == "origin_bitrate" }?.second?.toLongOrNull()
+                    }.getOrNull()
+                    if (fromUrl != null) return fromUrl
+                    val cb = codec.optLong("bitrate", -1L)
+                    if (cb >= 0) return cb
+                    return f.optLong("bandwidth", -1L)
+                }
                 // 同一 codec 下的每个 CDN host 都是一条独立候选, 重载时先换备用节点
                 for (u in 0 until uiArr.length()) {
                     val ui = uiArr.getJSONObject(u)
-                    all.add(StreamItem(qn, ui.getString("host") + baseUrl + ui.getString("extra"), isDirect, codecName, fmtName, br))
+                    val url = ui.getString("host") + baseUrl + ui.getString("extra")
+                    all.add(StreamItem(qn, url, isDirect, codecName, fmtName, brOf(url)))
                 }
             }
         }
@@ -2241,21 +2260,37 @@ private fun buildLiveMediaSource(url: String, isBili: Boolean, context: android.
  * 省掉每路 2 秒的试错。只在本次进程内有效, 重启后从零开始。
  */
 private object StreamHealth {
-    private const val COOLDOWN_MS = 10 * 60 * 1000L
+    private const val COOLDOWN_BASE_MS = 10 * 60 * 1000L
+    private const val COOLDOWN_MAX_MS = 30 * 60 * 1000L
     private val badAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    // 同一地址连续失败次数: 越多冷却越长(指数退避), 避免临时抖动被判死后十分钟不复活。
+    private val fails = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    private fun cooldownMs(url: String): Long {
+        val n = fails[url] ?: 1
+        val ms = COOLDOWN_BASE_MS * (1L shl (n - 1).coerceAtMost(4))
+        return ms.coerceAtMost(COOLDOWN_MAX_MS)
+    }
 
     fun markBad(url: String?) {
-        if (!url.isNullOrBlank()) badAt[url] = android.os.SystemClock.elapsedRealtime()
+        if (url.isNullOrBlank()) return
+        fails[url] = (fails[url] ?: 0) + 1
+        badAt[url] = android.os.SystemClock.elapsedRealtime()
+        DiagLog.i("直播预览: 候选记坏 $url 连续失败=${fails[url]} 冷却=${cooldownMs(url) / 1000}s")
     }
 
     fun markGood(url: String?) {
-        if (!url.isNullOrBlank()) badAt.remove(url)
+        if (url.isNullOrBlank()) return
+        if (badAt.remove(url) != null || fails.remove(url) != null) {
+            DiagLog.i("直播预览: 候选恢复可用 $url")
+        }
     }
 
     fun cooling(url: String): Boolean {
         val at = badAt[url] ?: return false
-        if (android.os.SystemClock.elapsedRealtime() - at > COOLDOWN_MS) {
-            badAt.remove(url)
+        if (android.os.SystemClock.elapsedRealtime() - at > cooldownMs(url)) {
+            badAt.remove(url); fails.remove(url)
+            DiagLog.i("直播预览: 候选冷却到期复活 $url")
             return false
         }
         return true
