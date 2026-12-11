@@ -146,16 +146,17 @@ fun DanmakuSendDialog(
                     Pressable(
                         onClick = {
                             val msg = text.trim()
-                            if (msg.isEmpty() || roomId == null || sending) return@Pressable
-                            sending = true; error = null
-                            scope.launch {
-                                val r = DanmakuApi.send(roomId, msg)
-                                withContext(Dispatchers.Main) {
-                                    sending = false
-                                    when (r) {
-                                        is SendResult.Success -> onDismiss()
-                                        is SendResult.NotLoggedIn -> error = "未登录，请重新登录"
-                                        is SendResult.Failure -> error = r.message.ifEmpty { "发送失败" }
+                            if (msg.isNotEmpty() && roomId != null && !sending) {
+                                sending = true; error = null
+                                scope.launch {
+                                    val r = DanmakuApi.send(roomId, msg)
+                                    withContext(Dispatchers.Main) {
+                                        sending = false
+                                        when (r) {
+                                            is SendResult.Success -> onDismiss()
+                                            is SendResult.NotLoggedIn -> error = "未登录，请重新登录"
+                                            is SendResult.Failure -> error = r.message.ifEmpty { "发送失败" }
+                                        }
                                     }
                                 }
                             }

@@ -22,6 +22,8 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Timer
+import java.util.TimerTask
 import java.util.concurrent.TimeUnit
 import java.util.zip.Inflater
 
@@ -55,7 +57,7 @@ class DanmakuClient(
 
     private var ws: WebSocket? = null
     private var stopped = false
-    private var heartbeat: kotlin.concurrent.Timer? = null
+    private var heartbeat: Timer? = null
 
     fun start() {
         stopped = false
@@ -139,8 +141,8 @@ class DanmakuClient(
 
     private fun startHeartbeat() {
         stopHeartbeat()
-        heartbeat = kotlin.concurrent.Timer("danmaku-heartbeat", true)
-        heartbeat?.scheduleAtFixedRate(object : kotlin.concurrent.TimerTask() {
+        heartbeat = Timer("danmaku-heartbeat", true)
+        heartbeat?.scheduleAtFixedRate(object : TimerTask() {
             override fun run() { sendFrame(2, 1, ByteArray(0)) }
         }, 30_000L, 30_000L)
     }
@@ -156,7 +158,7 @@ class DanmakuClient(
 
     private fun buildFrame(op: Int, version: Int, body: ByteArray): ByteArray {
         val buf = ByteBuffer.allocate(16 + body.size).order(ByteOrder.BIG_ENDIAN)
-        buf.putInt(16 + body.size); buf.putShort(16); buf.putShort(version)
+        buf.putInt(16 + body.size); buf.putShort(16.toShort()); buf.putShort(version.toShort())
         buf.putInt(op); buf.putInt(0)
         buf.put(body)
         return buf.array()

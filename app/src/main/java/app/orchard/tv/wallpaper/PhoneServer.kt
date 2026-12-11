@@ -314,15 +314,18 @@ class PhoneServer private constructor(private val context: Context, private val 
                         "danmakuBlockBottom" -> { onMain { AerialSettings.chooseDanmakuBlockBottom(on) }; true }
                         "danmakuBlockColor" -> { onMain { AerialSettings.chooseDanmakuBlockColor(on) }; true }
                         "danmakuSpeed", "danmakuOpacity", "danmakuFont" -> {
-                            val v = f["value"]?.toIntOrNull() ?: return@when false
-                            onMain {
-                                when (f["key"]) {
-                                    "danmakuSpeed" -> AerialSettings.chooseDanmakuSpeed(v)
-                                    "danmakuOpacity" -> AerialSettings.chooseDanmakuOpacity(v)
-                                    "danmakuFont" -> AerialSettings.chooseDanmakuFont(v)
+                            val v = f["value"]?.toIntOrNull()
+                            if (v == null) false
+                            else {
+                                onMain {
+                                    when (f["key"]) {
+                                        "danmakuSpeed" -> AerialSettings.chooseDanmakuSpeed(v)
+                                        "danmakuOpacity" -> AerialSettings.chooseDanmakuOpacity(v)
+                                        "danmakuFont" -> AerialSettings.chooseDanmakuFont(v)
+                                    }
                                 }
+                                true
                             }
-                            true
                         }
                         "danmakuBlockWords" -> {
                             val words = f["value"].orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()

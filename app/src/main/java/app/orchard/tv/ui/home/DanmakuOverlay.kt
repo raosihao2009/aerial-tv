@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -94,19 +95,23 @@ fun DanmakuOverlay(sourceUrl: String?) {
         }
     }
 
-    LaunchedEffect(sourceUrl, AerialSettings.danmakuOn) {
+    DisposableEffect(sourceUrl, AerialSettings.danmakuOn) {
         clientRef.value?.stop(); clientRef.value = null
         entries.clear()
-        if (!AerialSettings.danmakuOn) return@LaunchedEffect
-        val roomId = roomIdFromUrl(sourceUrl) ?: return@LaunchedEffect
-        val listener = object : DanmakuListener {
-            override fun onDanmaku(msg: DanmakuMsg) = onDanmaku(msg)
-            override fun onState(state: String) {}
+        var client: DanmakuClient? = null
+        if (AerialSettings.danmakuOn) {
+            val roomId = roomIdFromUrl(sourceUrl)
+            if (roomId != null) {
+                val listener = object : DanmakuListener {
+                    override fun onDanmaku(msg: DanmakuMsg) = onDanmaku(msg)
+                    override fun onState(state: String) {}
+                }
+                client = DanmakuClient(roomId, listener)
+                clientRef.value = client
+                client!!.start()
+            }
         }
-        val client = DanmakuClient(roomId, listener)
-        clientRef.value = client
-        client.start()
-        onDispose { client.stop(); clientRef.value = null }
+        onDispose { client?.stop(); clientRef.value = null }
     }
 
     LaunchedEffect(AerialSettings.danmakuOn) {
@@ -164,10 +169,12 @@ private fun RollingDm(entry: DmEntry, containerW: Float) {
     Box(Modifier.alpha(alpha).offset { IntOffset(x.roundToInt(), trackYPx.roundToInt()) }.padding(horizontal = 8.dp)) {
         BasicText(
             entry.text,
-            color = dmColor(entry.color),
-            fontSize = fontSize.sp,
-            fontWeight = FontWeight.Medium,
-            style = TextStyle(lineHeight = fontSize.sp),
+            style = TextStyle(
+                color = dmColor(entry.color),
+                fontSize = fontSize.sp,
+                fontWeight = FontWeight.Medium,
+                lineHeight = fontSize.sp,
+            ),
             onTextLayout = { textW = it.size.width.toFloat() },
         )
     }
@@ -186,9 +193,11 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean) {
     Box(Modifier.alpha(alpha).offset { IntOffset(0, trackYPx.roundToPx()) }.padding(horizontal = 8.dp)) {
         BasicText(
             entry.text,
-            color = dmColor(entry.color),
-            fontSize = fontSize.sp,
-            fontWeight = FontWeight.Medium,
+            style = TextStyle(
+                color = dmColor(entry.color),
+                fontSize = fontSize.sp,
+                fontWeight = FontWeight.Medium,
+            ),
         )
     }
 }
