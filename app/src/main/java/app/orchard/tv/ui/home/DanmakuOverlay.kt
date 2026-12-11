@@ -190,7 +190,7 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean) {
         val row = if (trackTop) TOP_ROW + entry.track * TRACK_DP else TRACK_DP + entry.track * TRACK_DP
         row.dp.toPx()
     }
-    Box(Modifier.alpha(alpha).offset { IntOffset(0, trackYPx.roundToPx()) }.padding(horizontal = 8.dp)) {
+    Box(Modifier.alpha(alpha).offset { IntOffset(0, trackYPx.roundToInt()) }.padding(horizontal = 8.dp)) {
         BasicText(
             entry.text,
             style = TextStyle(
