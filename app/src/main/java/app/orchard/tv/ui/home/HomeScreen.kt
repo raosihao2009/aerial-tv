@@ -1753,7 +1753,6 @@ fun HomeScreen(
             // 放回卡片和以前一样要走家长密码(设了密码时)。
             onUnhideApp = { key -> vm.whenUnlocked { vm.unhide(key) } },
             onUnhideLiveSource = { id -> vm.whenUnlocked { vm.unhideLiveSource(id) } },
-            currentSourceUrl = vm.liveSources.firstOrNull { it.id == (vm.pendingLiveSourceId ?: vm.currentLiveSourceId) }?.url,
             // 上锁不需要验证; 解锁在设了家长密码时要先输密码(否则等于绕过密码)
             onHomeLock = { on ->
                 if (on == AerialSettings.homeLocked) Unit
