@@ -616,7 +616,7 @@ object AerialSettings {
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("danmaku_block_color", on) }
     }
 
-    fun setDanmakuBlockWords(words: Set<String>) {
+    fun chooseDanmakuBlockWords(words: Set<String>) {
         danmakuBlockWords = words
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putStringSet("danmaku_block_words", words) }
     }

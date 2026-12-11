@@ -329,7 +329,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                         }
                         "danmakuBlockWords" -> {
                             val words = f["value"].orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-                            onMain { AerialSettings.setDanmakuBlockWords(words) }
+                            onMain { AerialSettings.chooseDanmakuBlockWords(words) }
                             true
                         }
                         else -> false
