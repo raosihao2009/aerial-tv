@@ -159,7 +159,7 @@
     <string name="st_live_render_surface">SurfaceView</string>
     <string name="st_live_render_texture">TextureView</string>
     <string name="st_danmaku">Danmaku</string>
-    <string name="st_danmaku_hint">Overlay the live room's danmaku on the video. Sign in to send.</string>
+    <string name="st_danmaku_hint">Overlay this live room\'s danmaku on the video. Sign in to send.</string>
     <string name="st_danmaku_speed">Scroll speed</string>
     <string name="st_danmaku_opacity">Opacity</string>
     <string name="st_danmaku_font">Font size</string>
