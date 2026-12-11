@@ -361,6 +361,7 @@
     <string name="st_danmaku_block_top">屏蔽顶部</string>
     <string name="st_danmaku_block_bottom">屏蔽底部</string>
     <string name="st_danmaku_block_color">屏蔽彩色</string>
+    <string name="st_danmaku_send">发弹幕</string>
     <string name="st_slow">慢</string>
     <string name="st_medium">中</string>
     <string name="st_fast">快</string>

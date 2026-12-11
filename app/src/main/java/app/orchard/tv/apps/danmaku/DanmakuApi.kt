@@ -55,27 +55,34 @@ object DanmakuApi {
 
     /** 拉弹幕配置: 鉴权 token 与 wss 主机列表; 失败返回 null(调用方走兜底主机)。 */
     fun danmuInfo(roomId: Long): DanmuInfo? = runCatching {
-        val api = "https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo?id=$roomId"
-        val c = getConnection(api)
+        // 旧版 /room/v1/Danmu/getConf: 新接口 xlive/.../getDanmuInfo 风控更严(实测 -352),
+        // 旧接口对匿名/家庭网络均放行, 字段 host_server_list + token, 鉴权包与 ws 协议一致。
+        val api = "https://api.live.bilibili.com/room/v1/Danmu/getConf?room_id=$roomId&platform=pc&player=web"
+        val c = getConnection(api, referer = "https://live.bilibili.com/$roomId")
         c.connectTimeout = 8_000; c.readTimeout = 8_000
         val body = c.inputStream.bufferedReader().readText(); c.disconnect()
         val root = JSONObject(body)
         if (root.optInt("code", -1) != 0) {
-            DiagLog.i("弹幕配置失败 room=$roomId code=${root.optInt("code")}")
+            DiagLog.i("弹幕配置失败 room=$roomId code=${root.optInt("code")} msg=${root.optString("message")}")
             return@runCatching null
         }
         val data = root.optJSONObject("data") ?: return@runCatching null
         val token = data.optString("token", "")
-        val arr = data.optJSONArray("host_list")
+        // 旧接口字段 host_server_list; 新接口 host_list 仅作兼容回退。
+        val arr = data.optJSONArray("host_server_list") ?: data.optJSONArray("host_list")
         val hosts = mutableListOf<DanmuHost>()
         if (arr != null) for (i in 0 until arr.length()) {
             val h = arr.optJSONObject(i) ?: continue
             val host = h.optString("host", "")
-            val port = h.optInt("wss_port", 443)
+            val port = h.optInt("wss_port", 443).takeIf { it > 0 } ?: 443
             if (host.isNotBlank()) hosts += DanmuHost(host, port)
         }
+        if (hosts.isEmpty()) {
+            val top = data.optString("host", "")
+            if (top.isNotBlank()) hosts += DanmuHost(top, 443)
+        }
         if (hosts.isEmpty()) hosts += DanmuHost("broadcastlv.chat.bilibili.com", 443)
-        DiagLog.i("弹幕配置成功 room=$roomId hosts=${hosts.size}")
+        DiagLog.i("弹幕配置成功 room=$roomId hosts=${hosts.size} tokenLen=${token.length}")
         DanmuInfo(token, hosts)
     }.getOrNull()
 
@@ -101,7 +108,7 @@ object DanmakuApi {
                 "csrf_token" to csrf,
                 "bubble" to "0",
             )
-            val c = getConnection("https://api.live.bilibili.com/msg/send", "POST")
+            val c = getConnection("https://api.live.bilibili.com/msg/send", "POST", referer = "https://live.bilibili.com/$roomId")
             c.doOutput = true
             c.connectTimeout = 8_000; c.readTimeout = 8_000
             OutputStreamWriter(c.outputStream, Charsets.UTF_8).use { w ->
@@ -126,12 +133,12 @@ object DanmakuApi {
         }
     }
 
-    private fun getConnection(api: String, method: String = "GET"): HttpURLConnection {
+    private fun getConnection(api: String, method: String = "GET", referer: String = "https://live.bilibili.com/"): HttpURLConnection {
         val c = URL(api).openConnection() as HttpURLConnection
         c.requestMethod = method
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36")
-        c.setRequestProperty("Referer", "https://live.bilibili.com/")
-        c.setRequestProperty("Origin", "https://www.bilibili.com")
+        c.setRequestProperty("Referer", referer)
+        c.setRequestProperty("Origin", "https://live.bilibili.com")
         c.setRequestProperty("Cookie", BiliLiveApi.cookieHeader())
         return c
     }

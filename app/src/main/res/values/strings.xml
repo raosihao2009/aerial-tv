@@ -166,6 +166,7 @@
     <string name="st_danmaku_block_top">Block top</string>
     <string name="st_danmaku_block_bottom">Block bottom</string>
     <string name="st_danmaku_block_color">Block colored</string>
+    <string name="st_danmaku_send">Send danmaku</string>
     <string name="st_slow">Slow</string>
     <string name="st_medium">Medium</string>
     <string name="st_fast">Fast</string>

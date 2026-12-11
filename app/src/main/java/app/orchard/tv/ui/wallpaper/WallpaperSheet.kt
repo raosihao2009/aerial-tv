@@ -108,6 +108,8 @@ import app.orchard.tv.R
 import app.orchard.tv.apps.BiliAccount
 import app.orchard.tv.apps.BiliLogin
 import app.orchard.tv.apps.BiliLoginState
+import app.orchard.tv.apps.danmaku.DanmakuApi
+import app.orchard.tv.ui.home.DanmakuSendDialog
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.Restricted
 import app.orchard.tv.settings.KidsTime
@@ -191,6 +193,8 @@ fun WallpaperSheet(
     warm: Boolean = false,
     /** One line at the top of Home, as the rest of the settings do. */
     onToast: (String) -> Unit = {},
+    /** 当前正在预览的直播源地址; 供面板内「发弹幕」解析房间号。 */
+    currentSourceUrl: String? = null,
     /**
      * 面板被家长密码框盖住(密码框画在面板上层, 面板不收起来)。这段时间面板交出焦点,
      * 密码框关掉后再把焦点还给进来之前那颗按钮 —— 否则 Compose 会重新搜一遍,
@@ -354,7 +358,7 @@ fun WallpaperSheet(
                 )
                 Spacer(Modifier.height(18.dp))
                 CategoryTitle(Glyph.Play, R.string.per_live)
-                LiveSection(biliMirror)
+                LiveSection(biliMirror, currentSourceUrl)
                 Spacer(Modifier.height(18.dp))
                 CategoryTitle(Glyph.Sun, R.string.per_look)
                 LookSection()
@@ -591,7 +595,13 @@ private fun HomeSection(
 
 /** 直播与卡片: 背景预览、卡顿灵敏度、B 站账号。 */
 @Composable
-private fun LiveSection(biliMirror: BiliMirror) {
+private fun LiveSection(biliMirror: BiliMirror, currentSourceUrl: String?) {
+    // 面板内「发弹幕」: 后台解析当前源房间号; 解析不到不弹输入框。
+    var roomId by remember { mutableStateOf<Long?>(null) }
+    var showSend by remember { mutableStateOf(false) }
+    LaunchedEffect(currentSourceUrl) {
+        roomId = withContext(Dispatchers.IO) { DanmakuApi.resolveRoomId(currentSourceUrl) }
+    }
     Group {
         // 二创：焦点选中 IPTV 应用时背景播放相关直播
         Row2(
@@ -689,7 +699,20 @@ private fun LiveSection(biliMirror: BiliMirror) {
                 )
             },
         )
+        Row2(
+            {
+                Cell(R.string.st_danmaku_send, null) { onFocus ->
+                    ChipButton(
+                        stringResource(R.string.st_danmaku_send),
+                        on = false, check = false, chevron = true,
+                        onClick = { if (roomId != null) showSend = true },
+                        onFocus = onFocus,
+                    )
+                }
+            },
+        )
     }
+    DanmakuSendDialog(visible = showSend, roomId = roomId, onDismiss = { showSend = false })
     Spacer(Modifier.height(12.dp))
 }
 
