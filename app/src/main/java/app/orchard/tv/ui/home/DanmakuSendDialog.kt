@@ -1,0 +1,176 @@
+package app.orchard.tv.ui.home
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.orchard.tv.apps.BiliAccount
+import app.orchard.tv.apps.danmaku.DanmakuApi
+import app.orchard.tv.apps.danmaku.SendResult
+import app.orchard.tv.ui.components.Pressable
+import app.orchard.tv.ui.components.consumeTaps
+import app.orchard.tv.ui.components.dismissOnTap
+import app.orchard.tv.ui.components.liquidGlass
+import app.orchard.tv.ui.theme.Motion
+import app.orchard.tv.ui.theme.Palette
+import app.orchard.tv.ui.theme.Type
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * TV 端发弹幕弹窗: 输入框聚焦后拉起系统原有输入法(IME), 发送走原生代理 [DanmakuApi.send]。
+ * 未登录不显示输入框, 只给提示; 发送成功关闭, 失败在面板内提示原因。
+ */
+@Composable
+fun DanmakuSendDialog(
+    visible: Boolean,
+    roomId: Long?,
+    onDismiss: () -> Unit,
+) {
+    BackHandler(enabled = visible, onBack = onDismiss)
+    var text by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val loggedIn = BiliAccount.loggedIn
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(visible) {
+        if (visible) {
+            withFrameNanos { }
+            runCatching { focusRequester.requestFocus() }
+            keyboard?.show()
+        }
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(200, easing = Motion.EaseOut)) + scaleIn(tween(300, easing = Motion.Drawer), initialScale = 0.94f),
+        exit = fadeOut(tween(150, easing = Motion.EaseOut)) + scaleOut(tween(150, easing = Motion.EaseOut), targetScale = 0.97f),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .dismissOnTap(onDismiss)
+                .background(Color.Black.copy(alpha = 0.45f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier
+                    .consumeTaps()
+                    .liquidGlass(28.dp)
+                    .padding(horizontal = 36.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                androidx.compose.foundation.text.BasicText("发弹幕", style = Type.Title)
+                Spacer(Modifier.height(10.dp))
+                if (!loggedIn) {
+                    androidx.compose.foundation.text.BasicText(
+                        "登录 B 站后才能发送弹幕",
+                        style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Pressable(onClick = onDismiss) { state ->
+                        Box(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+                            androidx.compose.foundation.text.BasicText("关闭", style = Type.Headline.copy(color = if (state.focused) Palette.OnFocus else Palette.Label))
+                        }
+                    }
+                    return@Column
+                }
+
+                val fieldError = error
+                if (fieldError != null) {
+                    androidx.compose.foundation.text.BasicText(
+                        fieldError,
+                        style = Type.Caption.copy(color = Palette.Red),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                BasicTextField(
+                    value = text,
+                    onValueChange = { if (it.length <= 30) text = it },
+                    modifier = Modifier
+                        .focusRequester(focusRequester)
+                        .widthIn(min = 260.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Palette.Fill)
+                        .border(1.dp, Palette.Hairline, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    textStyle = TextStyle(color = Palette.Label, fontSize = 17.sp, fontWeight = FontWeight.Medium),
+                    singleLine = true,
+                )
+                Spacer(Modifier.height(18.dp))
+                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                    Pressable(onClick = onDismiss) { state ->
+                        Box(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+                            androidx.compose.foundation.text.BasicText("取消", style = Type.Headline.copy(color = if (state.focused) Palette.OnFocus else Palette.Label))
+                        }
+                    }
+                    Pressable(
+                        onClick = {
+                            val msg = text.trim()
+                            if (msg.isEmpty() || roomId == null || sending) return@Pressable
+                            sending = true; error = null
+                            scope.launch {
+                                val r = DanmakuApi.send(roomId, msg)
+                                withContext(Dispatchers.Main) {
+                                    sending = false
+                                    when (r) {
+                                        is SendResult.Success -> onDismiss()
+                                        is SendResult.NotLoggedIn -> error = "未登录，请重新登录"
+                                        is SendResult.Failure -> error = r.message.ifEmpty { "发送失败" }
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !sending,
+                    ) { state ->
+                        Box(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+                            androidx.compose.foundation.text.BasicText(
+                                if (sending) "发送中…" else "发送",
+                                style = Type.Headline.copy(color = if (state.focused) Palette.OnFocus else Palette.Label),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

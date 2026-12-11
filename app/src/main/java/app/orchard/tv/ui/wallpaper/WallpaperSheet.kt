@@ -640,6 +640,55 @@ private fun LiveSection(biliMirror: BiliMirror) {
                 )
             },
         )
+        // 弹幕: 开关、速度、透明度、字号、屏蔽类型。
+        Row2(
+            {
+                ChoiceCell(
+                    R.string.st_danmaku, stringResource(R.string.st_danmaku_hint),
+                    listOf(true to R.string.st_on, false to R.string.st_off),
+                    AerialSettings.danmakuOn, AerialSettings::chooseDanmakuOn,
+                )
+            },
+            {
+                ChoiceCell(
+                    R.string.st_danmaku_speed, null,
+                    listOf(1 to R.string.st_slow, 2 to R.string.st_medium, 3 to R.string.st_fast),
+                    AerialSettings.danmakuSpeed, AerialSettings::chooseDanmakuSpeed,
+                )
+            },
+        )
+        Row2(
+            {
+                ChoiceCell(
+                    R.string.st_danmaku_opacity, null,
+                    listOf(1 to R.string.st_small, 2 to R.string.st_medium, 3 to R.string.st_large),
+                    AerialSettings.danmakuOpacity, AerialSettings::chooseDanmakuOpacity,
+                )
+            },
+            {
+                ChoiceCell(
+                    R.string.st_danmaku_font, null,
+                    listOf(1 to R.string.st_small, 2 to R.string.st_medium, 3 to R.string.st_large),
+                    AerialSettings.danmakuFont, AerialSettings::chooseDanmakuFont,
+                )
+            },
+        )
+        Row2(
+            {
+                ChoiceCell(
+                    R.string.st_danmaku_block_top, null,
+                    listOf(true to R.string.st_on, false to R.string.st_off),
+                    AerialSettings.danmakuBlockTop, AerialSettings::chooseDanmakuBlockTop,
+                )
+            },
+            {
+                ChoiceCell(
+                    R.string.st_danmaku_block_bottom, null,
+                    listOf(true to R.string.st_on, false to R.string.st_off),
+                    AerialSettings.danmakuBlockBottom, AerialSettings::chooseDanmakuBlockBottom,
+                )
+            },
+        )
     }
     Spacer(Modifier.height(12.dp))
 }

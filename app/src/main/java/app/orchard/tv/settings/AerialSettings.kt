@@ -261,6 +261,24 @@ object AerialSettings {
 
     var effects by mutableStateOf(Effects.Auto); private set
 
+    // ---- 弹幕偏好 ----
+    /** 弹幕总开关; 默认关, 不打扰观看。 */
+    var danmakuOn by mutableStateOf(false); private set
+    /** 速度档: 1慢 2中 3快, 默认 2。 */
+    var danmakuSpeed by mutableIntStateOf(2); private set
+    /** 透明度档: 1低 2中 3高, 默认 2。 */
+    var danmakuOpacity by mutableIntStateOf(2); private set
+    /** 字号档: 1小 2中 3大, 默认 2。 */
+    var danmakuFont by mutableIntStateOf(2); private set
+    /** 屏蔽顶部弹幕。 */
+    var danmakuBlockTop by mutableStateOf(false); private set
+    /** 屏蔽底部弹幕。 */
+    var danmakuBlockBottom by mutableStateOf(false); private set
+    /** 屏蔽彩色弹幕。 */
+    var danmakuBlockColor by mutableStateOf(false); private set
+    /** 自定义屏蔽词(命中即屏蔽)。 */
+    var danmakuBlockWords by mutableStateOf<Set<String>>(emptySet()); private set
+
     /** This TV counts as low-end for [Effects.Auto]; see DeviceClass. */
     var lowEnd = false; private set
 
@@ -321,6 +339,14 @@ object AerialSettings {
         screensaverMinutes = prefs.getInt("screensaver_minutes", DEFAULT_SCREENSAVER_MINUTES)
         aerialQuality = AerialQuality.of(prefs.getString("aerial_quality", null))
         effects = Effects.of(prefs.getString("effects", null))
+        danmakuOn = prefs.getBoolean("danmaku_on", false)
+        danmakuSpeed = prefs.getInt("danmaku_speed", 2).coerceIn(1, 3)
+        danmakuOpacity = prefs.getInt("danmaku_opacity", 2).coerceIn(1, 3)
+        danmakuFont = prefs.getInt("danmaku_font", 2).coerceIn(1, 3)
+        danmakuBlockTop = prefs.getBoolean("danmaku_block_top", false)
+        danmakuBlockBottom = prefs.getBoolean("danmaku_block_bottom", false)
+        danmakuBlockColor = prefs.getBoolean("danmaku_block_color", false)
+        danmakuBlockWords = prefs.getStringSet("danmaku_block_words", emptySet()) ?: emptySet()
         lowEnd = DeviceClass.lowEnd(app)
     }
 
@@ -552,6 +578,47 @@ object AerialSettings {
     fun chooseFocusStyle(style: FocusStyle) {
         chosenFocusStyle = style
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("focus_style", style.key) }
+    }
+
+    // ---- 弹幕偏好 setter ----
+    fun chooseDanmakuOn(on: Boolean) {
+        danmakuOn = on
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("danmaku_on", on) }
+    }
+
+    fun chooseDanmakuSpeed(v: Int) {
+        danmakuSpeed = v.coerceIn(1, 3)
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putInt("danmaku_speed", danmakuSpeed) }
+    }
+
+    fun chooseDanmakuOpacity(v: Int) {
+        danmakuOpacity = v.coerceIn(1, 3)
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putInt("danmaku_opacity", danmakuOpacity) }
+    }
+
+    fun chooseDanmakuFont(v: Int) {
+        danmakuFont = v.coerceIn(1, 3)
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putInt("danmaku_font", danmakuFont) }
+    }
+
+    fun chooseDanmakuBlockTop(on: Boolean) {
+        danmakuBlockTop = on
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("danmaku_block_top", on) }
+    }
+
+    fun chooseDanmakuBlockBottom(on: Boolean) {
+        danmakuBlockBottom = on
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("danmaku_block_bottom", on) }
+    }
+
+    fun chooseDanmakuBlockColor(on: Boolean) {
+        danmakuBlockColor = on
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("danmaku_block_color", on) }
+    }
+
+    fun setDanmakuBlockWords(words: Set<String>) {
+        danmakuBlockWords = words
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putStringSet("danmaku_block_words", words) }
     }
 
 }

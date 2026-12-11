@@ -25,6 +25,12 @@ object BiliAccount {
 
     val loggedIn: Boolean get() = !cookie.isNullOrEmpty()
 
+    /** 从登录 cookie 串解析 csrf(bili_jct), 发弹幕/写操作要带; 未登录或缺失为 null。 */
+    fun csrf(): String? = cookie
+        ?.split(";")?.map { it.trim() }
+        ?.firstOrNull { it.startsWith("bili_jct=") }
+        ?.substringAfter("=")?.trim()?.takeIf { it.isNotEmpty() }
+
     fun init(context: Context) {
         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         cookie = prefs.getString(KEY_COOKIE, null)

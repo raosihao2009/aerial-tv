@@ -1829,6 +1829,8 @@ fun ChannelFocusPreview(
                 p.playWhenReady = true
             }
         }
+        // 弹幕叠加层: 接 B 站直播弹幕, 叠在视频层之上; 开关/档位/屏蔽走 AerialSettings。
+        DanmakuOverlay(source?.url)
         // 加载图不再画在这里: 它要盖在壁纸/预览影片之上(见 HomeScreen 的 LiveLoadingOverlay)
         // 回退提示(和全局提示同款: 从屏底滑上来, 消失时滑下去)
         st.toastMessage?.let {

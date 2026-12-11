@@ -15,6 +15,8 @@ import app.orchard.tv.apps.AppNames
 import app.orchard.tv.apps.BiliAccount
 import app.orchard.tv.apps.BiliLogin
 import app.orchard.tv.apps.BiliLoginState
+import app.orchard.tv.apps.danmaku.DanmakuApi
+import app.orchard.tv.apps.danmaku.SendResult
 import app.orchard.tv.apps.CustomIcons
 import app.orchard.tv.apps.IconLibrary
 import app.orchard.tv.apps.LiveQualityOptions
@@ -270,6 +272,29 @@ class PhoneServer private constructor(private val context: Context, private val 
                 path == "/api/bili/qr" -> biliQr()
                 // 手机端「打开 B 站登录页」: 只回那条登录链接, 由手机自己决定用浏览器还是 App 打开。
                 path == "/api/bili/qr-url" -> json(JSONObject().put("url", BiliPhone.qrUrl ?: ""))
+                // H5 直连弹幕 ws 前取凭据: token + wss 主机列表(连接在 H5 侧建立)。
+                session.method == Method.GET && path == "/api/bili/danmu-info" -> {
+                    val room = queryOf(session.queryParameterString, "room")?.toLongOrNull()
+                    val info = room?.let { DanmakuApi.danmuInfo(it) }
+                    if (info == null) json(JSONObject().put("ok", false))
+                    else {
+                        val hosts = JSONArray()
+                        info.hosts.forEach { hosts.put(JSONObject().put("host", it.host).put("wssPort", it.wssPort)) }
+                        json(JSONObject().put("ok", true).put("token", info.token).put("hosts", hosts))
+                    }
+                }
+                // 发弹幕走原生代理: cookie/csrf 只在原生侧, H5 不接触登录态。
+                session.method == Method.POST && path == "/api/bili/danmu-send" -> {
+                    val f = form(session)
+                    val room = f["roomid"]?.toLongOrNull()
+                    val msg = f["msg"].orEmpty()
+                    if (room == null) json(JSONObject().put("ok", false).put("reason", "no-room"))
+                    else when (val r = DanmakuApi.send(room, msg)) {
+                        is SendResult.Success -> json(JSONObject().put("ok", true))
+                        is SendResult.NotLoggedIn -> json(JSONObject().put("ok", false).put("reason", "login"))
+                        is SendResult.Failure -> json(JSONObject().put("ok", false).put("reason", r.message).put("code", r.code))
+                    }
+                }
                 session.method == Method.POST && path == "/api/setting" -> {
                     // The few on/off settings the phone page shows, as Personalize does.
                     val f = form(session)
@@ -283,6 +308,26 @@ class PhoneServer private constructor(private val context: Context, private val 
                             val m = f["value"]?.toIntOrNull()
                             if (m == null || m !in 1..AerialSettings.DAY_MINUTES) false
                             else { onMain { AerialSettings.choosePhotoMinutes(m); Wallpapers.rotateIfDue() }; true }
+                        }
+                        "danmakuOn" -> { onMain { AerialSettings.chooseDanmakuOn(on) }; true }
+                        "danmakuBlockTop" -> { onMain { AerialSettings.chooseDanmakuBlockTop(on) }; true }
+                        "danmakuBlockBottom" -> { onMain { AerialSettings.chooseDanmakuBlockBottom(on) }; true }
+                        "danmakuBlockColor" -> { onMain { AerialSettings.chooseDanmakuBlockColor(on) }; true }
+                        "danmakuSpeed", "danmakuOpacity", "danmakuFont" -> {
+                            val v = f["value"]?.toIntOrNull() ?: return@when false
+                            onMain {
+                                when (f["key"]) {
+                                    "danmakuSpeed" -> AerialSettings.chooseDanmakuSpeed(v)
+                                    "danmakuOpacity" -> AerialSettings.chooseDanmakuOpacity(v)
+                                    "danmakuFont" -> AerialSettings.chooseDanmakuFont(v)
+                                }
+                            }
+                            true
+                        }
+                        "danmakuBlockWords" -> {
+                            val words = f["value"].orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                            onMain { AerialSettings.setDanmakuBlockWords(words) }
+                            true
                         }
                         else -> false
                     }
@@ -752,6 +797,15 @@ class PhoneServer private constructor(private val context: Context, private val 
             // 轮流播放照片的换图间隔: 电视面板上那几档, 手机页照同一份列。
             .put("photoMinutes", AerialSettings.photoMinutes)
             .put("photoChoices", JSONArray().apply { AerialSettings.PHOTO_MINUTES.forEach { put(it) } })
+            // 弹幕偏好: 两端共用同一份, H5 读取后按此渲染。
+            .put("danmakuOn", AerialSettings.danmakuOn)
+            .put("danmakuSpeed", AerialSettings.danmakuSpeed)
+            .put("danmakuOpacity", AerialSettings.danmakuOpacity)
+            .put("danmakuFont", AerialSettings.danmakuFont)
+            .put("danmakuBlockTop", AerialSettings.danmakuBlockTop)
+            .put("danmakuBlockBottom", AerialSettings.danmakuBlockBottom)
+            .put("danmakuBlockColor", AerialSettings.danmakuBlockColor)
+            .put("danmakuBlockWords", JSONArray().apply { AerialSettings.danmakuBlockWords.forEach { put(it) } })
             .put("wallpapers", list)
             .put("apps", JSONArray().apply {
                 // Pinned inputs first, then apps by the name Home shows. [default] is the name a

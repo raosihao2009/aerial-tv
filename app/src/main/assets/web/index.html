@@ -586,6 +586,18 @@
   .live-stage .stage-play.loading::before { content: ''; width: 26px; height: 26px; border-radius: 50%; border: 3px solid rgba(255,255,255,.3); border-top-color: #fff; animation: stage-spin .8s linear infinite; }
   .live-stage .stage-play.loading svg { display: none; }
   @keyframes stage-spin { to { transform: rotate(360deg); } }
+  /* 弹幕层: 铺满播放器, 不拦截点击; 条目绝对定位右→左滚动。 */
+  .live-stage .dm-layer { position: absolute; inset: 0; overflow: hidden; z-index: 4; pointer-events: none; }
+  .live-stage .dm-item { position: absolute; left: 100%; white-space: nowrap; font-weight: 500;
+    text-shadow: 0 1px 2px rgba(0,0,0,.8), 0 0 4px rgba(0,0,0,.5); will-change: transform; }
+  .live-stage .dm-item.dm-top, .live-stage .dm-item.dm-bottom { left: 8px; }
+  /* 弹幕发送条: 输入框 + 发送钮, 收在 stage-meta 下方。 */
+  .live-stage .dm-send { display: flex; gap: 8px; margin-top: 8px; }
+  .live-stage .dm-send input { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border-radius: 10px;
+    border: 1px solid var(--sep); background: var(--fill); color: var(--label); font-size: 14px; }
+  .live-stage .dm-send button { flex: none; height: 38px; padding: 0 16px; border-radius: 10px; border: 0;
+    background: var(--accent, #2e7df6); color: #fff; font-size: 14px; font-weight: 600; }
+  .live-stage .dm-send button:disabled { opacity: .45; }
   /* 播放器下方一行: 居左名称+直播标, 居右声音/弹幕按钮。 */
   .live-stage .stage-meta { display: flex; align-items: center; margin-top: 10px; padding: 0 2px; }
   .live-card .phead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 15px 16px 0; }
@@ -953,7 +965,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1346;
+const PAGE_VER = 1347;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -1949,6 +1961,8 @@ Object.assign(EXTRA.zh, {
   live_grid_h: '直播卡片',
   live_preview: '直播预览',
   danmaku: '弹幕',
+  danmaku_placeholder: '发一条弹幕…',
+  send: '发送',
   sheet_name_h: '卡片名称',
   sheet_name_desc: '改成你想在电视上看到的名字，留空恢复「{name}」。',
   sheet_name_desc_live: '改成你想在电视上看到的名字。',
@@ -2001,6 +2015,8 @@ Object.assign(EXTRA.en, {
   live_grid_h: 'Live cards',
   live_preview: 'Live preview',
   danmaku: 'Danmaku',
+  danmaku_placeholder: 'Say something…',
+  send: 'Send',
   sheet_name_h: 'Card name',
   sheet_name_desc: 'The name shown on the TV. Leave it empty to restore “{name}”.',
   sheet_name_desc_live: 'The name shown on the TV.',
@@ -2220,6 +2236,186 @@ let frameProbeCleanup = null;
 let liveHls = null;
 /* flv.js 实例(直连 FLV 候选); 与 liveHls 互斥, 同一时刻只挂一路。 */
 let liveFlv = null;
+
+/* ===== 弹幕控制器: 直连 B 站直播弹幕 ws, DOM 轨道渲染, 发送走原生代理。 ===== */
+function dmRoomId(url) {
+  if (!url) return null;
+  const m = /live\.bilibili\.com\/(\d+)/.exec(url);
+  return m ? Number(m[1]) : null;
+}
+function dmStrBytes(s) { return new TextEncoder().encode(s); }
+function dmBytesStr(b) { return new TextDecoder().decode(b); }
+function dmBuildFrame(op, ver, body) {
+  const len = 16 + body.length;
+  const buf = new ArrayBuffer(len);
+  const dv = new DataView(buf);
+  dv.setUint32(0, len); dv.setUint16(4, 16); dv.setUint16(6, ver);
+  dv.setUint32(8, op); dv.setUint32(12, 0);
+  new Uint8Array(buf, 16).set(body);
+  return buf;
+}
+async function dmZlibInflate(input) {
+  try {
+    const ds = new DecompressionStream('deflate');
+    const stream = new Blob([input]).stream().pipeThrough(ds);
+    return await new Response(stream).arrayBuffer();
+  } catch (e) { return null; }
+}
+const Danmaku = {
+  enabled: false,
+  roomId: null,
+  layer: null,
+  ws: null,
+  heartbeat: null,
+  trackFree: [],
+  nextId: 1,
+  attachedUrl: null,
+
+  attach(url, layer) {
+    this.enabled = dmPrefBool('danmakuOn', false);
+    this.layer = layer;
+    this.roomId = dmRoomId(url);
+    if (this.attachedUrl !== url) { this.attachedUrl = url; this.restart(); }
+  },
+  detach() {
+    this.closeWs(); this.clearHeartbeat();
+    if (this.layer) this.layer.innerHTML = '';
+    this.layer = null; this.roomId = null;
+  },
+  toggle() {
+    this.enabled = !this.enabled;
+    dmPostSetting('danmakuOn', this.enabled ? '1' : '0');
+    this.restart();
+  },
+  restart() {
+    this.closeWs(); this.clearHeartbeat();
+    if (!this.enabled || !this.roomId) return;
+    this.connect();
+  },
+  async connect() {
+    try {
+      const r = await fetch(base + 'api/bili/danmu-info?room=' + this.roomId);
+      const info = await r.json();
+      if (!info.ok) return;
+      const hosts = info.hosts || [];
+      const h = hosts[0] || { host: 'broadcastlv.chat.bilibili.com', wssPort: 443 };
+      const ws = new WebSocket('wss://' + h.host + ':' + h.wssPort + '/sub');
+      ws.binaryType = 'arraybuffer';
+      this.ws = ws;
+      const self = this;
+      ws.onopen = function () { self.sendAuth(info.token); self.heartbeat = setInterval(function () { self.sendHeartbeat(); }, 30000); };
+      ws.onmessage = function (ev) { self.onMessage(ev.data); };
+      ws.onclose = function () { self.clearHeartbeat(); };
+      ws.onerror = function () { self.clearHeartbeat(); };
+    } catch (e) {}
+  },
+  sendAuth(token) {
+    const body = JSON.stringify({ uid: 0, roomid: this.roomId, protover: 2, buvid: '0', platform: 'web', type: 2, key: token });
+    this.ws && this.ws.send(dmBuildFrame(7, 2, dmStrBytes(body)));
+  },
+  sendHeartbeat() { this.ws && this.ws.send(dmBuildFrame(2, 1, new Uint8Array(0))); },
+  closeWs() { try { this.ws && this.ws.close(); } catch (e) {} this.ws = null; },
+  clearHeartbeat() { if (this.heartbeat) { clearInterval(this.heartbeat); this.heartbeat = null; } },
+  onMessage(data) { if (data instanceof ArrayBuffer) this.parsePayload(new Uint8Array(data)); },
+
+  parsePayload(bytes) {
+    let off = 0;
+    while (off + 16 <= bytes.length) {
+      const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const len = dv.getUint32(off);
+      if (len <= 0 || off + len > bytes.length) break;
+      const ver = dv.getUint16(off + 6);
+      const op = dv.getUint32(off + 8);
+      const body = bytes.slice(off + 16, off + len);
+      if (op === 5) this.parseDanmu(body, ver);
+      off += len;
+    }
+  },
+  async parseDanmu(body, ver) {
+    if (ver === 2) {
+      const inf = await dmZlibInflate(body);
+      if (!inf) return;
+      this.parsePayload(new Uint8Array(inf));
+      return;
+    }
+    this.dispatchJson(dmBytesStr(body));
+  },
+  dispatchJson(text) {
+    let root; try { root = JSON.parse(text); } catch (e) { return; }
+    const cmd = root.cmd || '';
+    if (cmd.indexOf('DANMU_MSG') !== 0) return;
+    const info = root.info; if (!info) return;
+    const m = {
+      text: info[1] || '',
+      uid: (info[2] && info[2][0]) || 0,
+      uname: (info[2] && info[2][1]) || '',
+      color: info[3] != null ? info[3] : 0xFFFFFF,
+      mode: info[4] || 1,
+    };
+    if (m.text) this.addDanmaku(m);
+  },
+
+  addDanmaku(m) {
+    if (this.blocked(m)) return;
+    const layer = this.layer; if (!layer) return;
+    const W = layer.clientWidth;
+    const item = document.createElement('div');
+    item.className = 'dm-item' + (m.mode === 2 ? ' dm-top' : m.mode === 3 ? ' dm-bottom' : '');
+    item.textContent = m.text;
+    item.style.fontSize = dmFontPx() + 'px';
+    item.style.opacity = dmOpacity();
+    item.style.color = '#' + (m.color >>> 0).toString(16).padStart(6, '0');
+    const track = this.freeTrack(m.mode);
+    item.style.top = (10 + track * 28) + 'px';
+    layer.appendChild(item);
+    if (m.mode === 1 || m.mode === 4) {
+      const w = item.offsetWidth;
+      const anim = item.animate(
+        [{ transform: 'translateX(' + W + 'px)' }, { transform: 'translateX(' + (-w) + 'px)' }],
+        { duration: dmDuration(), easing: 'linear' }
+      );
+      anim.onfinish = function () { item.remove(); };
+    } else {
+      setTimeout(function () { item.remove(); }, 5000);
+    }
+  },
+  freeTrack(mode) {
+    const n = mode === 2 ? 2 : mode === 3 ? 2 : 6;
+    if (!this.trackFree[n]) this.trackFree[n] = [];
+    const free = this.trackFree[n];
+    const now = Date.now();
+    for (let i = 0; i < n; i++) {
+      if ((free[i] || 0) <= now) { free[i] = now + 9000; return i; }
+    }
+    let best = 0;
+    for (let i = 1; i < n; i++) if ((free[i] || 0) < (free[best] || 0)) best = i;
+    free[best] = now + 9000; return best;
+  },
+  blocked(m) {
+    if (dmPrefBool('danmakuBlockTop', false) && m.mode === 2) return true;
+    if (dmPrefBool('danmakuBlockBottom', false) && m.mode === 3) return true;
+    if (dmPrefBool('danmakuBlockColor', false) && m.color !== 0xFFFFFF) return true;
+    const words = (state && state.danmakuBlockWords) || [];
+    return words.some(function (w) { return w && m.text.indexOf(w) >= 0; });
+  },
+  async send(msg) {
+    if (!this.roomId) return false;
+    const fd = new URLSearchParams({ roomid: String(this.roomId), msg: msg });
+    try {
+      const r = await fetch(base + 'api/bili/danmu-send', { method: 'POST', body: fd });
+      const j = await r.json(); return !!j.ok;
+    } catch (e) { return false; }
+  }
+};
+function dmPrefBool(k, d) { return state && state[k] != null ? !!state[k] : d; }
+function dmPrefInt(k, d) { return state && state[k] != null ? state[k] : d; }
+function dmDuration() { return [15000, 10000, 6000][(dmPrefInt('danmakuSpeed', 2) - 1)] || 10000; }
+function dmFontPx() { return [14, 18, 22][(dmPrefInt('danmakuFont', 2) - 1)] || 18; }
+function dmOpacity() { return [0.55, 0.8, 1][(dmPrefInt('danmakuOpacity', 2) - 1)] || 0.8; }
+function dmPostSetting(key, value) {
+  const fd = new URLSearchParams({ key: key, value: value, on: value === '1' ? '1' : '0' });
+  fetch(base + 'api/setting', { method: 'POST', body: fd });
+}
 /* 壳解析回传的可播候选池与当前试播下标; 起流失败向后换路。 */
 let liveCands = [];
 /* 候选池快照: 起流中途被重建/销毁清空 liveCands 时, 换路仍能从快照继续, 不至于换空停海报。 */
@@ -2723,6 +2919,7 @@ function armLiveFrameProbe() {
 function destroyLivePlayback(keepCands) {
   clearResolveTimer();
   clearRetryTimer();
+  Danmaku.detach();
   liveRetryCount = 0; liveTargetId = ''; liveTargetUrl = '';
   if (frameProbeCleanup) { try { frameProbeCleanup(); } catch (e) {} frameProbeCleanup = null; }
   if (liveHls) { try { liveHls.destroy(); } catch (e) {} liveHls = null; }
@@ -3144,7 +3341,8 @@ function renderLive() {
     frameImg.onerror = blurPoster;
     frameImg.src = liveFrameUrl(playingSrc);
     poster.append(pimg);
-    stageBox.append(blur, video, poster, playBtn);
+    const dmLayer = el('div', 'dm-layer');
+    stageBox.append(blur, video, poster, playBtn, dmLayer);
     const stageMeta = el('div', 'stage-meta');
     const metaRight = el('div', 'meta-right');
     // 带文字标签的圆钮: wrap(button) 内包圆钮 span + 居中标签 span。
@@ -3161,9 +3359,11 @@ function renderLive() {
     liveMuteWrap = mute.wrap; liveMuteBtn = mute.btn;
     mute.wrap.onclick = e => { e.stopPropagation(); video.muted = !video.muted; liveMuted = video.muted; try { localStorage.setItem('liveMuted', liveMuted ? '1' : '0'); } catch (_) {} syncLiveMuteIcon(); };
     syncLiveMuteIcon();
-    // 弹幕开关: 占位, 后续推出。
-    const dan = mkMetaBtn(t('danmaku'), true);
+    // 弹幕开关: 接 B 站直播间弹幕; 未登录可看, 发送需登录。
+    const dan = mkMetaBtn(t('danmaku'), false);
     dan.btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg>';
+    const syncDanBtn = () => { dan.wrap.classList.toggle('on', Danmaku.enabled); dan.wrap.setAttribute('aria-checked', String(Danmaku.enabled)); };
+    dan.wrap.onclick = e => { e.stopPropagation(); Danmaku.toggle(); syncDanBtn(); };
     // 自动播放开关: 选择记本地, 下次进入沿用。
     let autoOn = localStorage.getItem('liveAutoPlay') !== '0';
     const svgAuto = '<svg viewBox="0 0 24 24"><path d="M7 5l10 7-10 7z" fill="currentColor" stroke="none"/></svg>';
@@ -3177,7 +3377,15 @@ function renderLive() {
     refresh.wrap.onclick = e => { e.stopPropagation(); startPlayback(true); };
     metaRight.append(mute.wrap, dan.wrap, auto.wrap, refresh.wrap);
     stageMeta.append(metaRight);
-    stage.appendChild(stageBox); stage.appendChild(stageMeta);
+    // 弹幕发送条: 输入框 + 发送钮; 未登录发送会被原生代理拒回。
+    const dmSend = el('div', 'dm-send');
+    const dmInput = el('input'); dmInput.placeholder = t('danmaku_placeholder') || '发一条弹幕…'; dmInput.maxLength = 30;
+    const dmSendBtn = el('button'); dmSendBtn.type = 'button'; dmSendBtn.textContent = t('send') || '发送';
+    const doSend = () => { const v = dmInput.value.trim(); if (!v) return; Danmaku.send(v).then(ok => { if (ok) dmInput.value = ''; }); };
+    dmSendBtn.onclick = doSend;
+    dmInput.addEventListener('keydown', e => { if (e.key === 'Enter') doSend(); });
+    dmSend.append(dmInput, dmSendBtn);
+    stage.appendChild(stageBox); stage.appendChild(stageMeta); stage.appendChild(dmSend);
     card.appendChild(stage);
     if (playingSrc.bili !== false && playingSrc.status !== 0) {
       const dcls = playingSrc.status === 2 ? 'off' : 'onlive';
@@ -3185,6 +3393,9 @@ function renderLive() {
     }
     box.appendChild(card);
     liveStageBox = stageBox; liveVideo = video; livePoster = poster; livePlayBtn = playBtn;
+    // 弹幕控制器: 跟随当前在播源连接/断开, 节点随 stage 重建。
+    Danmaku.attach(playingSrc.url, dmLayer);
+    syncDanBtn();
     // 首帧探测统一由 armLiveFrameProbe 负责: RVFC 拿真实合成帧, 不支持则回退进度连续推进判定;
     // 每路候选挂流前在 attachLiveCandidate 重新挂载, 此处先挂一次兜底恢复场景。
     armLiveFrameProbe();
