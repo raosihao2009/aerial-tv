@@ -273,20 +273,23 @@ class PhoneServer private constructor(private val context: Context, private val 
                 // 手机端「打开 B 站登录页」: 只回那条登录链接, 由手机自己决定用浏览器还是 App 打开。
                 path == "/api/bili/qr-url" -> json(JSONObject().put("url", BiliPhone.qrUrl ?: ""))
                 // H5 直连弹幕 ws 前取凭据: token + wss 主机列表(连接在 H5 侧建立)。
+                // room 可直传数字房间号; 也可传 url(完整地址/短链), 后端跟随跳转解析。
                 session.method == Method.GET && path == "/api/bili/danmu-info" -> {
                     val room = queryOf(session.queryParameterString, "room")?.toLongOrNull()
+                        ?: DanmakuApi.resolveRoomId(queryOf(session.queryParameterString, "url"))
                     val info = room?.let { DanmakuApi.danmuInfo(it) }
                     if (info == null) json(JSONObject().put("ok", false))
                     else {
                         val hosts = JSONArray()
                         info.hosts.forEach { hosts.put(JSONObject().put("host", it.host).put("wssPort", it.wssPort)) }
-                        json(JSONObject().put("ok", true).put("token", info.token).put("hosts", hosts))
+                        json(JSONObject().put("ok", true).put("room", room).put("token", info.token).put("hosts", hosts))
                     }
                 }
                 // 发弹幕走原生代理: cookie/csrf 只在原生侧, H5 不接触登录态。
                 session.method == Method.POST && path == "/api/bili/danmu-send" -> {
                     val f = form(session)
                     val room = f["roomid"]?.toLongOrNull()
+                        ?: DanmakuApi.resolveRoomId(f["url"])
                     val msg = f["msg"].orEmpty()
                     if (room == null) json(JSONObject().put("ok", false).put("reason", "no-room"))
                     else when (val r = DanmakuApi.send(room, msg)) {

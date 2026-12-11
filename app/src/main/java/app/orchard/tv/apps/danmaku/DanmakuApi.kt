@@ -2,11 +2,15 @@ package app.orchard.tv.apps.danmaku
 
 import app.orchard.tv.apps.BiliAccount
 import app.orchard.tv.apps.BiliLiveApi
+import app.orchard.tv.system.DiagLog
 import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+
+/** 直播间地址正则: 完整 live.bilibili.com/<房间号>。 */
+private val ROOM_REGEX = Regex("live\\.bilibili\\.com/(\\d+)")
 
 /** 弹幕接入点: 一个 wss 主机 + 加密端口。 */
 data class DanmuHost(val host: String, val wssPort: Int)
@@ -26,6 +30,29 @@ sealed class SendResult {
  * WebSocket 长连由 [DanmakuClient] 负责。请求头/匿名 buvid3/登录态复用 [BiliLiveApi]。
  */
 object DanmakuApi {
+    /**
+     * 从直播间地址解析真实房间号。完整地址直接正则; 短链(b23.tv / bili23.cn / bili2233.cn)
+     * 跟随 Location 跳转最多 4 跳再正则。纯 IO 调用, 勿在主线程跑。
+     */
+    fun resolveRoomId(url: String?): Long? {
+        if (url.isNullOrBlank()) return null
+        ROOM_REGEX.find(url)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let { return it }
+        var loc: String? = url
+        var hops = 0
+        while (!loc.isNullOrBlank() && hops < 4) {
+            val c = runCatching {
+                (URL(loc).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false; connectTimeout = 8_000; readTimeout = 8_000
+                }
+            }.getOrNull() ?: break
+            val next = c.getHeaderField("Location")
+            c.disconnect()
+            ROOM_REGEX.find(next ?: "")?.groupValues?.getOrNull(1)?.toLongOrNull()?.let { return it }
+            loc = next; hops++
+        }
+        return null
+    }
+
     /** 拉弹幕配置: 鉴权 token 与 wss 主机列表; 失败返回 null(调用方走兜底主机)。 */
     fun danmuInfo(roomId: Long): DanmuInfo? = runCatching {
         val api = "https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo?id=$roomId"
@@ -33,7 +60,10 @@ object DanmakuApi {
         c.connectTimeout = 8_000; c.readTimeout = 8_000
         val body = c.inputStream.bufferedReader().readText(); c.disconnect()
         val root = JSONObject(body)
-        if (root.optInt("code", -1) != 0) return@runCatching null
+        if (root.optInt("code", -1) != 0) {
+            DiagLog.i("弹幕配置失败 room=$roomId code=${root.optInt("code")}")
+            return@runCatching null
+        }
         val data = root.optJSONObject("data") ?: return@runCatching null
         val token = data.optString("token", "")
         val arr = data.optJSONArray("host_list")
@@ -45,6 +75,7 @@ object DanmakuApi {
             if (host.isNotBlank()) hosts += DanmuHost(host, port)
         }
         if (hosts.isEmpty()) hosts += DanmuHost("broadcastlv.chat.bilibili.com", 443)
+        DiagLog.i("弹幕配置成功 room=$roomId hosts=${hosts.size}")
         DanmuInfo(token, hosts)
     }.getOrNull()
 
@@ -53,10 +84,11 @@ object DanmakuApi {
      * @param color 十进制 RGB 颜色, 默认白。
      */
     fun send(roomId: Long, msg: String, color: Long = 0xFFFFFFL): SendResult {
-        if (!BiliAccount.loggedIn) return SendResult.NotLoggedIn
-        val csrf = BiliAccount.csrf() ?: return SendResult.NotLoggedIn
+        if (!BiliAccount.loggedIn) { DiagLog.i("弹幕发送未登录 room=$roomId"); return SendResult.NotLoggedIn }
+        val csrf = BiliAccount.csrf() ?: run { DiagLog.i("弹幕发送缺 csrf room=$roomId"); return SendResult.NotLoggedIn }
         val trimmed = msg.trim()
         if (trimmed.isEmpty()) return SendResult.Failure(-1, "空内容")
+        DiagLog.i("弹幕发送 room=$roomId len=${trimmed.length}")
         return runCatching {
             val form = mapOf(
                 "roomid" to roomId.toString(),
@@ -82,12 +114,16 @@ object DanmakuApi {
             val root = runCatching { JSONObject(body) }.getOrNull()
             val respCode = root?.optInt("code", code) ?: code
             val respMsg = root?.optString("message", "") ?: ""
+            DiagLog.i("弹幕发送结果 code=$respCode msg=$respMsg")
             when {
                 respCode == 0 -> SendResult.Success
                 respCode == -101 -> SendResult.NotLoggedIn
                 else -> SendResult.Failure(respCode, respMsg)
             }
-        }.getOrElse { SendResult.Failure(-1, it.message ?: "网络错误") }
+        }.getOrElse {
+            DiagLog.i("弹幕发送异常: ${it.message}")
+            SendResult.Failure(-1, it.message ?: "网络错误")
+        }
     }
 
     private fun getConnection(api: String, method: String = "GET"): HttpURLConnection {

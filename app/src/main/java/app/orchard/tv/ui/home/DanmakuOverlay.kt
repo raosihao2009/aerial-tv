@@ -8,9 +8,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.spacedBy
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -33,11 +35,14 @@ import androidx.compose.ui.unit.sp
 import app.orchard.tv.apps.danmaku.DanmakuClient
 import app.orchard.tv.apps.danmaku.DanmakuListener
 import app.orchard.tv.apps.danmaku.DanmakuMsg
+import app.orchard.tv.apps.danmaku.DanmakuApi
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /** 一条已分配轨道的弹幕(Compose 层)。 */
@@ -71,8 +76,13 @@ fun DanmakuOverlay(sourceUrl: String?) {
     val topFreeAt = remember { LongArray(TOP_TRACKS) }
     val bottomFreeAt = remember { LongArray(BOTTOM_TRACKS) }
     val nextId = remember { mutableLongStateOf(1L) }
-    val roomId = roomIdFromUrl(sourceUrl)
+    var roomId by remember { mutableStateOf<Long?>(null) }
     var showSend by remember { mutableStateOf(false) }
+
+    // 房间号在 IO 线程解析; 短链跟随跳转, 不在主线程阻塞。
+    LaunchedEffect(sourceUrl) {
+        roomId = withContext(Dispatchers.IO) { DanmakuApi.resolveRoomId(sourceUrl) }
+    }
 
     val onDanmaku: (DanmakuMsg) -> Unit = remember {
         { msg ->
@@ -95,21 +105,19 @@ fun DanmakuOverlay(sourceUrl: String?) {
         }
     }
 
-    DisposableEffect(sourceUrl, AerialSettings.danmakuOn) {
+    DisposableEffect(roomId, AerialSettings.danmakuOn) {
         clientRef.value?.stop(); clientRef.value = null
         entries.clear()
         var client: DanmakuClient? = null
-        if (AerialSettings.danmakuOn) {
-            val roomId = roomIdFromUrl(sourceUrl)
-            if (roomId != null) {
-                val listener = object : DanmakuListener {
-                    override fun onDanmaku(msg: DanmakuMsg) = onDanmaku(msg)
-                    override fun onState(state: String) {}
-                }
-                client = DanmakuClient(roomId, listener)
-                clientRef.value = client
-                client!!.start()
+        if (AerialSettings.danmakuOn && roomId != null) {
+            val rid = roomId
+            val listener = object : DanmakuListener {
+                override fun onDanmaku(msg: DanmakuMsg) = onDanmaku(msg)
+                override fun onState(state: String) {}
             }
+            client = DanmakuClient(rid!!, listener)
+            clientRef.value = client
+            client!!.start()
         }
         onDispose { client?.stop(); clientRef.value = null }
     }
@@ -131,18 +139,42 @@ fun DanmakuOverlay(sourceUrl: String?) {
                 else -> RollingDm(entry, containerW)
             }
         }
-        if (AerialSettings.danmakuOn && roomId != null) {
-            Pressable(
-                onClick = { showSend = true },
-                modifier = Modifier.align(Alignment.BottomEnd),
-            ) { state ->
-                Box(
-                    Modifier
-                        .padding(10.dp)
-                        .background(Palette.Fill)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                ) {
-                    BasicText("发", style = Type.Headline.copy(color = if (state.focused) Palette.OnFocus else Palette.Label))
+        // 右下角: 先放弹幕开关(预览界面直接可切, 不必进设置); 开启后再出现发送按钮。
+        Column(
+            Modifier.align(Alignment.BottomEnd),
+            verticalArrangement = spacedBy(10.dp),
+        ) {
+            if (roomId != null) {
+                Pressable(
+                    onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
+                    modifier = Modifier,
+                ) { state ->
+                    Box(
+                        Modifier
+                            .padding(10.dp)
+                            .background(Palette.Fill)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        BasicText(
+                            if (AerialSettings.danmakuOn) "弹幕开" else "弹幕关",
+                            style = Type.Headline.copy(color = if (state.focused) Palette.OnFocus else Palette.Label),
+                        )
+                    }
+                }
+            }
+            if (AerialSettings.danmakuOn && roomId != null) {
+                Pressable(
+                    onClick = { showSend = true },
+                    modifier = Modifier,
+                ) { state ->
+                    Box(
+                        Modifier
+                            .padding(10.dp)
+                            .background(Palette.Fill)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        BasicText("发", style = Type.Headline.copy(color = if (state.focused) Palette.OnFocus else Palette.Label))
+                    }
                 }
             }
         }
@@ -228,12 +260,6 @@ private fun freeTrack(freeAt: LongArray, now: Long): Int {
     }
     freeAt[best] = now + 9_000_000_000L
     return best
-}
-
-private fun roomIdFromUrl(url: String?): Long? {
-    if (url.isNullOrBlank()) return null
-    val m = Regex("live\\.bilibili\\.com/(\\d+)").find(url) ?: return null
-    return m.groupValues.getOrNull(1)?.toLongOrNull()
 }
 
 private fun lerp(from: Float, to: Float, fraction: Float): Float = from + (to - from) * fraction

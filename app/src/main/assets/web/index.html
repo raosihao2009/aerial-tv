@@ -598,6 +598,7 @@
   .live-stage .dm-send button { flex: none; height: 38px; padding: 0 16px; border-radius: 10px; border: 0;
     background: var(--accent, #2e7df6); color: #fff; font-size: 14px; font-weight: 600; }
   .live-stage .dm-send button:disabled { opacity: .45; }
+  .live-stage .dm-err { margin-top: 6px; font-size: 12px; color: #e5484d; min-height: 16px; }
   /* 播放器下方一行: 居左名称+直播标, 居右声音/弹幕按钮。 */
   .live-stage .stage-meta { display: flex; align-items: center; margin-top: 10px; padding: 0 2px; }
   .live-card .phead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 15px 16px 0; }
@@ -965,7 +966,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1347;
+const PAGE_VER = 1348;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -1962,6 +1963,7 @@ Object.assign(EXTRA.zh, {
   live_preview: '直播预览',
   danmaku: '弹幕',
   danmaku_placeholder: '发一条弹幕…',
+  danmaku_login: '请先在电视端扫码登录 B 站账号',
   send: '发送',
   sheet_name_h: '卡片名称',
   sheet_name_desc: '改成你想在电视上看到的名字，留空恢复「{name}」。',
@@ -2016,6 +2018,7 @@ Object.assign(EXTRA.en, {
   live_preview: 'Live preview',
   danmaku: 'Danmaku',
   danmaku_placeholder: 'Say something…',
+  danmaku_login: 'Log in to Bilibili on the TV first',
   send: 'Send',
   sheet_name_h: 'Card name',
   sheet_name_desc: 'The name shown on the TV. Leave it empty to restore “{name}”.',
@@ -2275,12 +2278,13 @@ const Danmaku = {
     this.enabled = dmPrefBool('danmakuOn', false);
     this.layer = layer;
     this.roomId = dmRoomId(url);
-    if (this.attachedUrl !== url) { this.attachedUrl = url; this.restart(); }
+    this.attachedUrl = url;
+    this.restart();
   },
   detach() {
     this.closeWs(); this.clearHeartbeat();
     if (this.layer) this.layer.innerHTML = '';
-    this.layer = null; this.roomId = null;
+    this.layer = null; this.roomId = null; this.attachedUrl = null;
   },
   toggle() {
     this.enabled = !this.enabled;
@@ -2289,14 +2293,16 @@ const Danmaku = {
   },
   restart() {
     this.closeWs(); this.clearHeartbeat();
-    if (!this.enabled || !this.roomId) return;
+    if (!this.enabled) return;
     this.connect();
   },
   async connect() {
     try {
-      const r = await fetch(base + 'api/bili/danmu-info?room=' + this.roomId);
+      const q = new URLSearchParams({ url: this.attachedUrl || '' });
+      const r = await fetch(base + 'api/bili/danmu-info?' + q);
       const info = await r.json();
       if (!info.ok) return;
+      if (info.room) this.roomId = info.room;
       const hosts = info.hosts || [];
       const h = hosts[0] || { host: 'broadcastlv.chat.bilibili.com', wssPort: 443 };
       const ws = new WebSocket('wss://' + h.host + ':' + h.wssPort + '/sub');
@@ -2399,12 +2405,13 @@ const Danmaku = {
     return words.some(function (w) { return w && m.text.indexOf(w) >= 0; });
   },
   async send(msg) {
-    if (!this.roomId) return false;
-    const fd = new URLSearchParams({ roomid: String(this.roomId), msg: msg });
+    const fd = new URLSearchParams({ msg: msg, url: this.attachedUrl || '' });
+    if (this.roomId) fd.set('roomid', String(this.roomId));
     try {
       const r = await fetch(base + 'api/bili/danmu-send', { method: 'POST', body: fd });
-      const j = await r.json(); return !!j.ok;
-    } catch (e) { return false; }
+      const j = await r.json();
+      return { ok: !!j.ok, reason: j.reason || '', code: j.code };
+    } catch (e) { return { ok: false, reason: '网络错误', code: -1 }; }
   }
 };
 function dmPrefBool(k, d) { return state && state[k] != null ? !!state[k] : d; }
@@ -3362,7 +3369,13 @@ function renderLive() {
     // 弹幕开关: 接 B 站直播间弹幕; 未登录可看, 发送需登录。
     const dan = mkMetaBtn(t('danmaku'), false);
     dan.btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg>';
-    const syncDanBtn = () => { dan.wrap.classList.toggle('on', Danmaku.enabled); dan.wrap.setAttribute('aria-checked', String(Danmaku.enabled)); };
+    const syncDanBtn = () => {
+      dan.wrap.classList.toggle('on', Danmaku.enabled);
+      dan.wrap.setAttribute('aria-checked', String(Danmaku.enabled));
+      if (dmSendWrap) dmSendWrap.style.display = Danmaku.enabled ? '' : 'none';
+      if (dmErrWrap) dmErrWrap.style.display = Danmaku.enabled ? '' : 'none';
+    };
+    let dmSendWrap = null, dmErrWrap = null;
     dan.wrap.onclick = e => { e.stopPropagation(); Danmaku.toggle(); syncDanBtn(); };
     // 自动播放开关: 选择记本地, 下次进入沿用。
     let autoOn = localStorage.getItem('liveAutoPlay') !== '0';
@@ -3377,15 +3390,28 @@ function renderLive() {
     refresh.wrap.onclick = e => { e.stopPropagation(); startPlayback(true); };
     metaRight.append(mute.wrap, dan.wrap, auto.wrap, refresh.wrap);
     stageMeta.append(metaRight);
-    // 弹幕发送条: 输入框 + 发送钮; 未登录发送会被原生代理拒回。
+    // 弹幕发送条: 输入框 + 发送钮; 未登录/被风控由原生代理回原因, 红字回显。
     const dmSend = el('div', 'dm-send');
     const dmInput = el('input'); dmInput.placeholder = t('danmaku_placeholder') || '发一条弹幕…'; dmInput.maxLength = 30;
     const dmSendBtn = el('button'); dmSendBtn.type = 'button'; dmSendBtn.textContent = t('send') || '发送';
-    const doSend = () => { const v = dmInput.value.trim(); if (!v) return; Danmaku.send(v).then(ok => { if (ok) dmInput.value = ''; }); };
+    const dmErr = el('div', 'dm-err');
+    const doSend = () => {
+      const v = dmInput.value.trim(); if (!v) return;
+      dmSendBtn.disabled = true; dmErr.textContent = '';
+      Danmaku.send(v).then(res => {
+        dmSendBtn.disabled = false;
+        if (res.ok) { dmInput.value = ''; return; }
+        dmErr.textContent = res.reason === 'login'
+          ? (t('danmaku_login') || '')
+          : (res.reason || '发送失败');
+      });
+    };
     dmSendBtn.onclick = doSend;
     dmInput.addEventListener('keydown', e => { if (e.key === 'Enter') doSend(); });
     dmSend.append(dmInput, dmSendBtn);
     stage.appendChild(stageBox); stage.appendChild(stageMeta); stage.appendChild(dmSend);
+    stage.appendChild(dmErr);
+    dmSendWrap = dmSend; dmErrWrap = dmErr;
     card.appendChild(stage);
     if (playingSrc.bili !== false && playingSrc.status !== 0) {
       const dcls = playingSrc.status === 2 ? 'off' : 'onlive';
