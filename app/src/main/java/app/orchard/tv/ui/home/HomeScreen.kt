@@ -414,6 +414,8 @@ fun HomeScreen(
     // 全灭待机壁纸态: 预览位退回壁纸、不起流; 轮询到开播源后由预览侧自动唤醒复位。
     val liveIdleState = remember { mutableStateOf(false) }
     var liveMenuOpen by remember { mutableStateOf(false) }
+    // 弹幕设置浮层是否开着: 开着期间二级菜单不定时自动收起。
+    var dmPanelOpen by remember { mutableStateOf(false) }
     var liveMoving by remember { mutableStateOf(false) }
     // ccFromLiveMenu 已移到 ViewModel
     val liveStatusTickState = remember { mutableStateOf(0) }
@@ -539,6 +541,7 @@ fun HomeScreen(
         lastKeyTime = lastKeyTime,
         channelPreviewVisible = channelPreviewVisible,
         liveMenuOpen = liveMenuOpen,
+        dmPanelOpen = dmPanelOpen,
         liveMoving = liveMoving,
         liveReadyState = liveReadyState,
         vm = vm,
@@ -1851,7 +1854,10 @@ fun HomeScreen(
             },
             onDismiss = { DiagLog.i("控制中心调试: 直播菜单关闭"); vm.overlay = Overlay.None },
             onMenuOpenChange = { liveMenuOpen = it },
+            onDmPanelChange = { dmPanelOpen = it },
             onMovingChange = { liveMoving = it },
+            homeDmBarVisible = overlay == Overlay.None && channelPreviewVisible &&
+                focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0,
             onOpenControlCenter = { vm.ccFromLiveMenu = true; vm.overlay = Overlay.ControlCenter() },
             controlCenterOpen = overlay is Overlay.ControlCenter,
             // 个性化面板、家长密码、儿童与长辈模式盖在菜单上: 菜单里的卡片不能趁机亮起来。
@@ -1936,18 +1942,19 @@ private fun LiveUiAutoHideEffect(
     lastKeyTime: Long,
     channelPreviewVisible: Boolean,
     liveMenuOpen: Boolean,
+    dmPanelOpen: Boolean,
     liveMoving: Boolean,
     liveReadyState: State<Boolean>,
     vm: HomeViewModel,
 ) {
     val liveReady = liveReadyState.value
-    LaunchedEffect(focusedPkg, overlay, vm.uiHidden, lastKeyTime, channelPreviewVisible, liveMenuOpen, liveMoving, liveReady, vm) {
+    LaunchedEffect(focusedPkg, overlay, vm.uiHidden, lastKeyTime, channelPreviewVisible, liveMenuOpen, dmPanelOpen, liveMoving, liveReady, vm) {
         if (channelPreviewVisible && focusedPkg in AerialSettings.liveAppPackages && overlay == Overlay.None && !vm.uiHidden && liveReady) {
             delay(10_000)
             onUiHiddenChange(true)
         }
-        // 二级菜单打开时也10秒自动隐藏（上下文菜单/移动模式时不自动隐藏）
-        if (overlay is Overlay.LiveSourceMenu && !liveMenuOpen && !liveMoving) {
+        // 二级菜单打开时也10秒自动隐藏（上下文菜单/移动模式/弹幕设置浮层开启时不自动隐藏）
+        if (overlay is Overlay.LiveSourceMenu && !liveMenuOpen && !liveMoving && !dmPanelOpen) {
             delay(10_000)
             vm.overlay = Overlay.None
             onUiHiddenChange(true)

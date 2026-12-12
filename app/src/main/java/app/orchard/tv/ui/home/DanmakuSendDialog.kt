@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -69,6 +70,8 @@ fun DanmakuSendDialog(
     val scope = rememberCoroutineScope()
     val loggedIn = BiliAccount.loggedIn
     val focusRequester = remember { FocusRequester() }
+    val cancelReq = remember { FocusRequester() }
+    val sendReq = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(visible) {
@@ -128,6 +131,7 @@ fun DanmakuSendDialog(
                     onValueChange = { if (it.length <= 30) text = it },
                     modifier = Modifier
                         .focusRequester(focusRequester)
+                        .focusProperties { down = cancelReq }
                         .widthIn(min = 260.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Palette.Fill)
@@ -138,7 +142,11 @@ fun DanmakuSendDialog(
                 )
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-                    Pressable(onClick = onDismiss) { state ->
+                    Pressable(
+                        onClick = onDismiss,
+                        focusRequester = cancelReq,
+                        modifier = Modifier.focusProperties { right = sendReq; up = focusRequester },
+                    ) { state ->
                         Box(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
                             androidx.compose.foundation.text.BasicText("取消", style = Type.Headline.copy(color = if (state.focused) Palette.OnFocus else Palette.Label))
                         }
@@ -162,6 +170,8 @@ fun DanmakuSendDialog(
                             }
                         },
                         enabled = !sending,
+                        focusRequester = sendReq,
+                        modifier = Modifier.focusProperties { left = cancelReq; up = focusRequester },
                     ) { state ->
                         Box(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
                             androidx.compose.foundation.text.BasicText(

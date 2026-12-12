@@ -620,6 +620,16 @@ object AerialSettings {
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("danmaku_block_bottom", on) }
     }
 
+    /** 屏蔽四态单选: 一次写定顶部/底部两路是否屏蔽。 */
+    fun chooseDanmakuBlock(top: Boolean, bottom: Boolean) {
+        danmakuBlockTop = top
+        danmakuBlockBottom = bottom
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putBoolean("danmaku_block_top", top)
+            putBoolean("danmaku_block_bottom", bottom)
+        }
+    }
+
     fun chooseDanmakuBlockColor(on: Boolean) {
         danmakuBlockColor = on
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("danmaku_block_color", on) }
