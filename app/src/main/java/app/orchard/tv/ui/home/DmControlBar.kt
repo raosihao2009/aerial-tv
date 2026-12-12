@@ -87,18 +87,13 @@ internal fun DmControlBar(
     LaunchedEffect(showSend) { onShowSendChange(showSend) }
 
     Box(Modifier.fillMaxSize()) {
-        // 顶部胶囊行: 仅 B 站流; 控制中心打开时与之一并隐藏。
+        // 顶部胶囊行: 弹幕按钮按 visible 组合; 控制中心打开时整条与胶囊一并隐藏。
+        // 胶囊/时钟的显隐(预览隐藏、菜单淡入)由 trailingSlot 自带图层负责, 不在此整体压 alpha。
         Row(
             Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 28.dp, end = 42.dp)
-                .graphicsLayer {
-                    alpha = when {
-                        controlCenterOpen -> 0f
-                        visible -> 1f
-                        else -> 0f
-                    }
-                },
+                .graphicsLayer { alpha = if (controlCenterOpen) 0f else 1f },
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
