@@ -403,12 +403,12 @@ fun LiveSourceMenu(
                     if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_UP && e.type == KeyEventType.KeyDown) {
                         val fi = sources.indexOfFirst { it.id == focusedId }
                         val isTopRow = fi >= 0 && fi < columns
-                        if (isTopRow && menuForId == null && movingId == null) {
+                        if (isTopRow && menuForId == null && movingId == null && !dmPanelOpen) {
                             runCatching { pillFocus.requestFocus() }
                             return@onPreviewKeyEvent true
                         }
                     }
-                    if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_MENU && e.type == KeyEventType.KeyUp && menuForId == null && movingId == null && !ignoreMenuKeyUp) {
+                    if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_MENU && e.type == KeyEventType.KeyUp && menuForId == null && movingId == null && !dmPanelOpen && !ignoreMenuKeyUp) {
                         requester(focusedId).requestFocus()
                         // 锁定主页时, 菜单键也不再开卡片上下文菜单(同长按)
                         if (!onHomeLocked()) sources.find { it.id == focusedId }?.let { menuForId = it.id }
@@ -488,6 +488,7 @@ fun LiveSourceMenu(
                         focusRequester = dmToggleReq,
                         right = dmSettingsReq,
                         down = requester(focusedId),
+                        enabled = !dmPanelOpen,
                         onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
                     )
                     DmPill(
@@ -498,6 +499,7 @@ fun LiveSourceMenu(
                         left = dmToggleReq,
                         right = dmSendReq,
                         down = requester(focusedId),
+                        enabled = !dmPanelOpen,
                         onClick = { dmPanelOpen = true },
                     )
                     DmPill(
@@ -507,6 +509,7 @@ fun LiveSourceMenu(
                         left = dmSettingsReq,
                         right = pillFocus,
                         down = requester(focusedId),
+                        enabled = !dmPanelOpen,
                         onClick = { if (dmRoomId != null) showSend = true },
                     )
                 }
@@ -514,7 +517,7 @@ fun LiveSourceMenu(
                     now = java.time.LocalDateTime.now(),
                     network = network,
                     showTime = false,
-                    enabled = menuForId == null && movingId == null && !controlCenterOpen && !justOpened,
+                    enabled = menuForId == null && movingId == null && !dmPanelOpen && !controlCenterOpen && !justOpened,
                     focusRequester = pillFocus,
                     onFocused = { pillHasFocus = it },
                     onClick = { onOpenControlCenter() },
@@ -711,7 +714,7 @@ fun LiveSourceMenu(
                         // justOpened期间只有当前直播卡片可聚焦, 其他卡片disabled, 让Compose自动聚焦到它
                         // 淡出期间(visible 已经变 false 但还看得见)必须保持可聚焦,
                         // 否则焦点在这一刻被放掉, 淡出的同时也看得见卡片缩小
-                        enabled = menuForId == null && (visible || alpha > 0.02f) && !controlCenterOpen &&
+                        enabled = menuForId == null && !dmPanelOpen && (visible || alpha > 0.02f) && !controlCenterOpen &&
                             !returnToPill && (!justOpened || source.id == currentId),
                         moving = movingId == source.id,
                         onFocused = { focusedId = source.id; Sounds.focusMoved() },
@@ -986,10 +989,12 @@ private fun DmPill(
     left: FocusRequester? = null,
     right: FocusRequester? = null,
     down: FocusRequester? = null,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Pressable(
         onClick = onClick,
+        enabled = enabled,
         focusRequester = focusRequester,
         focusedScale = 1.08f,
         label = label,
