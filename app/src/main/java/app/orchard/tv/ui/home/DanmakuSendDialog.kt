@@ -1,5 +1,6 @@
 package app.orchard.tv.ui.home
 
+import android.view.KeyEvent as NativeKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -9,6 +10,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -72,11 +75,13 @@ fun DanmakuSendDialog(
     val focusRequester = remember { FocusRequester() }
     val cancelReq = remember { FocusRequester() }
     val sendReq = remember { FocusRequester() }
+    val rootFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(visible) {
         if (visible) {
             withFrameNanos { }
+            runCatching { rootFocus.requestFocus() }
             runCatching { focusRequester.requestFocus() }
             keyboard?.show()
         }
@@ -92,7 +97,15 @@ fun DanmakuSendDialog(
             Modifier
                 .fillMaxSize()
                 .dismissOnTap(onDismiss)
-                .background(Color.Black.copy(alpha = 0.45f)),
+                .background(Color.Black.copy(alpha = 0.45f))
+                .focusRequester(rootFocus)
+                .focusable(true)
+                .focusProperties {
+                    up = FocusRequester.Cancel
+                    down = FocusRequester.Cancel
+                    left = FocusRequester.Cancel
+                    right = FocusRequester.Cancel
+                },
             contentAlignment = Alignment.Center,
         ) {
             Column(
