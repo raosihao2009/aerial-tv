@@ -664,20 +664,14 @@ internal fun SliderRow(
     // the drag handler below is made once and outlives this composition's values.
     val atLevel by rememberUpdatedState(level)
     val doStep by rememberUpdatedState(onStep)
-    // 撞边声只响一下: 停在端点后继续按(或按住)不再重复"嗒", 离开端点再回来才算新的一次撞击。
-    var bumpedEdge by remember { mutableStateOf(0) }
     val step = { by: Int ->
         val edge = when {
             by > 0 && atLevel >= 0.999f -> 1
             by < 0 && atLevel <= 0.001f -> -1
             else -> 0
         }
-        if (edge != 0) {
-            if (bumpedEdge != edge) { Sounds.limit(); bumpedEdge = edge }
-        } else {
-            bumpedEdge = 0
-            Sounds.step()
-        }
+        // 到顶/到底每按一次放一次碰边声; 未到端点走步进声。
+        if (edge != 0) Sounds.limit() else Sounds.step()
         doStep(by)
     }
     val stepCount by rememberUpdatedState(steps.coerceAtLeast(1))

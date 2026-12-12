@@ -776,7 +776,8 @@ fun HomeScreen(
         }
         // 守卫: 焦点已落在直播预览载体卡上时, 浮层关闭不要再把焦点拉回普通应用卡,
         // 避免远程切流后焦点被拽走、手机端跟着跳回应用菜单首页。
-        val onLivePreview = focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0
+        // 例外: 从右上角控制中心按钮(pillFocused)打开的, 关闭后应回按钮, 不钉回载体卡。
+        val onLivePreview = focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !pillFocused
         if (onLivePreview) {
             // 浮层刚关闭那一帧焦点可能还挂在浮层残留项上, 不能凭残留 focusedKey 直接放手:
             // 焦点重搜的空档会被右上角首页胶囊抢走(#718)。先解除恢复按住窗口, 再补帧把
@@ -1860,7 +1861,7 @@ fun HomeScreen(
                             if (key != null && apps.indexOfFirst { it.key == key } in 0 until columns) down = requester(key)
                         }
                         .graphicsLayer {
-                            alpha = (1f - (saverLike * 2f).coerceIn(0f, 1f)) * pillAlpha
+                            alpha = (1f - (saverLike * 2f).coerceIn(0f, 1f))
                             compositingStrategy = CompositingStrategy.ModulateAlpha
                         },
                     onFocused = { gained ->
