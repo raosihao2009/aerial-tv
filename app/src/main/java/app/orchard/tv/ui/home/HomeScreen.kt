@@ -1557,76 +1557,6 @@ fun HomeScreen(
 
 
 
-        // The pill holds only the network and Control Center. The time joins it once the clock
-        // above the top row has scrolled away, so the screen never shows the time twice. The small
-        // clock on the right puts the time and weather just left of the pill.
-        Row(
-            Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 28.dp, end = metrics.margin - 14.dp)
-                .graphicsLayer {
-                    alpha = when {
-                        overlay is Overlay.ControlCenter -> 0f
-                        channelPreviewVisible && vm.uiHidden && focusedPkg in AerialSettings.liveAppPackages -> 0f
-                        else -> 1f
-                    }
-                },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (!AerialSettings.largeClock && AerialSettings.clockRight) {
-                CornerClock(
-                    now = now,
-                    modifier = Modifier
-                        .diagLayer("clock")
-                        .padding(end = 14.dp)
-                        .graphicsLayer {
-                            alpha = 1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f)
-                            compositingStrategy = CompositingStrategy.ModulateAlpha
-                        },
-                    toSaver = { saverLike },
-                    saving = vm.screensaverVisible,
-                )
-            }
-            StatusPill(
-                now = now,
-                network = { vm.network },
-                showTime = if (dragged) pastShelf else inGrid,
-                // 恢复窗口里按钮也要可聚焦: 从按钮打开的控制中心关掉后就回按钮, 否则会在
-                // 这一两帧里谁都没有焦点。卡片排在前面, 从卡片打开时焦点搜索仍先命中卡片。
-                enabled = (gridEnabled || restoreHold) && moving == null && initialFocusDone,
-                focusRequester = pillRequester,
-                modifier = Modifier
-                    .diagLayer("pill")
-                    // Down goes back to the top-row tile Up came from, not to the nearest one,
-                    // which under the pill is the last of the row (issue #703).
-                    .focusProperties {
-                        val key = focusedKey
-                        if (key != null && apps.indexOfFirst { it.key == key } in 0 until columns) down = requester(key)
-                    }
-                    .graphicsLayer {
-                        alpha = 1f - (saverLike * 2f).coerceIn(0f, 1f)
-                        // No offscreen buffer: it would cut the focused pill's 8% growth to a box.
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
-                    },
-                onFocused = { gained ->
-                    DiagLog.i("直播菜单调试: 首页胶囊焦点 gained=$gained focusedKey=$focusedKey overlay=$overlay")
-                    // The window hands its first focus to the top-most control; the top row is where Home starts.
-                    if (gained) {
-                        if (focusedKey == null) {
-                            if (apps.isNotEmpty()) focusApp(0)
-                        } else {
-                            pillFocused = true
-                        }
-                    }
-                },
-                onClick = {
-                    // A tap focuses the pill and opens Control Center in the same frame, before
-                    // onFocused hears of it: note it here so focus comes back to the pill.
-                    pillFocused = true
-                    vm.overlay = Overlay.ControlCenter()
-                },
-            )
-        }
 
         // 移动提示也走 GlassToast: 和其他磨砂提示同一套从屏底滑上来、滑下去
         val touch = LocalConfiguration.current.touchscreen != Configuration.TOUCHSCREEN_NOTOUCH
@@ -1872,6 +1802,69 @@ fun HomeScreen(
             onGlobalToast = { msg -> vm.showToast(msg) },
             onHomeLocked = { vm.noteHomeLocked() },
             network = { vm.network },
+        )
+
+        // 一级菜单弹幕三按钮: 与控制中心胶囊同属一级焦点体系, 排在胶囊左侧; 浮层/弹窗随此组件。
+        val homeDmSource = remember(vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
+            vm.liveSources.firstOrNull { it.id == (vm.pendingLiveSourceId ?: vm.currentLiveSourceId) }
+        }
+        DmControlBar(
+            visible = overlay == Overlay.None && channelPreviewVisible &&
+                focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0,
+            danmakuLive = homeDmSource?.isBilibiliStream == true,
+            sourceUrl = homeDmSource?.url,
+            controlCenterOpen = overlay is Overlay.ControlCenter,
+            rightNeighbor = pillRequester,
+            trailingSlot = {
+                if (!AerialSettings.largeClock && AerialSettings.clockRight) {
+                    CornerClock(
+                        now = now,
+                        modifier = Modifier
+                            .diagLayer("clock")
+                            .padding(end = 14.dp)
+                            .graphicsLayer {
+                                alpha = 1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f)
+                                compositingStrategy = CompositingStrategy.ModulateAlpha
+                            },
+                        toSaver = { saverLike },
+                        saving = vm.screensaverVisible,
+                    )
+                }
+                StatusPill(
+                    now = now,
+                    network = { vm.network },
+                    showTime = if (dragged) pastShelf else inGrid,
+                    enabled = (gridEnabled || restoreHold) && moving == null && initialFocusDone,
+                    focusRequester = pillRequester,
+                    modifier = Modifier
+                        .diagLayer("pill")
+                        .focusProperties {
+                            val key = focusedKey
+                            if (key != null && apps.indexOfFirst { it.key == key } in 0 until columns) down = requester(key)
+                        }
+                        .graphicsLayer {
+                            val uiHiddenPill = channelPreviewVisible && vm.uiHidden && focusedPkg in AerialSettings.liveAppPackages
+                            alpha = (1f - (saverLike * 2f).coerceIn(0f, 1f)) * if (uiHiddenPill) 0f else 1f
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        },
+                    onFocused = { gained ->
+                        DiagLog.i("直播菜单调试: 首页胶囊焦点 gained=$gained focusedKey=$focusedKey overlay=$overlay")
+                        if (gained) {
+                            if (focusedKey == null) {
+                                if (apps.isNotEmpty()) focusApp(0)
+                            } else {
+                                pillFocused = true
+                            }
+                        }
+                    },
+                    onClick = {
+                        pillFocused = true
+                        vm.overlay = Overlay.ControlCenter()
+                    },
+                )
+            },
+            onDmPanelChange = { dmPanelOpen = it },
+            onShowSendChange = { dmSendOpen = it },
         )
 
         ControlCenter(

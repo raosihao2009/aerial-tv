@@ -60,8 +60,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -189,19 +187,8 @@ fun LiveSourceMenu(
     // 弹幕常驻区(直播菜单网格屏顶部): 作用于当前预览源; 仅 B 站流显示入口。
     val currentSource = sources.find { it.id == currentId }
     val danmakuLive = currentSource?.isBilibiliStream == true
-    var dmRoomId by remember(currentId) { mutableStateOf<Long?>(null) }
     var dmPanelOpen by remember { mutableStateOf(false) }
     var showSend by remember { mutableStateOf(false) }
-    // 设置窗气泡尾巴指向「弹幕设置」胶囊中心: root 坐标差值换算成相对窗口左缘的 Dp。
-    val dmSettingsCenter = remember { mutableStateOf(0f) }
-    val dmPanelLeft = remember { mutableStateOf(0f) }
-    val dmToggleReq = remember { FocusRequester() }
-    val dmSettingsReq = remember { FocusRequester() }
-    val dmSendReq = remember { FocusRequester() }
-    val dmPanelFirst = remember { FocusRequester() }
-    LaunchedEffect(currentId, currentSource?.url) {
-        dmRoomId = withContext(Dispatchers.IO) { DanmakuApi.resolveRoomId(currentSource?.url) }
-    }
     var ignoreMenuKeyUp by remember { mutableStateOf(true) }
     LaunchedEffect(bannerMsg) {
         // 4 秒: 这条要读两个专名(「源名」+「在看的源名」), 2.5 秒读不完, 和预览胶囊统一。
@@ -222,12 +209,8 @@ fun LiveSourceMenu(
             showSend = false
         }
     }
-    // 退出弹幕设置窗口后, 焦点回到「弹幕设置」胶囊; 开启态上报上级, 期间二级菜单不定时关闭。
-    LaunchedEffect(dmPanelOpen) {
-        onDmPanelChange(dmPanelOpen)
-        if (!dmPanelOpen && visible) runCatching { dmSettingsReq.requestFocus() }
-    }
-    // 发弹幕弹窗开启态上报上级: 期间二级菜单不定时自动收起。
+    // 弹幕浮层/弹窗开启态上报上级: 期间二级菜单不定时自动收起。
+    LaunchedEffect(dmPanelOpen) { onDmPanelChange(dmPanelOpen) }
     LaunchedEffect(showSend) { onShowSendChange(showSend) }
     val requesters = remember { HashMap<String, FocusRequester>() }
     fun requester(id: String) = requesters.getOrPut(id) { FocusRequester() }
@@ -491,79 +474,8 @@ fun LiveSourceMenu(
                     toSaver = { 1f - alpha },
                 )
             }
-            // 顶部行: 弹幕常驻胶囊(仅 B 站流) + 控制中心 StatusPill
-            Row(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 28.dp, end = 42.dp)
-                    .graphicsLayer {
-                        this.alpha = when {
-                            controlCenterOpen -> 0f
-                            visible -> alpha
-                            homeDmBarVisible -> 1f
-                            else -> 0f
-                        }
-                    },
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if ((visible || homeDmBarVisible) && danmakuLive) {
-                    DmPill(
-                        glyph = Glyph.Switches,
-                        label = "弹幕",
-                        trailing = if (AerialSettings.danmakuOn) "开" else "关",
-                        focusRequester = dmToggleReq,
-                        right = dmSettingsReq,
-                        down = requester(focusedId),
-                        enabled = !dmPanelOpen,
-                        onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
-                    )
-                    Box(
-                        Modifier.onGloballyPositioned {
-                            dmSettingsCenter.value = it.positionInRoot().x + it.size.width / 2f
-                        },
-                    ) {
-                        DmPill(
-                            glyph = Glyph.Sliders,
-                            label = "弹幕设置",
-                            focusRequester = dmSettingsReq,
-                            left = dmToggleReq,
-                            right = dmSendReq,
-                            down = requester(focusedId),
-                            enabled = !dmPanelOpen,
-                            lit = dmPanelOpen,
-                            onClick = { dmPanelOpen = true },
-                        )
-                    }
-                    DmPill(
-                        glyph = Glyph.Pencil,
-                        label = "发弹幕",
-                        focusRequester = dmSendReq,
-                        left = dmSettingsReq,
-                        right = pillFocus,
-                        down = requester(focusedId),
-                        enabled = !dmPanelOpen,
-                        onClick = { if (dmRoomId != null) showSend = true },
-                    )
-                }
-                if (visible) {
-                    StatusPill(
-                        now = java.time.LocalDateTime.now(),
-                        network = network,
-                        showTime = false,
-                        enabled = menuForId == null && movingId == null && !dmPanelOpen && !controlCenterOpen && !justOpened,
-                        focusRequester = pillFocus,
-                        onFocused = { pillHasFocus = it },
-                        onClick = { onOpenControlCenter() },
-                        modifier = Modifier.focusProperties {
-                            up = FocusRequester.Cancel
-                            right = FocusRequester.Cancel
-                            left = if (danmakuLive) dmSendReq else requester(focusedId)
-                            down = requester(focusedId)
-                        },
-                    )
-                }
-            }
+            // 控制中心 StatusPill 与弹幕三按钮合流: 由 DmControlBar 的 trailingSlot 挂载,
+            // 弹幕按钮排在胶囊左侧, 不再各自靠右对齐导致重叠。
             // 绝对定位每个卡片，带位置动画（完全照搬一级菜单 GridMetrics）
             // 行Y坐标逻辑（对齐 HomeScreen.topRowY）:
             //   双排: 底行贴 baseline, 上行 = 底行 - pitchY
@@ -932,219 +844,38 @@ fun LiveSourceMenu(
                 }
             }
 
-            // 弹幕设置浮层: 从网格屏顶部常驻「弹幕设置」展开, 档位/屏蔽复用既有行组件
-            // 只在直播菜单可见时组合: 退回一级菜单不留透明浮层/弹窗, 也不把焦点漏给隐藏胶囊。
-            if ((visible || homeDmBarVisible) && dmPanelOpen) {
-                LaunchedEffect(Unit) { dmPanelFirst.requestFocus() }
-                Column(
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 42.dp, bottom = 60.dp)
-                        .width(260.dp)
-                        .onGloballyPositioned { dmPanelLeft.value = it.positionInRoot().x }
-                        .bubbleGlass(
-                            corner = 20.dp,
-                            tailHalf = 9.dp,
-                            tailHeight = 12.dp,
-                            tailOnTop = true,
-                            tailX = { with(density) { (dmSettingsCenter.value - dmPanelLeft.value).toDp() } },
-                        )
-                        .padding(8.dp)
-                        .verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
-                    ) {
-                        GlyphIcon(Glyph.Sliders, Color.White, 18.dp)
-                        Spacer(Modifier.width(10.dp))
-                        BasicText(
-                            "弹幕设置",
-                            style = TextStyle(Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold),
+            // 弹幕三按钮 + 设置浮层 + 发送弹窗: 与一级菜单共用 DmControlBar。
+            DmControlBar(
+                visible = visible,
+                danmakuLive = danmakuLive,
+                sourceUrl = currentSource?.url,
+                controlCenterOpen = controlCenterOpen,
+                downTo = requester(focusedId),
+                rightNeighbor = pillFocus,
+                trailingSlot = {
+                    if (visible) {
+                        StatusPill(
+                            now = java.time.LocalDateTime.now(),
+                            network = network,
+                            showTime = false,
+                            enabled = menuForId == null && movingId == null && !dmPanelOpen && !controlCenterOpen && !justOpened,
+                            focusRequester = pillFocus,
+                            onFocused = { pillHasFocus = it },
+                            onClick = { onOpenControlCenter() },
+                            modifier = Modifier
+                                .graphicsLayer { this.alpha = if (controlCenterOpen) 0f else alpha }
+                                .focusProperties {
+                                    up = FocusRequester.Cancel
+                                    right = FocusRequester.Cancel
+                                    left = requester(focusedId)
+                                    down = requester(focusedId)
+                                },
                         )
                     }
-                    val areaOptions = listOf(10, 25, 50, 75, 100)
-                    val areaIdx = areaOptions.indexOf(AerialSettings.danmakuArea).coerceAtLeast(0)
-                    val speedNames = listOf("极慢", "较慢", "适中", "较快", "极快")
-                    DmSectionTitle("显示区域")
-                    SliderRow(
-                        glyph = Glyph.Move,
-                        label = "显示区域",
-                        level = areaIdx / 4f,
-                        value = "${AerialSettings.danmakuArea}%",
-                        steps = 4,
-                        onStep = { by ->
-                            val n = (areaIdx + by).coerceIn(0, 4)
-                            AerialSettings.chooseDanmakuArea(areaOptions[n])
-                        },
-                        focusRequester = dmPanelFirst,
-                        onClick = {},
-                    )
-                    DmSectionTitle("不透明度")
-                    SliderRow(
-                        glyph = Glyph.EyeSlash,
-                        label = "不透明度",
-                        level = (AerialSettings.danmakuOpacity - 20) / 80f,
-                        value = "${AerialSettings.danmakuOpacity}%",
-                        steps = 16,
-                        onStep = { by -> AerialSettings.chooseDanmakuOpacity(AerialSettings.danmakuOpacity + by * 5) },
-                        onClick = {},
-                    )
-                    DmSectionTitle("字体大小")
-                    SliderRow(
-                        glyph = Glyph.Av,
-                        label = "字体大小",
-                        level = (AerialSettings.danmakuFont - 50) / 150f,
-                        value = "${AerialSettings.danmakuFont}%",
-                        steps = 15,
-                        onStep = { by -> AerialSettings.chooseDanmakuFont(AerialSettings.danmakuFont + by * 10) },
-                        onClick = {},
-                    )
-                    DmSectionTitle("弹幕速度")
-                    SliderRow(
-                        glyph = Glyph.Speaker,
-                        label = "弹幕速度",
-                        level = (AerialSettings.danmakuSpeed - 1) / 4f,
-                        value = speedNames[(AerialSettings.danmakuSpeed - 1).coerceIn(0, 4)],
-                        steps = 4,
-                        onStep = { by -> AerialSettings.chooseDanmakuSpeed(AerialSettings.danmakuSpeed + by) },
-                        onClick = {},
-                    )
-                    DmSectionTitle("屏蔽")
-                    DanmakuBlockGrid()
-                }
-            }
-            DanmakuSendDialog(visible = (visible || homeDmBarVisible) && showSend, roomId = dmRoomId, onDismiss = { showSend = false })
-        }
-    }
-}
-
-/** 屏蔽四态选项: (顶部, 底部) 两路是否屏蔽。 */
-private data class BlockOption(val label: String, val top: Boolean, val bottom: Boolean)
-
-private val dmBlockOptions = listOf(
-    BlockOption("不屏蔽", false, false),
-    BlockOption("顶部和底部", true, true),
-    BlockOption("顶部", true, false),
-    BlockOption("底部", false, true),
-)
-
-/** 屏蔽单选网格: 两列两行, 选中态加深底色。 */
-@Composable
-private fun DanmakuBlockGrid() {
-    val cur = AerialSettings.danmakuBlockTop to AerialSettings.danmakuBlockBottom
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        dmBlockOptions.chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { opt ->
-                    val selected = opt.top to opt.bottom == cur
-                    BlockChip(
-                        label = opt.label,
-                        selected = selected,
-                        modifier = Modifier.width(104.dp),
-                        onClick = { AerialSettings.chooseDanmakuBlock(opt.top, opt.bottom) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** 屏蔽单选胶囊: 选中 FillStrong 底 + 勾, 未选中 Fill 底。 */
-@Composable
-private fun BlockChip(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Pressable(onClick = onClick, modifier = modifier, label = label) { state ->
-        val bg by animateColorAsState(
-            when {
-                state.focused -> Palette.Focus
-                selected -> Palette.FillStrong
-                else -> Palette.Fill
-            },
-            tween(140, easing = Motion.EaseOut), label = "block-chip-bg",
-        )
-        val fg = if (state.focused) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
-        Row(
-            Modifier
-                .clip(RoundedCornerShape(14.dp))
-                .drawBehind { drawRect(bg) }
-                .height(38.dp)
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (selected) GlyphIcon(Glyph.Check, fg, 16.dp)
-            BasicText(label, style = Type.Callout.copy(color = fg))
-        }
-    }
-}
-
-/** 设置面板分组小标题: 次要色, 占满行居左, 与档位行对齐。 */
-@Composable
-private fun DmSectionTitle(text: String) {
-    BasicText(
-        text,
-        style = Type.Callout.copy(color = Palette.SecondaryLabel, textAlign = TextAlign.Start),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 14.dp, top = 10.dp, bottom = 2.dp),
-    )
-}
-
-/** 顶部弹幕常驻胶囊: 与控制中心 StatusPill 同高同圆角, 横向焦点可导航。 */
-@Composable
-private fun DmPill(
-    glyph: Glyph,
-    label: String,
-    trailing: String? = null,
-    focusRequester: FocusRequester,
-    left: FocusRequester? = null,
-    right: FocusRequester? = null,
-    down: FocusRequester? = null,
-    enabled: Boolean = true,
-    lit: Boolean = false,
-    onClick: () -> Unit,
-) {
-    Pressable(
-        onClick = onClick,
-        enabled = enabled,
-        focusRequester = focusRequester,
-        focusedScale = 1.08f,
-        label = label,
-        modifier = Modifier.focusProperties {
-            up = FocusRequester.Cancel
-            this.left = left ?: FocusRequester.Cancel
-            this.right = right ?: FocusRequester.Cancel
-            this.down = down ?: FocusRequester.Cancel
-        },
-    ) { state ->
-        val active = state.focused || lit
-        val bg by animateColorAsState(
-            if (active) Palette.Focus else Palette.FillStrong,
-            tween(160, easing = Motion.EaseOut), label = "dm-pill-bg",
-        )
-        val fg = if (active) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
-        Row(
-            Modifier
-                .clip(RoundedCornerShape(50))
-                .drawBehind { drawRect(bg) }
-                .height(34.dp)
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            GlyphIcon(glyph, fg, 17.dp)
-            BasicText(label, style = Type.Callout.copy(color = fg))
-            if (trailing != null) {
-                BasicText(trailing, style = Type.Callout.copy(color = fg.copy(alpha = 0.6f)))
-            }
+                },
+                onDmPanelChange = { dmPanelOpen = it },
+                onShowSendChange = { showSend = it },
+            )
         }
     }
 }

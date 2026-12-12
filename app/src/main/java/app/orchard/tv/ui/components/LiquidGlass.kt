@@ -191,6 +191,7 @@ fun Modifier.bubbleGlass(
     tailX: () -> Dp,
     rim: Dp = 1.2.dp,
     tailOnTop: Boolean = false,
+    tailAtCenter: Boolean = false,
 ): Modifier = composed {
     val solid = Wallpapers.moves() && Wallpapers.filmGlassless && Wallpapers.frosted == null
     val latest = (if (Wallpapers.moves() && Wallpapers.filmGlassless) Wallpapers.filmFrost ?: Wallpapers.frosted else Wallpapers.frosted)
@@ -219,7 +220,9 @@ fun Modifier.bubbleGlass(
                 val h = size.height
                 val bodyTop = if (tailOnTop) tailPx else 0f
                 val bodyBottom = if (tailOnTop) h else (h - tailPx).coerceAtLeast(1f)
-                val tx = tailX().toPx().coerceIn(halfPx, (w - halfPx).coerceAtLeast(halfPx))
+                val centerX = w / 2f
+                val tx = if (tailAtCenter) centerX.coerceIn(halfPx, (w - halfPx).coerceAtLeast(halfPx))
+                    else tailX().toPx().coerceIn(halfPx, (w - halfPx).coerceAtLeast(halfPx))
                 val outline = Path().apply {
                     addSmoothRect(Rect(0f, bodyTop, w, bodyBottom), radius)
                     if (tailOnTop) {
