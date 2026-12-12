@@ -1,9 +1,13 @@
 package app.orchard.tv.ui.home
 
 import androidx.activity.compose.BackHandler
+import android.view.KeyEvent as NativeKeyEvent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,6 +81,8 @@ internal fun DmControlBar(
     dmSend: FocusRequester,
     downTo: FocusRequester? = null,
     rightNeighbor: FocusRequester? = null,
+    /** 按钮条入场透明度(跟随所在菜单淡入), 与控制中心胶囊同节奏。 */
+    barAlpha: Float = 1f,
     trailingSlot: @Composable () -> Unit = {},
     onDmPanelChange: (Boolean) -> Unit = {},
     onShowSendChange: (Boolean) -> Unit = {},
@@ -89,10 +95,9 @@ internal fun DmControlBar(
     val reqFont = remember { FocusRequester() }
     val reqSpeed = remember { FocusRequester() }
     val reqBlock = List(4) { remember { FocusRequester() } }
-    val panelRoot = remember { FocusRequester() }
-    // 设置胶囊在根 Box 的中心 x / 顶 y(px), 浮层据此把窗口中点对齐胶囊。
+    // 设置胶囊在根 Box 的中心 x / 底 y(px), 浮层据此把窗口中点对齐胶囊。
     var settingsCenterX by remember { mutableStateOf(0f) }
-    var settingsTop by remember { mutableStateOf(0f) }
+    var settingsBottom by remember { mutableStateOf(0f) }
 
     LaunchedEffect(sourceUrl) {
         dmRoomId = withContext(Dispatchers.IO) { DanmakuApi.resolveRoomId(sourceUrl) }
@@ -110,7 +115,7 @@ internal fun DmControlBar(
             Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 28.dp, end = 42.dp)
-                .graphicsLayer { alpha = if (controlCenterOpen) 0f else 1f },
+                .graphicsLayer { alpha = if (controlCenterOpen) 0f else barAlpha },
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -131,7 +136,7 @@ internal fun DmControlBar(
                     Modifier.onGloballyPositioned {
                         val r = it.boundsInRoot()
                         settingsCenterX = r.center.x
-                        settingsTop = r.top
+                        settingsBottom = r.bottom
                     },
                 ) {
                     DmPill(
@@ -168,7 +173,7 @@ internal fun DmControlBar(
                     .offset {
                         IntOffset(
                             (settingsCenterX - 130.dp.toPx()).roundToInt(),
-                            (settingsTop + 8.dp.toPx()).roundToInt(),
+                            (settingsBottom + 12.dp.toPx() + 2.dp.toPx()).roundToInt(),
                         )
                     }
                     .width(260.dp)
@@ -181,16 +186,24 @@ internal fun DmControlBar(
                         tailX = { 0.dp },
                     )
                     .consumeTaps()
+                    // 浮层内 BACK 第一下就关窗, 不依赖 BackHandler 回调栈, 避免被外层抢先吃掉。
+                    .onKeyEvent { e ->
+                        if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_BACK && e.type == KeyEventType.KeyDown) {
+                            dmPanelOpen = false
+                            true
+                        } else false
+                    }
                     .padding(14.dp)
                     .verticalScroll(rememberScrollState())
-                    .focusRequester(panelRoot)
-                    .focusable(true)
+                    // 根不可聚焦: 打开焦点直接落首个滑块; 仅保留导航边界 Cancel, 防止出浮层。
                     .focusProperties {
+                        canFocus = false
                         up = FocusRequester.Cancel
                         down = FocusRequester.Cancel
                         left = FocusRequester.Cancel
                         right = FocusRequester.Cancel
-                    },
+                    }
+                    .focusable(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 val areaOptions = listOf(10, 25, 50, 75, 100)
@@ -267,16 +280,15 @@ internal fun DmControlBar(
                     },
                     onClick = {},
                 )
-                DmSectionTitle("屏蔽")
+                DmSectionTitle("弹幕可见性")
                 DanmakuBlockGrid(reqBlock, reqSpeed)
             }
         }
 
-        // 浮层 Back 优先关闭; 打开时焦点先落根再到首个滑块。
+        // 浮层 Back 优先关闭; 打开时焦点直接落首个滑块。
         BackHandler(enabled = visible && dmPanelOpen) { dmPanelOpen = false }
         LaunchedEffect(visible, dmPanelOpen) {
             if (dmPanelOpen) {
-                runCatching { panelRoot.requestFocus() }
                 runCatching { dmPanelFirst.requestFocus() }
             }
         }
@@ -289,14 +301,14 @@ internal fun DmControlBar(
     }
 }
 
-/** 屏蔽四态选项: (顶部, 底部) 两路是否屏蔽。 */
+/** 可见性四态选项: (屏蔽顶部, 屏蔽底部)。上层存的仍是屏蔽位, 文案按可见语义呈现。 */
 private data class BlockOption(val label: String, val top: Boolean, val bottom: Boolean)
 
 private val dmBlockOptions = listOf(
-    BlockOption("不屏蔽", false, false),
-    BlockOption("顶部和底部", true, true),
-    BlockOption("顶部", true, false),
-    BlockOption("底部", false, true),
+    BlockOption("全部不可见", true, true),
+    BlockOption("全部可见", false, false),
+    BlockOption("顶部可见", false, true),
+    BlockOption("底部可见", true, false),
 )
 
 /** 屏蔽单选网格: 两列两行, 四格等宽充满, 焦点在格内闭环。 */
@@ -369,7 +381,7 @@ private fun BlockChip(
                 .height(38.dp)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.Center,
         ) {
             if (selected) GlyphIcon(Glyph.Check, fg, 16.dp)
             BasicText(label, style = Type.Callout.copy(color = fg))

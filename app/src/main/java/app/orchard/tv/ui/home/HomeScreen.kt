@@ -1469,7 +1469,7 @@ fun HomeScreen(
                             width = metrics.tileW,
                             height = metrics.tileH,
                             focusRequester = requester(app.key),
-                            focusUp = if (app.packageName in AerialSettings.liveAppPackages) dmToggleReq else null,
+                            focusUp = if (app.packageName in AerialSettings.liveAppPackages) pillRequester else null,
                             // 恢复窗口里只有"要回去的那张卡"可聚焦: 面板节点撤掉的那一帧,
                             // Compose 的焦点搜索只能落到它, 不会先落到首卡再被拉回来。
                             enabled = if (restoreHold) app.key == restoreKey else gridEnabled,
@@ -1954,7 +1954,7 @@ private fun LiveUiAutoHideEffect(
 ) {
     val liveReady = liveReadyState.value
     LaunchedEffect(focusedPkg, overlay, vm.uiHidden, lastKeyTime, channelPreviewVisible, liveMenuOpen, dmPanelOpen, dmSendOpen, liveMoving, liveReady, vm) {
-        if (channelPreviewVisible && focusedPkg in AerialSettings.liveAppPackages && overlay == Overlay.None && !vm.uiHidden && liveReady) {
+        if (channelPreviewVisible && focusedPkg in AerialSettings.liveAppPackages && overlay == Overlay.None && !vm.uiHidden && liveReady && !dmPanelOpen && !dmSendOpen) {
             delay(10_000)
             onUiHiddenChange(true)
         }
