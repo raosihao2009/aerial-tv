@@ -5,7 +5,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
-import android.view.KeyEvent as NativeKeyEvent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,8 +12,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -32,19 +34,19 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import app.orchard.tv.apps.danmaku.DanmakuApi
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.bubbleGlass
 import app.orchard.tv.ui.components.consumeTaps
-import app.orchard.tv.ui.components.dismissOnTap
 import app.orchard.tv.ui.control.SliderRow
 import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.GlyphIcon
@@ -88,6 +90,9 @@ internal fun DmControlBar(
     val reqSpeed = remember { FocusRequester() }
     val reqBlock = List(4) { remember { FocusRequester() } }
     val panelRoot = remember { FocusRequester() }
+    // 设置胶囊在根 Box 的中心 x / 顶 y(px), 浮层据此把窗口中点对齐胶囊。
+    var settingsCenterX by remember { mutableStateOf(0f) }
+    var settingsTop by remember { mutableStateOf(0f) }
 
     LaunchedEffect(sourceUrl) {
         dmRoomId = withContext(Dispatchers.IO) { DanmakuApi.resolveRoomId(sourceUrl) }
@@ -121,17 +126,26 @@ internal fun DmControlBar(
                     enabled = !dmPanelOpen,
                     onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
                 )
-                DmPill(
-                    glyph = Glyph.Sliders,
-                    label = "弹幕设置",
-                    focusRequester = dmSettings,
-                    left = dmToggle,
-                    right = dmSend,
-                    down = downTo,
-                    enabled = !dmPanelOpen,
-                    lit = dmPanelOpen,
-                    onClick = { dmPanelOpen = true },
-                )
+                // 设置胶囊: 记录其在根 Box 的位置, 浮层窗口中点据此对齐胶囊中心。
+                Box(
+                    Modifier.onGloballyPositioned {
+                        val r = it.boundsInRoot()
+                        settingsCenterX = r.center.x
+                        settingsTop = r.top
+                    },
+                ) {
+                    DmPill(
+                        glyph = Glyph.Sliders,
+                        label = "弹幕设置",
+                        focusRequester = dmSettings,
+                        left = dmToggle,
+                        right = dmSend,
+                        down = downTo,
+                        enabled = !dmPanelOpen,
+                        lit = dmPanelOpen,
+                        onClick = { dmPanelOpen = true },
+                    )
+                }
                 DmPill(
                     glyph = Glyph.Pencil,
                     label = "发弹幕",
@@ -146,125 +160,124 @@ internal fun DmControlBar(
             trailingSlot()
         }
 
-        // 弹幕设置浮层: 气泡三角在窗口上边中点, 与窗口一体化亮边。
+        // 设置浮层: 窗口中点对齐设置胶囊中心, 三角落在胶囊正下方。
         if (visible && dmPanelOpen) {
-            BackHandler(enabled = true) { dmPanelOpen = false }
-            LaunchedEffect(Unit) {
-                runCatching { panelRoot.requestFocus() }
-                runCatching { dmPanelFirst.requestFocus() }
-            }
-            Box(
+            Column(
                 Modifier
-                    .fillMaxSize()
-                    .dismissOnTap { dmPanelOpen = false }
+                    .align(Alignment.TopStart)
+                    .offset {
+                        IntOffset(
+                            (settingsCenterX - 130.dp.toPx()).roundToInt(),
+                            (settingsTop + 8.dp.toPx()).roundToInt(),
+                        )
+                    }
+                    .width(260.dp)
+                    .bubbleGlass(
+                        corner = 20.dp,
+                        tailHalf = 9.dp,
+                        tailHeight = 12.dp,
+                        tailOnTop = true,
+                        tailAtCenter = true,
+                        tailX = { 0.dp },
+                    )
+                    .consumeTaps()
+                    .padding(14.dp)
+                    .verticalScroll(rememberScrollState())
                     .focusRequester(panelRoot)
                     .focusable(true)
-                    .onPreviewKeyEvent { e ->
-                        // 拦截 UP, 焦点不逃逸到顶部按钮行/胶囊。
-                        if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_UP) true else false
-                    }
                     .focusProperties {
                         up = FocusRequester.Cancel
                         down = FocusRequester.Cancel
                         left = FocusRequester.Cancel
                         right = FocusRequester.Cancel
                     },
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Column(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(end = 42.dp, top = 64.dp)
-                        .width(260.dp)
-                        .bubbleGlass(
-                            corner = 20.dp,
-                            tailHalf = 9.dp,
-                            tailHeight = 12.dp,
-                            tailOnTop = true,
-                            tailAtCenter = true,
-                            tailX = { 0.dp },
-                        )
-                        .consumeTaps()
-                        .padding(14.dp)
-                        .verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    val areaOptions = listOf(10, 25, 50, 75, 100)
-                    val areaIdx = areaOptions.indexOf(AerialSettings.danmakuArea).coerceAtLeast(0)
-                    val speedNames = listOf("极慢", "较慢", "适中", "较快", "极快")
-                    DmSectionTitle("显示区域")
-                    SliderRow(
-                        glyph = Glyph.Move,
-                        label = "显示区域",
-                        level = areaIdx / 4f,
-                        value = "${AerialSettings.danmakuArea}%",
-                        steps = 4,
-                        onStep = { by ->
-                            val n = (areaIdx + by).coerceIn(0, 4)
-                            AerialSettings.chooseDanmakuArea(areaOptions[n])
-                        },
-                        focusRequester = dmPanelFirst,
-                        modifier = Modifier.focusProperties {
-                            up = FocusRequester.Cancel
-                            down = reqOpacity
-                            left = FocusRequester.Cancel
-                            right = FocusRequester.Cancel
-                        },
-                        onClick = {},
-                    )
-                    DmSectionTitle("不透明度")
-                    SliderRow(
-                        glyph = Glyph.EyeSlash,
-                        label = "不透明度",
-                        level = (AerialSettings.danmakuOpacity - 20) / 80f,
-                        value = "${AerialSettings.danmakuOpacity}%",
-                        steps = 80,
-                        onStep = { by -> AerialSettings.chooseDanmakuOpacity(AerialSettings.danmakuOpacity + by) },
-                        focusRequester = reqOpacity,
-                        modifier = Modifier.focusProperties {
-                            up = dmPanelFirst
-                            down = reqFont
-                            left = FocusRequester.Cancel
-                            right = FocusRequester.Cancel
-                        },
-                        onClick = {},
-                    )
-                    DmSectionTitle("字体大小")
-                    SliderRow(
-                        glyph = Glyph.Av,
-                        label = "字体大小",
-                        level = (AerialSettings.danmakuFont - 50) / 150f,
-                        value = "${AerialSettings.danmakuFont}%",
-                        steps = 150,
-                        onStep = { by -> AerialSettings.chooseDanmakuFont(AerialSettings.danmakuFont + by) },
-                        focusRequester = reqFont,
-                        modifier = Modifier.focusProperties {
-                            up = reqOpacity
-                            down = reqSpeed
-                            left = FocusRequester.Cancel
-                            right = FocusRequester.Cancel
-                        },
-                        onClick = {},
-                    )
-                    DmSectionTitle("弹幕速度")
-                    SliderRow(
-                        glyph = Glyph.Speaker,
-                        label = "弹幕速度",
-                        level = (AerialSettings.danmakuSpeed - 1) / 4f,
-                        value = speedNames[(AerialSettings.danmakuSpeed - 1).coerceIn(0, 4)],
-                        steps = 4,
-                        onStep = { by -> AerialSettings.chooseDanmakuSpeed(AerialSettings.danmakuSpeed + by) },
-                        focusRequester = reqSpeed,
-                        modifier = Modifier.focusProperties {
-                            up = reqFont
-                            down = reqBlock[0]
-                            left = FocusRequester.Cancel
-                            right = FocusRequester.Cancel
-                        },
-                        onClick = {},
-                    )
-                    DmSectionTitle("屏蔽")
-                    DanmakuBlockGrid(reqBlock, reqSpeed)
-                }
+                val areaOptions = listOf(10, 25, 50, 75, 100)
+                val areaIdx = areaOptions.indexOf(AerialSettings.danmakuArea).coerceAtLeast(0)
+                val speedNames = listOf("极慢", "较慢", "适中", "较快", "极快")
+                DmSectionTitle("显示区域")
+                SliderRow(
+                    glyph = Glyph.Move,
+                    label = "显示区域",
+                    level = areaIdx / 4f,
+                    value = "${AerialSettings.danmakuArea}%",
+                    steps = 4,
+                    onStep = { by ->
+                        val n = (areaIdx + by).coerceIn(0, 4)
+                        AerialSettings.chooseDanmakuArea(areaOptions[n])
+                    },
+                    focusRequester = dmPanelFirst,
+                    modifier = Modifier.focusProperties {
+                        up = FocusRequester.Cancel
+                        down = reqOpacity
+                        left = FocusRequester.Cancel
+                        right = FocusRequester.Cancel
+                    },
+                    onClick = {},
+                )
+                DmSectionTitle("不透明度")
+                SliderRow(
+                    glyph = Glyph.EyeSlash,
+                    label = "不透明度",
+                    level = (AerialSettings.danmakuOpacity - 20) / 80f,
+                    value = "${AerialSettings.danmakuOpacity}%",
+                    steps = 80,
+                    onStep = { by -> AerialSettings.chooseDanmakuOpacity(AerialSettings.danmakuOpacity + by) },
+                    focusRequester = reqOpacity,
+                    modifier = Modifier.focusProperties {
+                        up = dmPanelFirst
+                        down = reqFont
+                        left = FocusRequester.Cancel
+                        right = FocusRequester.Cancel
+                    },
+                    onClick = {},
+                )
+                DmSectionTitle("字体大小")
+                SliderRow(
+                    glyph = Glyph.Av,
+                    label = "字体大小",
+                    level = (AerialSettings.danmakuFont - 50) / 150f,
+                    value = "${AerialSettings.danmakuFont}%",
+                    steps = 150,
+                    onStep = { by -> AerialSettings.chooseDanmakuFont(AerialSettings.danmakuFont + by) },
+                    focusRequester = reqFont,
+                    modifier = Modifier.focusProperties {
+                        up = reqOpacity
+                        down = reqSpeed
+                        left = FocusRequester.Cancel
+                        right = FocusRequester.Cancel
+                    },
+                    onClick = {},
+                )
+                DmSectionTitle("弹幕速度")
+                SliderRow(
+                    glyph = Glyph.Speed,
+                    label = "弹幕速度",
+                    level = (AerialSettings.danmakuSpeed - 1) / 4f,
+                    value = speedNames[(AerialSettings.danmakuSpeed - 1).coerceIn(0, 4)],
+                    steps = 4,
+                    onStep = { by -> AerialSettings.chooseDanmakuSpeed(AerialSettings.danmakuSpeed + by) },
+                    focusRequester = reqSpeed,
+                    modifier = Modifier.focusProperties {
+                        up = reqFont
+                        down = reqBlock[0]
+                        left = FocusRequester.Cancel
+                        right = FocusRequester.Cancel
+                    },
+                    onClick = {},
+                )
+                DmSectionTitle("屏蔽")
+                DanmakuBlockGrid(reqBlock, reqSpeed)
+            }
+        }
+
+        // 浮层 Back 优先关闭; 打开时焦点先落根再到首个滑块。
+        BackHandler(enabled = visible && dmPanelOpen) { dmPanelOpen = false }
+        LaunchedEffect(visible, dmPanelOpen) {
+            if (dmPanelOpen) {
+                runCatching { panelRoot.requestFocus() }
+                runCatching { dmPanelFirst.requestFocus() }
             }
         }
 
@@ -292,8 +305,7 @@ private fun DanmakuBlockGrid(requesters: List<FocusRequester>, up: FocusRequeste
     val cur = AerialSettings.danmakuBlockTop to AerialSettings.danmakuBlockBottom
     Column(
         Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp),
+            .fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         dmBlockOptions.chunked(2).forEachIndexed { r, row ->

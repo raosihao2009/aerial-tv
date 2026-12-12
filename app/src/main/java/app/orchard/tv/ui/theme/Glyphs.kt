@@ -16,10 +16,12 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
@@ -33,7 +35,7 @@ import kotlin.math.roundToInt
  * closest to SF Symbols among icons an Android app may ship (SF Symbols are licensed for Apple
  * platforms only). Vector paths, rasterized at each UI size, in a square box.
  */
-enum class Glyph { Folder, Pencil, Wifi, Ethernet, Offline, Gear, Input, Speaker, SpeakerMuted, Switches, EyeSlash, Move, Info, Trash, ChevronRight, ChevronLeft, Check, Hdmi, Antenna, Av, Sun, Photo, Play, Bag, CloudSun, Calendar, Cast, Shield, Globe, Moon, Cloud, CloudRain, CloudLightRain, CloudHeavyRain, CloudStorm, CloudSnow, CloudFog, CloudBolt, Download, Power, Usb, Home, Kids, Sliders }
+enum class Glyph { Folder, Pencil, Wifi, Ethernet, Offline, Gear, Input, Speaker, SpeakerMuted, Switches, EyeSlash, Move, Info, Trash, ChevronRight, ChevronLeft, Check, Hdmi, Antenna, Av, Sun, Photo, Play, Bag, CloudSun, Calendar, Cast, Shield, Globe, Moon, Cloud, CloudRain, CloudLightRain, CloudHeavyRain, CloudStorm, CloudSnow, CloudFog, CloudBolt, Download, Power, Usb, Home, Kids, Sliders, Speed }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier, level: Float = 1f) {
@@ -69,6 +71,7 @@ private fun glyphPath(glyph: Glyph, level: Float): String? {
         Glyph.SpeakerMuted -> GlyphPaths.VOLUME_OFF
         Glyph.Switches -> SPECIAL_SWITCHES
         Glyph.Sliders -> SPECIAL_SLIDERS
+        Glyph.Speed -> SPECIAL_SPEED
         Glyph.EyeSlash -> GlyphPaths.VISIBILITY_OFF
         Glyph.Move -> GlyphPaths.OPEN_WITH
         Glyph.Folder -> GlyphPaths.FOLDER
@@ -110,6 +113,7 @@ private fun glyphPath(glyph: Glyph, level: Float): String? {
 /** Drawn geometry, not a Material path: these are laid out at the final pixel size. */
 private const val SPECIAL_SWITCHES = "@switches"
 private const val SPECIAL_SLIDERS = "@sliders"
+private const val SPECIAL_SPEED = "@speed"
 
 private fun DrawScope.drawGlyph(data: String?, color: Color) {
     val s = size.minDimension
@@ -120,6 +124,10 @@ private fun DrawScope.drawGlyph(data: String?, color: Color) {
         }
         SPECIAL_SLIDERS -> {
             drawPath(sliders.getOrPut(s) { slidersPath(s) }, color)
+            return
+        }
+        SPECIAL_SPEED -> {
+            drawSpeedDial(s, color)
             return
         }
         null -> return
@@ -225,4 +233,33 @@ private fun slidersPath(s: Float): Path {
         )
     }
     return path
+}
+
+/**
+ * 弹幕速度表盘: 上半弧刻度 + 斜向指针 + 圆心点, 表示滚动快慢。和音量喇叭无关。
+ * 描边按最终像素取整, 避免远看细成一段虚线。
+ */
+private fun DrawScope.drawSpeedDial(s: Float, color: Color) {
+    val stroke = kotlin.math.max(1f, kotlin.math.round(s * 0.083f))
+    val cx = s / 2f
+    val cy = s * 0.64f
+    val r = s * 0.33f
+    drawArc(
+        color = color,
+        startAngle = 180f,
+        sweepAngle = 180f,
+        useCenter = false,
+        topLeft = Offset(cx - r, cy - r),
+        size = Size(r * 2f, r * 2f),
+        style = Stroke(stroke),
+    )
+    val tip = Offset(cx + r * 0.62f, cy - r * 0.62f)
+    drawLine(
+        color = color,
+        start = Offset(cx, cy),
+        end = tip,
+        strokeWidth = stroke,
+        cap = StrokeCap.Round,
+    )
+    drawCircle(color, radius = stroke * 0.9f, center = Offset(cx, cy))
 }

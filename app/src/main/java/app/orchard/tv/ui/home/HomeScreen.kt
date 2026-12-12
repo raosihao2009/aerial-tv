@@ -921,7 +921,7 @@ fun HomeScreen(
         }
     }
 
-    BackHandler(enabled = overlay == Overlay.None && moving == null && !vm.uiHidden) {
+    BackHandler(enabled = overlay == Overlay.None && moving == null && !vm.uiHidden && !dmPanelOpen && !dmSendOpen) {
         // tvOS: Back from inside the grid returns to the top row; Back on the top row starts the
         // screensaver. A grid scrolled by touch counts as being inside it.
         val scrolled = dragged && scroll.value > 1f
@@ -932,7 +932,7 @@ fun HomeScreen(
     }
 
     // ===== 手动快速隐藏UI：10秒内按返回键立刻藏 =====
-    BackHandler(enabled = channelPreviewVisible && focusedPkg in AerialSettings.liveAppPackages && !vm.uiHidden && overlay == Overlay.None && moving == null) {
+    BackHandler(enabled = channelPreviewVisible && focusedPkg in AerialSettings.liveAppPackages && !vm.uiHidden && overlay == Overlay.None && moving == null && !dmPanelOpen && !dmSendOpen) {
         vm.uiHidden = true
     }
 
@@ -943,7 +943,7 @@ fun HomeScreen(
         vm.uiHidden = true // 关闭二级菜单后保持UI隐藏
     }
 
-    BackHandler(enabled = channelPreviewVisible && vm.uiHidden && overlay == Overlay.None && focusedPkg in AerialSettings.liveAppPackages) {
+    BackHandler(enabled = channelPreviewVisible && vm.uiHidden && overlay == Overlay.None && focusedPkg in AerialSettings.liveAppPackages && !dmPanelOpen && !dmSendOpen) {
         vm.uiHidden = false
     }
     BoxWithConstraints(
@@ -1812,7 +1812,7 @@ fun HomeScreen(
         }
         DmControlBar(
             visible = overlay == Overlay.None && channelPreviewVisible &&
-                focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0,
+                focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden,
             danmakuLive = homeDmSource?.isBilibiliStream == true,
             sourceUrl = homeDmSource?.url,
             controlCenterOpen = overlay is Overlay.ControlCenter,
