@@ -725,7 +725,8 @@ internal fun SliderRow(
             BasicText(
                 value,
                 style = Type.Headline.copy(color = fg, textAlign = TextAlign.End),
-                modifier = Modifier.widthIn(min = 28.dp),
+                // 数字区固定宽度, 进度条长度不随文案长短伸缩。
+                modifier = Modifier.width(56.dp),
             )
         }
     }
