@@ -339,8 +339,13 @@ fun LiveSourceMenu(
             returning -> {
                 // 从控制中心回来: 只把焦点交给按钮, 一次, 不循环, 也不点任何卡片。
                 showing = true
-                androidx.compose.runtime.withFrameNanos { }
-                runCatching { pillFocus.requestFocus() }
+                var tries = 0
+                while (tries < 4) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    runCatching { pillFocus.requestFocus() }
+                    if (pillHasFocus) break
+                    tries++
+                }
                 val got = pillHasFocus ||
                     kotlinx.coroutines.withTimeoutOrNull(600) { snapshotFlow { pillHasFocus }.first { it } } != null
                 app.orchard.tv.system.DiagLog.i(

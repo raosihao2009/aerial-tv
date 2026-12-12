@@ -1817,6 +1817,9 @@ fun HomeScreen(
             animationSpec = androidx.compose.animation.core.tween(200, easing = Motion.EaseOut),
             label = "pillAlpha",
         )
+        LaunchedEffect(pillVisible, channelPreviewVisible, vm.uiHidden, focusedRow) {
+            DiagLog.i("一级胶囊时序: pillVisible=$pillVisible preview=$channelPreviewVisible uiHidden=${vm.uiHidden} row=$focusedRow inLive=${focusedPkg in AerialSettings.liveAppPackages} overlay=$overlay")
+        }
         val homeDmSource = remember(vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
             vm.liveSources.firstOrNull { it.id == (vm.pendingLiveSourceId ?: vm.currentLiveSourceId) }
         }
