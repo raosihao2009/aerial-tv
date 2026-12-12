@@ -336,6 +336,9 @@ fun HomeScreen(
     val requesters = remember { HashMap<String, FocusRequester>() }
     fun requester(key: String) = requesters.getOrPut(key) { FocusRequester() }
     val pillRequester = remember { FocusRequester() }
+    val dmToggleReq = remember { FocusRequester() }
+    val dmSettingsReq = remember { FocusRequester() }
+    val dmSendReq = remember { FocusRequester() }
     val appContext = LocalContext.current
     val firmwareInputPanel = remember {
         SystemProbe.tclInputPanel(appContext) != null || SystemProbe.coocaaInputPanel(appContext) ||
@@ -1466,6 +1469,7 @@ fun HomeScreen(
                             width = metrics.tileW,
                             height = metrics.tileH,
                             focusRequester = requester(app.key),
+                            focusUp = if (app.packageName in AerialSettings.liveAppPackages) dmToggleReq else null,
                             // 恢复窗口里只有"要回去的那张卡"可聚焦: 面板节点撤掉的那一帧,
                             // Compose 的焦点搜索只能落到它, 不会先落到首卡再被拉回来。
                             enabled = if (restoreHold) app.key == restoreKey else gridEnabled,
@@ -1790,8 +1794,6 @@ fun HomeScreen(
             onDmPanelChange = { dmPanelOpen = it },
             onShowSendChange = { dmSendOpen = it },
             onMovingChange = { liveMoving = it },
-            homeDmBarVisible = overlay == Overlay.None && channelPreviewVisible &&
-                focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0,
             onOpenControlCenter = { vm.ccFromLiveMenu = true; vm.overlay = Overlay.ControlCenter() },
             controlCenterOpen = overlay is Overlay.ControlCenter,
             // 个性化面板、家长密码、儿童与长辈模式盖在菜单上: 菜单里的卡片不能趁机亮起来。
@@ -1814,6 +1816,10 @@ fun HomeScreen(
             danmakuLive = homeDmSource?.isBilibiliStream == true,
             sourceUrl = homeDmSource?.url,
             controlCenterOpen = overlay is Overlay.ControlCenter,
+            dmToggle = dmToggleReq,
+            dmSettings = dmSettingsReq,
+            dmSend = dmSendReq,
+            downTo = focusedKey?.let { requester(it) },
             rightNeighbor = pillRequester,
             trailingSlot = {
                 if (!AerialSettings.largeClock && AerialSettings.clockRight) {
@@ -1839,6 +1845,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .diagLayer("pill")
                         .focusProperties {
+                            left = dmSendReq
                             val key = focusedKey
                             if (key != null && apps.indexOfFirst { it.key == key } in 0 until columns) down = requester(key)
                         }

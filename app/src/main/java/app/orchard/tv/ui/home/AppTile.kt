@@ -179,6 +179,8 @@ fun AppTile(
     width: Dp,
     height: Dp,
     focusRequester: FocusRequester,
+    /** 方向键 Up 邻居(一级直播卡 → 弹幕按钮); null 走默认焦点搜索。 */
+    focusUp: FocusRequester? = null,
     enabled: Boolean,
     moving: Boolean,
     /** Extra opacity applied inside each drawing layer, without a layer around the whole tile. */
@@ -529,6 +531,7 @@ fun AppTile(
                 }
                 .focusProperties {
                     canFocus = enabled
+                    if (focusUp != null) up = focusUp
                     if (rowEnd) right = FocusRequester.Cancel
                 }
                 // 保留焦点节点, 只用 canFocus 排除: 改成 .focusable(false) 会把节点摘掉,

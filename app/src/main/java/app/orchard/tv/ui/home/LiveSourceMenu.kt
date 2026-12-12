@@ -150,8 +150,6 @@ fun LiveSourceMenu(
     onDmPanelChange: (Boolean) -> Unit = {},
     onShowSendChange: (Boolean) -> Unit = {},
     onMovingChange: (Boolean) -> Unit = {},
-    /** 一级菜单焦点停在第一排直播预览卡上: 此时顶部同样挂弹幕三按钮, 与控制中心按钮同显隐。 */
-    homeDmBarVisible: Boolean = false,
     onOpenControlCenter: () -> Unit = {},
     controlCenterOpen: Boolean = false,
     /**
@@ -189,6 +187,9 @@ fun LiveSourceMenu(
     val danmakuLive = currentSource?.isBilibiliStream == true
     var dmPanelOpen by remember { mutableStateOf(false) }
     var showSend by remember { mutableStateOf(false) }
+    val dmToggleReq = remember { FocusRequester() }
+    val dmSettingsReq = remember { FocusRequester() }
+    val dmSendReq = remember { FocusRequester() }
     var ignoreMenuKeyUp by remember { mutableStateOf(true) }
     LaunchedEffect(bannerMsg) {
         // 4 秒: 这条要读两个专名(「源名」+「在看的源名」), 2.5 秒读不完, 和预览胶囊统一。
@@ -658,6 +659,7 @@ fun LiveSourceMenu(
                         width = tileW,
                         height = tileH,
                         focusRequester = requester(source.id),
+                        focusUp = dmToggleReq,
                         // justOpened期间只有当前直播卡片可聚焦, 其他卡片disabled, 让Compose自动聚焦到它
                         // 淡出期间(visible 已经变 false 但还看得见)必须保持可聚焦,
                         // 否则焦点在这一刻被放掉, 淡出的同时也看得见卡片缩小
@@ -850,6 +852,9 @@ fun LiveSourceMenu(
                 danmakuLive = danmakuLive,
                 sourceUrl = currentSource?.url,
                 controlCenterOpen = controlCenterOpen,
+                dmToggle = dmToggleReq,
+                dmSettings = dmSettingsReq,
+                dmSend = dmSendReq,
                 downTo = requester(focusedId),
                 rightNeighbor = pillFocus,
                 trailingSlot = {
@@ -867,7 +872,7 @@ fun LiveSourceMenu(
                                 .focusProperties {
                                     up = FocusRequester.Cancel
                                     right = FocusRequester.Cancel
-                                    left = requester(focusedId)
+                                    left = dmSendReq
                                     down = requester(focusedId)
                                 },
                         )

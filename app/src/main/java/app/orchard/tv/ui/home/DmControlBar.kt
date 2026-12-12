@@ -63,6 +63,9 @@ internal fun DmControlBar(
     danmakuLive: Boolean,
     sourceUrl: String?,
     controlCenterOpen: Boolean,
+    dmToggle: FocusRequester,
+    dmSettings: FocusRequester,
+    dmSend: FocusRequester,
     downTo: FocusRequester? = null,
     rightNeighbor: FocusRequester? = null,
     trailingSlot: @Composable () -> Unit = {},
@@ -72,9 +75,6 @@ internal fun DmControlBar(
     var dmRoomId by remember(sourceUrl) { mutableStateOf<Long?>(null) }
     var dmPanelOpen by remember { mutableStateOf(false) }
     var showSend by remember { mutableStateOf(false) }
-    val dmToggleReq = remember { FocusRequester() }
-    val dmSettingsReq = remember { FocusRequester() }
-    val dmSendReq = remember { FocusRequester() }
     val dmPanelFirst = remember { FocusRequester() }
 
     LaunchedEffect(sourceUrl) {
@@ -82,7 +82,7 @@ internal fun DmControlBar(
     }
     LaunchedEffect(dmPanelOpen) {
         onDmPanelChange(dmPanelOpen)
-        if (!dmPanelOpen && visible) runCatching { dmSettingsReq.requestFocus() }
+        if (!dmPanelOpen && visible) runCatching { dmSettings.requestFocus() }
     }
     LaunchedEffect(showSend) { onShowSendChange(showSend) }
 
@@ -102,8 +102,9 @@ internal fun DmControlBar(
                     glyph = Glyph.Switches,
                     label = "弹幕",
                     trailing = if (AerialSettings.danmakuOn) "开" else "关",
-                    focusRequester = dmToggleReq,
-                    right = dmSettingsReq,
+                    focusRequester = dmToggle,
+                    left = downTo,
+                    right = dmSettings,
                     down = downTo,
                     enabled = !dmPanelOpen,
                     onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
@@ -111,9 +112,9 @@ internal fun DmControlBar(
                 DmPill(
                     glyph = Glyph.Sliders,
                     label = "弹幕设置",
-                    focusRequester = dmSettingsReq,
-                    left = dmToggleReq,
-                    right = dmSendReq,
+                    focusRequester = dmSettings,
+                    left = dmToggle,
+                    right = dmSend,
                     down = downTo,
                     enabled = !dmPanelOpen,
                     lit = dmPanelOpen,
@@ -122,8 +123,8 @@ internal fun DmControlBar(
                 DmPill(
                     glyph = Glyph.Pencil,
                     label = "发弹幕",
-                    focusRequester = dmSendReq,
-                    left = dmSettingsReq,
+                    focusRequester = dmSend,
+                    left = dmSettings,
                     right = rightNeighbor,
                     down = downTo,
                     enabled = !dmPanelOpen,
