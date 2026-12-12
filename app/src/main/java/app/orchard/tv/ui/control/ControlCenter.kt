@@ -648,7 +648,7 @@ private fun RoundButton(
  * and a sideways drag steps the level, [steps] steps across the width of the row.
  */
 @Composable
-private fun SliderRow(
+internal fun SliderRow(
     glyph: Glyph,
     /** For a screen reader, which shows no glyph: "Volume", "Brightness". */
     label: String,
@@ -656,6 +656,7 @@ private fun SliderRow(
     value: String,
     steps: Int,
     onStep: (Int) -> Unit,
+    focusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -682,6 +683,7 @@ private fun SliderRow(
     val stepCount by rememberUpdatedState(steps.coerceAtLeast(1))
     Pressable(
         onClick = onClick,
+        focusRequester = focusRequester,
         focusedScale = 1.03f,
         modifier = modifier.fillMaxWidth(),
         label = label,

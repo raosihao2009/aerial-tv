@@ -52,7 +52,6 @@ private data class DmEntry(
 private const val ROLL_TRACKS = 6
 private const val TOP_TRACKS = 2
 private const val BOTTOM_TRACKS = 2
-private const val TRACK_DP = 30
 private const val TOP_ROW = 12
 
 /**
@@ -124,29 +123,34 @@ fun DanmakuOverlay(sourceUrl: String?) {
 
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         val containerW = constraints.maxWidth.toFloat()
+        val containerH = constraints.maxHeight.toFloat()
+        // 显示区域: 弹幕只在纵向占比 area/100 的范围内排布轨道。
+        val areaFraction = (AerialSettings.danmakuArea / 100f).coerceIn(0.1f, 1f)
+        val availH = containerH * areaFraction
+        val rollTrackH = availH / ROLL_TRACKS
         entries.forEach { entry ->
             when (entry.mode) {
-                2 -> FixedDm(entry, trackTop = true)
-                3 -> FixedDm(entry, trackTop = false)
-                else -> RollingDm(entry, containerW)
+                2 -> FixedDm(entry, trackTop = true, availH = availH)
+                3 -> FixedDm(entry, trackTop = false, availH = availH)
+                else -> RollingDm(entry, containerW, rollTrackH)
             }
         }
     }
 }
 
-/** 滚动弹幕: 右→左横穿, 轨道垂直排布。 */
+/** 滚动弹幕: 右→左横穿, 轨道在可用区域内垂直均分排布。 */
 @Composable
-private fun RollingDm(entry: DmEntry, containerW: Float) {
+private fun RollingDm(entry: DmEntry, containerW: Float, trackHpx: Float) {
     val density = LocalDensity.current
     val speed = AerialSettings.danmakuSpeed
     val fontSize = fontSizeSp(AerialSettings.danmakuFont)
     val alpha = opacityAlpha(AerialSettings.danmakuOpacity)
-    val trackYPx = with(density) { (TOP_ROW + entry.track * TRACK_DP).dp.toPx() }
+    val trackYPx = with(density) { TOP_ROW.dp.toPx() } + entry.track * trackHpx
     var textW by remember { mutableStateOf(0f) }
     val anim = remember(entry.id) { Animatable(0f) }
     LaunchedEffect(entry.id) {
         anim.snapTo(0f)
-        val dur = when (speed) { 1 -> 15_000; 3 -> 6_000; else -> 10_000 }
+        val dur = speedDuration(speed)
         anim.animateTo(1f, infiniteRepeatable(tween(dur, easing = LinearEasing), RepeatMode.Restart))
     }
     val x = lerp(containerW, -textW, anim.value)
@@ -164,15 +168,18 @@ private fun RollingDm(entry: DmEntry, containerW: Float) {
     }
 }
 
-/** 顶部/底部固定弹幕: 停在对应轨道, 不滚动。 */
+/** 顶部/底部固定弹幕: 停在对应轨道, 不滚动; 轨道在可用区域内排上/下沿。 */
 @Composable
-private fun FixedDm(entry: DmEntry, trackTop: Boolean) {
+private fun FixedDm(entry: DmEntry, trackTop: Boolean, availH: Float) {
     val density = LocalDensity.current
     val fontSize = fontSizeSp(AerialSettings.danmakuFont)
     val alpha = opacityAlpha(AerialSettings.danmakuOpacity)
+    val trackCount = if (trackTop) TOP_TRACKS else BOTTOM_TRACKS
+    val rowH = availH / trackCount
     val trackYPx = with(density) {
-        val row = if (trackTop) TOP_ROW + entry.track * TRACK_DP else TRACK_DP + entry.track * TRACK_DP
-        row.dp.toPx()
+        val top = TOP_ROW.dp.toPx()
+        if (trackTop) top + entry.track * rowH
+        else availH - (entry.track + 1) * rowH
     }
     Box(Modifier.alpha(alpha).offset { IntOffset(0, trackYPx.roundToInt()) }.padding(horizontal = 8.dp)) {
         BasicText(
@@ -188,9 +195,17 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean) {
 
 // ---- 偏好档位映射 ----
 
-private fun fontSizeSp(level: Int): Int = when (level) { 1 -> 14; 3 -> 22; else -> 18 }
+/** 字号百分比 50~200, 基准 18sp。 */
+private fun fontSizeSp(pct: Int): Int = (18 * pct / 100f).roundToInt().coerceIn(9, 36)
 
-private fun opacityAlpha(level: Int): Float = when (level) { 1 -> 0.55f; 3 -> 1f; else -> 0.8f }
+/** 不透明度百分比 20~100 → alpha。 */
+private fun opacityAlpha(pct: Int): Float = (pct / 100f).coerceIn(0.2f, 1f)
+
+/** 速度 1~5: 极慢 16s → 极快 5s, 线性插值。 */
+private fun speedDuration(level: Int): Int {
+    val t = (level - 1) / 4f
+    return (16_000 - t * 11_000).toInt()
+}
 
 private fun dmColor(color: Long): androidx.compose.ui.graphics.Color =
     runCatching { androidx.compose.ui.graphics.Color(color.toInt()) }

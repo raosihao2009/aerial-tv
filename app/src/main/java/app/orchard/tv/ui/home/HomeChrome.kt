@@ -1558,7 +1558,7 @@ fun StatusPill(
         LaunchedEffect(state.focused) { onFocused(state.focused) }
         val net = network()
         val bg by animateColorAsState(
-            if (state.focused) Palette.Focus else Color.Transparent,
+            if (state.focused) Palette.Focus else Palette.Fill,
             tween(160, easing = Motion.EaseOut), label = "pill-bg",
         )
         val fg = if (state.focused) Palette.OnFocus else Color.White.copy(alpha = 0.9f)

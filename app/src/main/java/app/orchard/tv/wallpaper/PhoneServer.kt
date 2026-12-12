@@ -316,7 +316,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                         "danmakuBlockTop" -> { onMain { AerialSettings.chooseDanmakuBlockTop(on) }; true }
                         "danmakuBlockBottom" -> { onMain { AerialSettings.chooseDanmakuBlockBottom(on) }; true }
                         "danmakuBlockColor" -> { onMain { AerialSettings.chooseDanmakuBlockColor(on) }; true }
-                        "danmakuSpeed", "danmakuOpacity", "danmakuFont" -> {
+                        "danmakuSpeed", "danmakuOpacity", "danmakuFont", "danmakuArea" -> {
                             val v = f["value"]?.toIntOrNull()
                             if (v == null) false
                             else {
@@ -325,6 +325,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                                         "danmakuSpeed" -> AerialSettings.chooseDanmakuSpeed(v)
                                         "danmakuOpacity" -> AerialSettings.chooseDanmakuOpacity(v)
                                         "danmakuFont" -> AerialSettings.chooseDanmakuFont(v)
+                                        "danmakuArea" -> AerialSettings.chooseDanmakuArea(v)
                                     }
                                 }
                                 true
@@ -808,6 +809,7 @@ class PhoneServer private constructor(private val context: Context, private val 
             .put("danmakuSpeed", AerialSettings.danmakuSpeed)
             .put("danmakuOpacity", AerialSettings.danmakuOpacity)
             .put("danmakuFont", AerialSettings.danmakuFont)
+            .put("danmakuArea", AerialSettings.danmakuArea)
             .put("danmakuBlockTop", AerialSettings.danmakuBlockTop)
             .put("danmakuBlockBottom", AerialSettings.danmakuBlockBottom)
             .put("danmakuBlockColor", AerialSettings.danmakuBlockColor)

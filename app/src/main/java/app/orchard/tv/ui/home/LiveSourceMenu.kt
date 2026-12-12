@@ -77,6 +77,7 @@ import app.orchard.tv.system.Sounds
 import app.orchard.tv.ui.components.GlassToast
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.liquidGlass
+import app.orchard.tv.ui.control.SliderRow
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.wallpaper.Wallpapers
 import app.orchard.tv.ui.theme.Glyph
@@ -208,6 +209,10 @@ fun LiveSourceMenu(
             dmPanelOpen = false
             showSend = false
         }
+    }
+    // 退出弹幕设置窗口后, 焦点回到「弹幕设置」胶囊。
+    LaunchedEffect(dmPanelOpen) {
+        if (!dmPanelOpen && visible) runCatching { dmSettingsReq.requestFocus() }
     }
     val requesters = remember { HashMap<String, FocusRequester>() }
     fun requester(id: String) = requesters.getOrPut(id) { FocusRequester() }
@@ -494,7 +499,6 @@ fun LiveSourceMenu(
                     DmPill(
                         glyph = Glyph.Sliders,
                         label = "弹幕设置",
-                        trailing = "›",
                         focusRequester = dmSettingsReq,
                         left = dmToggleReq,
                         right = dmSendReq,
@@ -916,20 +920,48 @@ fun LiveSourceMenu(
                         style = TextStyle(Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold),
                         modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
                     )
-                    DmSectionTitle("速度")
-                    DanmakuTierRow(
-                        AerialSettings.danmakuSpeed, listOf(1 to "慢", 2 to "中", 3 to "快"),
-                        AerialSettings::chooseDanmakuSpeed, dmPanelFirst,
+                    val areaOptions = listOf(10, 25, 50, 75, 100)
+                    val areaIdx = areaOptions.indexOf(AerialSettings.danmakuArea).coerceAtLeast(0)
+                    val speedNames = listOf("极慢", "较慢", "适中", "较快", "极快")
+                    SliderRow(
+                        glyph = Glyph.Move,
+                        label = "显示区域",
+                        level = areaIdx / 4f,
+                        value = "${AerialSettings.danmakuArea}%",
+                        steps = 4,
+                        onStep = { by ->
+                            val n = (areaIdx + by).coerceIn(0, 4)
+                            AerialSettings.chooseDanmakuArea(areaOptions[n])
+                        },
+                        focusRequester = dmPanelFirst,
+                        onClick = {},
                     )
-                    DmSectionTitle("透明度")
-                    DanmakuTierRow(
-                        AerialSettings.danmakuOpacity, listOf(1 to "低", 2 to "中", 3 to "高"),
-                        AerialSettings::chooseDanmakuOpacity, null,
+                    SliderRow(
+                        glyph = Glyph.EyeSlash,
+                        label = "不透明度",
+                        level = (AerialSettings.danmakuOpacity - 20) / 80f,
+                        value = "${AerialSettings.danmakuOpacity}%",
+                        steps = 16,
+                        onStep = { by -> AerialSettings.chooseDanmakuOpacity(AerialSettings.danmakuOpacity + by * 5) },
+                        onClick = {},
                     )
-                    DmSectionTitle("字号")
-                    DanmakuTierRow(
-                        AerialSettings.danmakuFont, listOf(1 to "小", 2 to "中", 3 to "大"),
-                        AerialSettings::chooseDanmakuFont, null,
+                    SliderRow(
+                        glyph = Glyph.Av,
+                        label = "字体大小",
+                        level = (AerialSettings.danmakuFont - 50) / 150f,
+                        value = "${AerialSettings.danmakuFont}%",
+                        steps = 15,
+                        onStep = { by -> AerialSettings.chooseDanmakuFont(AerialSettings.danmakuFont + by * 10) },
+                        onClick = {},
+                    )
+                    SliderRow(
+                        glyph = Glyph.Speaker,
+                        label = "弹幕速度",
+                        level = (AerialSettings.danmakuSpeed - 1) / 4f,
+                        value = speedNames[(AerialSettings.danmakuSpeed - 1).coerceIn(0, 4)],
+                        steps = 4,
+                        onStep = { by -> AerialSettings.chooseDanmakuSpeed(AerialSettings.danmakuSpeed + by) },
+                        onClick = {},
                     )
                     DmSectionTitle("屏蔽")
                     DanmakuToggleRow("屏蔽顶部弹幕", AerialSettings.danmakuBlockTop) {
@@ -942,24 +974,6 @@ fun LiveSourceMenu(
             }
             DanmakuSendDialog(visible = visible && showSend, roomId = dmRoomId, onDismiss = { showSend = false })
         }
-    }
-}
-
-/** 弹幕档位行: 单选三档, 首档接焦点。 */
-@Composable
-private fun DanmakuTierRow(
-    current: Int,
-    options: List<Pair<Int, String>>,
-    onPick: (Int) -> Unit,
-    first: FocusRequester?,
-) {
-    options.forEachIndexed { index, (v, label) ->
-        MenuRow(
-            if (current == v) Glyph.Check else null,
-            label,
-            { onPick(v) },
-            focusRequester = if (index == 0) first else null,
-        )
     }
 }
 
@@ -1006,7 +1020,7 @@ private fun DmPill(
         },
     ) { state ->
         val bg by animateColorAsState(
-            if (state.focused) Palette.Focus else Color.Transparent,
+            if (state.focused) Palette.Focus else Palette.Fill,
             tween(160, easing = Motion.EaseOut), label = "dm-pill-bg",
         )
         val fg = if (state.focused) Palette.OnFocus else Color.White.copy(alpha = 0.9f)

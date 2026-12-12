@@ -264,12 +264,14 @@ object AerialSettings {
     // ---- 弹幕偏好 ----
     /** 弹幕总开关; 默认关, 不打扰观看。 */
     var danmakuOn by mutableStateOf(false); private set
-    /** 速度档: 1慢 2中 3快, 默认 2。 */
-    var danmakuSpeed by mutableIntStateOf(2); private set
-    /** 透明度档: 1低 2中 3高, 默认 2。 */
-    var danmakuOpacity by mutableIntStateOf(2); private set
-    /** 字号档: 1小 2中 3大, 默认 2。 */
-    var danmakuFont by mutableIntStateOf(2); private set
+    /** 速度档: 1极慢 2较慢 3适中 4较快 5极快, 默认 3。 */
+    var danmakuSpeed by mutableIntStateOf(3); private set
+    /** 不透明度: 20~100(%), 默认 80。 */
+    var danmakuOpacity by mutableIntStateOf(80); private set
+    /** 字号: 50~200(%), 默认 100。 */
+    var danmakuFont by mutableIntStateOf(100); private set
+    /** 显示区域: 10/25/50/75/100(%), 弹幕垂直占比, 默认 25。 */
+    var danmakuArea by mutableIntStateOf(25); private set
     /** 屏蔽顶部弹幕。 */
     var danmakuBlockTop by mutableStateOf(false); private set
     /** 屏蔽底部弹幕。 */
@@ -340,9 +342,11 @@ object AerialSettings {
         aerialQuality = AerialQuality.of(prefs.getString("aerial_quality", null))
         effects = Effects.of(prefs.getString("effects", null))
         danmakuOn = prefs.getBoolean("danmaku_on", false)
-        danmakuSpeed = prefs.getInt("danmaku_speed", 2).coerceIn(1, 3)
-        danmakuOpacity = prefs.getInt("danmaku_opacity", 2).coerceIn(1, 3)
-        danmakuFont = prefs.getInt("danmaku_font", 2).coerceIn(1, 3)
+        // 旧版 1~3 档位迁移到新值域: 速度 1/2/3→1/3/5, 透明度 1/2/3→55/80/100, 字号 1/2/3→70/100/130。
+        danmakuSpeed = run { val v = prefs.getInt("danmaku_speed", 3); if (v <= 3) when (v) { 1 -> 1; 2 -> 3; 3 -> 5; else -> 3 } else v.coerceIn(1, 5) }
+        danmakuOpacity = run { val v = prefs.getInt("danmaku_opacity", 80); if (v < 20) when (v) { 1 -> 55; 2 -> 80; 3 -> 100; else -> 80 } else v.coerceIn(20, 100) }
+        danmakuFont = run { val v = prefs.getInt("danmaku_font", 100); if (v < 50) when (v) { 1 -> 70; 2 -> 100; 3 -> 130; else -> 100 } else v.coerceIn(50, 200) }
+        danmakuArea = prefs.getInt("danmaku_area", 25).coerceIn(10, 100)
         danmakuBlockTop = prefs.getBoolean("danmaku_block_top", false)
         danmakuBlockBottom = prefs.getBoolean("danmaku_block_bottom", false)
         danmakuBlockColor = prefs.getBoolean("danmaku_block_color", false)
@@ -587,18 +591,23 @@ object AerialSettings {
     }
 
     fun chooseDanmakuSpeed(v: Int) {
-        danmakuSpeed = v.coerceIn(1, 3)
+        danmakuSpeed = v.coerceIn(1, 5)
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putInt("danmaku_speed", danmakuSpeed) }
     }
 
     fun chooseDanmakuOpacity(v: Int) {
-        danmakuOpacity = v.coerceIn(1, 3)
+        danmakuOpacity = v.coerceIn(20, 100)
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putInt("danmaku_opacity", danmakuOpacity) }
     }
 
     fun chooseDanmakuFont(v: Int) {
-        danmakuFont = v.coerceIn(1, 3)
+        danmakuFont = v.coerceIn(50, 200)
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putInt("danmaku_font", danmakuFont) }
+    }
+
+    fun chooseDanmakuArea(v: Int) {
+        danmakuArea = v.coerceIn(10, 100)
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putInt("danmaku_area", danmakuArea) }
     }
 
     fun chooseDanmakuBlockTop(on: Boolean) {

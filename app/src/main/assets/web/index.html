@@ -966,7 +966,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1354;
+const PAGE_VER = 1355;
 const pageVerCheck = (r) => {
   if (!r || !r.ver || String(r.ver) === String(PAGE_VER)) return;
   try {
@@ -2372,7 +2372,13 @@ const Danmaku = {
     item.style.opacity = dmOpacity();
     item.style.color = '#' + (m.color >>> 0).toString(16).padStart(6, '0');
     const track = this.freeTrack(m.mode);
-    item.style.top = (10 + track * 28) + 'px';
+    const availH = layer.clientHeight * dmAreaFraction();
+    const n = m.mode === 2 ? 2 : m.mode === 3 ? 2 : 6;
+    const rowH = availH / n;
+    const top = m.mode === 2 ? 10 + track * rowH
+      : m.mode === 3 ? availH - (track + 1) * rowH
+      : track * rowH;
+    item.style.top = top + 'px';
     layer.appendChild(item);
     if (m.mode === 1 || m.mode === 4) {
       const w = item.offsetWidth;
@@ -2416,9 +2422,23 @@ const Danmaku = {
 };
 function dmPrefBool(k, d) { return state && state[k] != null ? !!state[k] : d; }
 function dmPrefInt(k, d) { return state && state[k] != null ? state[k] : d; }
-function dmDuration() { return [15000, 10000, 6000][(dmPrefInt('danmakuSpeed', 2) - 1)] || 10000; }
-function dmFontPx() { return [14, 18, 22][(dmPrefInt('danmakuFont', 2) - 1)] || 18; }
-function dmOpacity() { return [0.55, 0.8, 1][(dmPrefInt('danmakuOpacity', 2) - 1)] || 0.8; }
+function dmDuration() {
+  const s = dmPrefInt('danmakuSpeed', 3);
+  const t = Math.max(0, Math.min(4, s - 1)) / 4;
+  return Math.round(16000 - t * 11000);
+}
+function dmFontPx() {
+  const pct = dmPrefInt('danmakuFont', 100);
+  return Math.round(18 * pct / 100);
+}
+function dmOpacity() {
+  const pct = dmPrefInt('danmakuOpacity', 80);
+  return Math.max(0.2, Math.min(1, pct / 100));
+}
+function dmAreaFraction() {
+  const a = dmPrefInt('danmakuArea', 25) / 100;
+  return Math.max(0.1, Math.min(1, a));
+}
 function dmPostSetting(key, value) {
   const fd = new URLSearchParams({ key: key, value: value, on: value === '1' ? '1' : '0' });
   fetch(base + 'api/setting', { method: 'POST', body: fd });
