@@ -7,6 +7,8 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateIntOffsetAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.focus.focusRequester
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
@@ -70,10 +73,13 @@ import app.orchard.tv.apps.LiveQualityOptions
 import app.orchard.tv.system.DiagLog
 import app.orchard.tv.system.Sounds
 import app.orchard.tv.ui.components.GlassToast
+import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.wallpaper.Wallpapers
 import app.orchard.tv.ui.theme.Glyph
+import app.orchard.tv.ui.theme.GlyphIcon
+import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -121,7 +127,7 @@ private fun liveSourceAppEntry(source: LiveSource, ctx: android.content.Context)
     )
 }
 
-private enum class LiveMenuPage { Main, Quality, Danmaku }
+private enum class LiveMenuPage { Main, Quality }
 
 @Composable
 fun LiveSourceMenu(
@@ -168,6 +174,19 @@ fun LiveSourceMenu(
     var movingId by remember { mutableStateOf<String?>(null) }
     var menuPage by remember { mutableStateOf(LiveMenuPage.Main) }
     var bannerMsg by remember { mutableStateOf<String?>(null) }
+    // 弹幕常驻区(直播菜单网格屏顶部): 作用于当前预览源; 仅 B 站流显示入口。
+    val currentSource = sources.find { it.id == currentId }
+    val danmakuLive = currentSource?.isBilibiliStream == true
+    var dmRoomId by remember(currentId) { mutableStateOf<Long?>(null) }
+    var dmPanelOpen by remember { mutableStateOf(false) }
+    var showSend by remember { mutableStateOf(false) }
+    val dmToggleReq = remember { FocusRequester() }
+    val dmSettingsReq = remember { FocusRequester() }
+    val dmSendReq = remember { FocusRequester() }
+    val dmPanelFirst = remember { FocusRequester() }
+    LaunchedEffect(currentId, currentSource?.url) {
+        dmRoomId = withContext(Dispatchers.IO) { DanmakuApi.resolveRoomId(currentSource?.url) }
+    }
     var ignoreMenuKeyUp by remember { mutableStateOf(true) }
     LaunchedEffect(bannerMsg) {
         // 4 秒: 这条要读两个专名(「源名」+「在看的源名」), 2.5 秒读不完, 和预览胶囊统一。
@@ -392,6 +411,7 @@ fun LiveSourceMenu(
                         true
                     } else if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_BACK && e.type == KeyEventType.KeyUp) {
                         when {
+                            dmPanelOpen -> { dmPanelOpen = false; true }
                             menuForId != null && menuPage != LiveMenuPage.Main -> {
                                 menuPage = LiveMenuPage.Main
                                 true
@@ -447,26 +467,61 @@ fun LiveSourceMenu(
                     toSaver = { 1f - alpha },
                 )
             }
-            // 控制中心（一级菜单同款 StatusPill）
-            StatusPill(
-                now = java.time.LocalDateTime.now(),
-                network = network,
-                showTime = false,
-                enabled = menuForId == null && movingId == null && !controlCenterOpen && !justOpened,
-                focusRequester = pillFocus,
-                onFocused = { pillHasFocus = it },
-                onClick = { onOpenControlCenter() },
-                modifier = Modifier
+            // 顶部行: 弹幕常驻胶囊(仅 B 站流) + 控制中心 StatusPill
+            Row(
+                Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 28.dp, end = 42.dp)
-                    .graphicsLayer { this.alpha = alpha }
-                    .focusProperties {
-                    up = FocusRequester.Cancel
-                    right = FocusRequester.Cancel
-                    left = requester(focusedId)
-                    down = requester(focusedId)
+                    .graphicsLayer { this.alpha = alpha },
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (danmakuLive) {
+                    DmPill(
+                        glyph = Glyph.Switches,
+                        label = "弹幕",
+                        trailing = if (AerialSettings.danmakuOn) "开" else "关",
+                        focusRequester = dmToggleReq,
+                        right = dmSettingsReq,
+                        down = requester(focusedId),
+                        onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
+                    )
+                    DmPill(
+                        glyph = Glyph.Sliders,
+                        label = "弹幕设置",
+                        trailing = "›",
+                        focusRequester = dmSettingsReq,
+                        left = dmToggleReq,
+                        right = dmSendReq,
+                        down = requester(focusedId),
+                        onClick = { dmPanelOpen = true },
+                    )
+                    DmPill(
+                        glyph = Glyph.Pencil,
+                        label = "发弹幕",
+                        focusRequester = dmSendReq,
+                        left = dmSettingsReq,
+                        right = pillFocus,
+                        down = requester(focusedId),
+                        onClick = { if (dmRoomId != null) showSend = true },
+                    )
                 }
-            )
+                StatusPill(
+                    now = java.time.LocalDateTime.now(),
+                    network = network,
+                    showTime = false,
+                    enabled = menuForId == null && movingId == null && !controlCenterOpen && !justOpened,
+                    focusRequester = pillFocus,
+                    onFocused = { pillHasFocus = it },
+                    onClick = { onOpenControlCenter() },
+                    modifier = Modifier.focusProperties {
+                        up = FocusRequester.Cancel
+                        right = FocusRequester.Cancel
+                        left = if (danmakuLive) dmSendReq else requester(focusedId)
+                        down = requester(focusedId)
+                    },
+                )
+            }
             // 绝对定位每个卡片，带位置动画（完全照搬一级菜单 GridMetrics）
             // 行Y坐标逻辑（对齐 HomeScreen.topRowY）:
             //   双排: 底行贴 baseline, 上行 = 底行 - pitchY
@@ -725,24 +780,14 @@ fun LiveSourceMenu(
                 val menuBottomPad = screenH - rowY(menuRowFromTop) + 20.dp
                 val mainFirst = remember { FocusRequester() }
                 val qualityFirst = remember { FocusRequester() }
-                val danmakuFirst = remember { FocusRequester() }
-                // 弹幕: 当前源房间号后台解析; 发弹幕弹窗状态。仅 B 站流挂弹幕入口。
-                var roomId by remember(source.id) { mutableStateOf<Long?>(null) }
-                var showSend by remember { mutableStateOf(false) }
-                LaunchedEffect(source.id, source.url) {
-                    roomId = withContext(Dispatchers.IO) { DanmakuApi.resolveRoomId(source.url) }
-                }
                 // 只在菜单真的开着时抢焦点: 选档后 menuForId 归空、浮层随即关闭, 这里若再
                 // 请求一次会打到正在被移除的节点, 焦点搜索最后落到右上角控制中心按钮。
                 LaunchedEffect(menuForId, menuPage) {
                     if (menuForId == null) return@LaunchedEffect
                     when (menuPage) {
                         LiveMenuPage.Quality -> qualityFirst.requestFocus()
-                        LiveMenuPage.Danmaku -> danmakuFirst.requestFocus()
-                        LiveMenuPage.Main -> {
-                            if (source.isBilibiliStream) danmakuFirst.requestFocus()
-                            else mainFirst.requestFocus()
-                        }
+                        LiveMenuPage.Main -> mainFirst.requestFocus()
+                        else -> Unit
                     }
                 }
                 // 可选固定档; 多档的房才挂「自动」入口(单档房切来切去没意义)
@@ -788,31 +833,12 @@ fun LiveSourceMenu(
                     BasicText(
                         when (menuPage) {
                             LiveMenuPage.Quality -> "直播画质"
-                            LiveMenuPage.Danmaku -> "弹幕设置"
-                            LiveMenuPage.Main -> source.name
+                            else -> source.name
                         },
                         style = TextStyle(Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold),
                         modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
                     )
                     if (menuPage == LiveMenuPage.Main) {
-                        if (source.isBilibiliStream) {
-                            // 弹幕: 开关 / 设置子页 / 发弹幕, 排在本菜单最上面。
-                            MenuRow(
-                                Glyph.Switches, "弹幕",
-                                { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
-                                trailing = if (AerialSettings.danmakuOn) "开" else "关",
-                                focusRequester = danmakuFirst,
-                            )
-                            MenuRow(
-                                Glyph.Sliders, "弹幕设置",
-                                { menuPage = LiveMenuPage.Danmaku },
-                                trailing = "›",
-                            )
-                            MenuRow(
-                                Glyph.Pencil, "发弹幕",
-                                { if (roomId != null) showSend = true },
-                            )
-                        }
                         MenuRow(Glyph.Move, "移动", { movingId = source.id; menuForId = null }, focusRequester = mainFirst)
                         if (source.id != "preset_2") {
                             MenuRow(Glyph.EyeSlash, "从直播菜单隐藏", {
@@ -840,25 +866,6 @@ fun LiveSourceMenu(
                         if (source.id != "preset_2") {
                             MenuRow(Glyph.Trash, "删除", { onDelete(source.id); menuForId = null }, destructive = true)
                         }
-                    } else if (menuPage == LiveMenuPage.Danmaku) {
-                        DanmakuTierRow(
-                            AerialSettings.danmakuSpeed, listOf(1 to "慢", 2 to "中", 3 to "快"),
-                            AerialSettings::chooseDanmakuSpeed, danmakuFirst,
-                        )
-                        DanmakuTierRow(
-                            AerialSettings.danmakuOpacity, listOf(1 to "低", 2 to "中", 3 to "高"),
-                            AerialSettings::chooseDanmakuOpacity, null,
-                        )
-                        DanmakuTierRow(
-                            AerialSettings.danmakuFont, listOf(1 to "小", 2 to "中", 3 to "大"),
-                            AerialSettings::chooseDanmakuFont, null,
-                        )
-                        DanmakuToggleRow("屏蔽顶部弹幕", AerialSettings.danmakuBlockTop) {
-                            AerialSettings.chooseDanmakuBlockTop(!AerialSettings.danmakuBlockTop)
-                        }
-                        DanmakuToggleRow("屏蔽底部弹幕", AerialSettings.danmakuBlockBottom) {
-                            AerialSettings.chooseDanmakuBlockBottom(!AerialSettings.danmakuBlockBottom)
-                        }
                     } else {
                         displayOptions.forEachIndexed { index, qn ->
                             MenuRow(
@@ -881,8 +888,46 @@ fun LiveSourceMenu(
                         }
                     }
                 }
-                DanmakuSendDialog(visible = showSend, roomId = roomId, onDismiss = { showSend = false })
             }
+
+            // 弹幕设置浮层: 从网格屏顶部常驻「弹幕设置」展开, 档位/屏蔽复用既有行组件
+            if (dmPanelOpen) {
+                LaunchedEffect(Unit) { dmPanelFirst.requestFocus() }
+                Column(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 42.dp, bottom = 60.dp)
+                        .width(250.dp)
+                        .liquidGlass(20.dp)
+                        .padding(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    BasicText(
+                        "弹幕设置",
+                        style = TextStyle(Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold),
+                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
+                    )
+                    DanmakuTierRow(
+                        AerialSettings.danmakuSpeed, listOf(1 to "慢", 2 to "中", 3 to "快"),
+                        AerialSettings::chooseDanmakuSpeed, dmPanelFirst,
+                    )
+                    DanmakuTierRow(
+                        AerialSettings.danmakuOpacity, listOf(1 to "低", 2 to "中", 3 to "高"),
+                        AerialSettings::chooseDanmakuOpacity, null,
+                    )
+                    DanmakuTierRow(
+                        AerialSettings.danmakuFont, listOf(1 to "小", 2 to "中", 3 to "大"),
+                        AerialSettings::chooseDanmakuFont, null,
+                    )
+                    DanmakuToggleRow("屏蔽顶部弹幕", AerialSettings.danmakuBlockTop) {
+                        AerialSettings.chooseDanmakuBlockTop(!AerialSettings.danmakuBlockTop)
+                    }
+                    DanmakuToggleRow("屏蔽底部弹幕", AerialSettings.danmakuBlockBottom) {
+                        AerialSettings.chooseDanmakuBlockBottom(!AerialSettings.danmakuBlockBottom)
+                    }
+                }
+            }
+            DanmakuSendDialog(visible = showSend, roomId = dmRoomId, onDismiss = { showSend = false })
         }
     }
 }
@@ -909,4 +954,51 @@ private fun DanmakuTierRow(
 @Composable
 private fun DanmakuToggleRow(label: String, checked: Boolean, onToggle: () -> Unit) {
     MenuRow(if (checked) Glyph.Check else Glyph.Antenna, label, onToggle)
+}
+
+/** 顶部弹幕常驻胶囊: 与控制中心 StatusPill 同高同圆角, 横向焦点可导航。 */
+@Composable
+private fun DmPill(
+    glyph: Glyph,
+    label: String,
+    trailing: String? = null,
+    focusRequester: FocusRequester,
+    left: FocusRequester? = null,
+    right: FocusRequester? = null,
+    down: FocusRequester? = null,
+    onClick: () -> Unit,
+) {
+    Pressable(
+        onClick = onClick,
+        focusRequester = focusRequester,
+        focusedScale = 1.08f,
+        label = label,
+        modifier = Modifier.focusProperties {
+            up = FocusRequester.Cancel
+            this.left = left ?: FocusRequester.Cancel
+            this.right = right ?: FocusRequester.Cancel
+            this.down = down ?: FocusRequester.Cancel
+        },
+    ) { state ->
+        val bg by animateColorAsState(
+            if (state.focused) Palette.Focus else Color.Transparent,
+            tween(160, easing = Motion.EaseOut), label = "dm-pill-bg",
+        )
+        val fg = if (state.focused) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(50))
+                .drawBehind { drawRect(bg) }
+                .height(34.dp)
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            GlyphIcon(glyph, fg, 17.dp)
+            BasicText(label, style = Type.Callout.copy(color = fg))
+            if (trailing != null) {
+                BasicText(trailing, style = Type.Callout.copy(color = fg.copy(alpha = 0.6f)))
+            }
+        }
+    }
 }
