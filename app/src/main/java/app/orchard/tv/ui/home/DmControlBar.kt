@@ -2,10 +2,7 @@ package app.orchard.tv.ui.home
 
 import androidx.activity.compose.BackHandler
 import android.view.KeyEvent as NativeKeyEvent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.input.key.onKeyEvent
@@ -122,11 +119,7 @@ internal fun DmControlBar(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AnimatedVisibility(
-                visible = visible && danmakuLive,
-                enter = fadeIn(tween(200, easing = Motion.EaseOut)),
-                exit = fadeOut(tween(160, easing = Motion.EaseOut)),
-            ) {
+            if (danmakuLive) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -139,7 +132,7 @@ internal fun DmControlBar(
                         left = downTo,
                         right = dmSettings,
                         down = downTo,
-                        enabled = !dmPanelOpen,
+                        enabled = visible && !dmPanelOpen,
                         onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
                     )
                     // 设置胶囊: 记录其在根 Box 的位置, 浮层窗口中点据此对齐胶囊中心。
@@ -157,7 +150,7 @@ internal fun DmControlBar(
                             left = dmToggle,
                             right = dmSend,
                             down = downTo,
-                            enabled = !dmPanelOpen,
+                            enabled = visible && !dmPanelOpen,
                             lit = dmPanelOpen,
                             onClick = { dmPanelOpen = true },
                         )
@@ -169,7 +162,7 @@ internal fun DmControlBar(
                         left = dmSettings,
                         right = rightNeighbor,
                         down = downTo,
-                        enabled = !dmPanelOpen,
+                        enabled = visible && !dmPanelOpen,
                         onClick = { if (dmRoomId != null) showSend = true },
                     )
                 }
@@ -292,7 +285,7 @@ internal fun DmControlBar(
                     },
                     onClick = {},
                 )
-                DmSectionTitle("固态弹幕可见性")
+                DmSectionTitle("静态弹幕")
                 DanmakuBlockGrid(reqBlock, reqSpeed)
             }
         }
@@ -314,7 +307,7 @@ internal fun DmControlBar(
 }
 
 /**
- * 固态弹幕可见性多选: 「顶部可见」「底部可见」两路独立开关, 可都选 / 选一个 / 都不选。
+ * 静态弹幕可见性多选: 「顶部可见」「底部可见」两路独立开关, 可都选 / 选一个 / 都不选。
  * 底层存的仍是屏蔽位(是否屏蔽该路): 勾选=可见=对应屏蔽位取反; 不勾选=屏蔽该路。
  */
 @Composable
@@ -342,11 +335,11 @@ private fun DanmakuBlockGrid(requesters: List<FocusRequester>, upReq: FocusReque
                         right = if (i == 0) requesters[1] else FocusRequester.Cancel
                     },
                 onClick = {
-                    // 点击翻转该路屏蔽位: 新屏蔽位 = !当前可见。
+                    // 点击翻转该路: 新屏蔽位 = 当前可见(可见→取消勾选=屏蔽; 不可见→勾选=可见)。
                     if (i == 0) {
-                        AerialSettings.chooseDanmakuBlock(!visible, AerialSettings.danmakuBlockBottom)
+                        AerialSettings.chooseDanmakuBlock(visible, AerialSettings.danmakuBlockBottom)
                     } else {
-                        AerialSettings.chooseDanmakuBlock(AerialSettings.danmakuBlockTop, !visible)
+                        AerialSettings.chooseDanmakuBlock(AerialSettings.danmakuBlockTop, visible)
                     }
                 },
             )

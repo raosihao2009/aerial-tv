@@ -859,26 +859,24 @@ fun LiveSourceMenu(
                 rightNeighbor = pillFocus,
                 barAlpha = alpha,
                 trailingSlot = {
-                    if (visible) {
-                        StatusPill(
-                            now = java.time.LocalDateTime.now(),
-                            network = network,
-                            showTime = false,
-                            enabled = menuForId == null && movingId == null && !dmPanelOpen && !controlCenterOpen && !justOpened,
-                            focusRequester = pillFocus,
-                            onFocused = { pillHasFocus = it },
-                            onClick = { onOpenControlCenter() },
-                            modifier = Modifier
-                                .graphicsLayer { this.alpha = if (controlCenterOpen) 0f else alpha }
-                                .focusProperties {
-                                    up = FocusRequester.Cancel
-                                    right = FocusRequester.Cancel
-                                    left = dmSendReq
-                                    down = requester(focusedId)
-                                },
-                        )
-                    }
-                },
+                StatusPill(
+                    now = java.time.LocalDateTime.now(),
+                    network = network,
+                    showTime = false,
+                    enabled = menuForId == null && movingId == null && !dmPanelOpen && !controlCenterOpen && !justOpened && alpha > 0.02f,
+                    focusRequester = pillFocus,
+                    onFocused = { pillHasFocus = it },
+                    onClick = { onOpenControlCenter() },
+                    modifier = Modifier
+                        .graphicsLayer { this.alpha = if (controlCenterOpen) 0f else alpha }
+                        .focusProperties {
+                            up = FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                            left = dmSendReq
+                            down = requester(focusedId)
+                        },
+                )
+            },
                 onDmPanelChange = { dmPanelOpen = it },
                 onShowSendChange = { showSend = it },
             )

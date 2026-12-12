@@ -1830,6 +1830,7 @@ fun HomeScreen(
             dmSend = dmSendReq,
             downTo = focusedKey?.let { requester(it) },
             rightNeighbor = pillRequester,
+            barAlpha = pillAlpha,
             trailingSlot = {
                 if (!AerialSettings.largeClock && AerialSettings.clockRight) {
                     CornerClock(
