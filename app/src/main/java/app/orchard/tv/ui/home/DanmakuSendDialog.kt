@@ -110,9 +110,17 @@ fun DanmakuSendDialog(
                         style = Type.Caption.copy(color = Palette.SecondaryLabel),
                     )
                     Spacer(Modifier.height(18.dp))
-                    Pressable(onClick = onDismiss) { state ->
-                        Box(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-                            androidx.compose.foundation.text.BasicText("关闭", style = Type.Headline.copy(color = if (state.focused) Palette.OnFocus else Palette.Label))
+                    Pressable(onClick = onDismiss, focusRequester = focusRequester) { state ->
+                        val bg = if (state.focused) Palette.Focus else Palette.Fill
+                        val fg = if (state.focused) Palette.OnFocus else Palette.Label
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(bg)
+                                .border(1.dp, Palette.Hairline, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                        ) {
+                            androidx.compose.foundation.text.BasicText("关闭", style = Type.Headline.copy(color = fg))
                         }
                     }
                     return@Column
@@ -147,8 +155,16 @@ fun DanmakuSendDialog(
                         focusRequester = cancelReq,
                         modifier = Modifier.focusProperties { right = sendReq; up = focusRequester },
                     ) { state ->
-                        Box(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-                            androidx.compose.foundation.text.BasicText("取消", style = Type.Headline.copy(color = if (state.focused) Palette.OnFocus else Palette.Label))
+                        val bg = if (state.focused) Palette.Focus else Palette.Fill
+                        val fg = if (state.focused) Palette.OnFocus else Palette.Label
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(bg)
+                                .border(1.dp, Palette.Hairline, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                        ) {
+                            androidx.compose.foundation.text.BasicText("取消", style = Type.Headline.copy(color = fg))
                         }
                     }
                     Pressable(
@@ -167,16 +183,28 @@ fun DanmakuSendDialog(
                                         }
                                     }
                                 }
+                            } else if (msg.isEmpty()) {
+                                error = "请输入弹幕内容"
+                            } else if (roomId == null) {
+                                error = "当前直播间未解析到房间号"
                             }
                         },
                         enabled = !sending,
                         focusRequester = sendReq,
                         modifier = Modifier.focusProperties { left = cancelReq; up = focusRequester },
                     ) { state ->
-                        Box(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+                        val bg = if (state.focused) Palette.Focus else Palette.Fill
+                        val fg = if (state.focused) Palette.OnFocus else Palette.Label
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(bg)
+                                .border(1.dp, Palette.Hairline, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                        ) {
                             androidx.compose.foundation.text.BasicText(
                                 if (sending) "发送中…" else "发送",
-                                style = Type.Headline.copy(color = if (state.focused) Palette.OnFocus else Palette.Label),
+                                style = Type.Headline.copy(color = fg),
                             )
                         }
                     }

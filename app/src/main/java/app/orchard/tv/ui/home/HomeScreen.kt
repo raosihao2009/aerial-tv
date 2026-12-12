@@ -416,6 +416,8 @@ fun HomeScreen(
     var liveMenuOpen by remember { mutableStateOf(false) }
     // 弹幕设置浮层是否开着: 开着期间二级菜单不定时自动收起。
     var dmPanelOpen by remember { mutableStateOf(false) }
+    // 发弹幕弹窗是否开着: 同样不定时关闭二级菜单。
+    var dmSendOpen by remember { mutableStateOf(false) }
     var liveMoving by remember { mutableStateOf(false) }
     // ccFromLiveMenu 已移到 ViewModel
     val liveStatusTickState = remember { mutableStateOf(0) }
@@ -542,6 +544,7 @@ fun HomeScreen(
         channelPreviewVisible = channelPreviewVisible,
         liveMenuOpen = liveMenuOpen,
         dmPanelOpen = dmPanelOpen,
+        dmSendOpen = dmSendOpen,
         liveMoving = liveMoving,
         liveReadyState = liveReadyState,
         vm = vm,
@@ -1855,6 +1858,7 @@ fun HomeScreen(
             onDismiss = { DiagLog.i("控制中心调试: 直播菜单关闭"); vm.overlay = Overlay.None },
             onMenuOpenChange = { liveMenuOpen = it },
             onDmPanelChange = { dmPanelOpen = it },
+            onShowSendChange = { dmSendOpen = it },
             onMovingChange = { liveMoving = it },
             homeDmBarVisible = overlay == Overlay.None && channelPreviewVisible &&
                 focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0,
@@ -1943,18 +1947,19 @@ private fun LiveUiAutoHideEffect(
     channelPreviewVisible: Boolean,
     liveMenuOpen: Boolean,
     dmPanelOpen: Boolean,
+    dmSendOpen: Boolean,
     liveMoving: Boolean,
     liveReadyState: State<Boolean>,
     vm: HomeViewModel,
 ) {
     val liveReady = liveReadyState.value
-    LaunchedEffect(focusedPkg, overlay, vm.uiHidden, lastKeyTime, channelPreviewVisible, liveMenuOpen, dmPanelOpen, liveMoving, liveReady, vm) {
+    LaunchedEffect(focusedPkg, overlay, vm.uiHidden, lastKeyTime, channelPreviewVisible, liveMenuOpen, dmPanelOpen, dmSendOpen, liveMoving, liveReady, vm) {
         if (channelPreviewVisible && focusedPkg in AerialSettings.liveAppPackages && overlay == Overlay.None && !vm.uiHidden && liveReady) {
             delay(10_000)
             onUiHiddenChange(true)
         }
-        // 二级菜单打开时也10秒自动隐藏（上下文菜单/移动模式/弹幕设置浮层开启时不自动隐藏）
-        if (overlay is Overlay.LiveSourceMenu && !liveMenuOpen && !liveMoving && !dmPanelOpen) {
+        // 二级菜单打开时也10秒自动隐藏（上下文菜单/移动模式/弹幕设置浮层/发弹幕弹窗开启时不自动隐藏）
+        if (overlay is Overlay.LiveSourceMenu && !liveMenuOpen && !liveMoving && !dmPanelOpen && !dmSendOpen) {
             delay(10_000)
             vm.overlay = Overlay.None
             onUiHiddenChange(true)

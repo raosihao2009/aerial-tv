@@ -190,6 +190,7 @@ fun Modifier.bubbleGlass(
     tailHeight: Dp,
     tailX: () -> Dp,
     rim: Dp = 1.2.dp,
+    tailOnTop: Boolean = false,
 ): Modifier = composed {
     val solid = Wallpapers.moves() && Wallpapers.filmGlassless && Wallpapers.frosted == null
     val latest = (if (Wallpapers.moves() && Wallpapers.filmGlassless) Wallpapers.filmFrost ?: Wallpapers.frosted else Wallpapers.frosted)
@@ -216,14 +217,22 @@ fun Modifier.bubbleGlass(
             onDrawBehind {
                 val w = size.width
                 val h = size.height
-                val bodyH = (h - tailPx).coerceAtLeast(1f)
+                val bodyTop = if (tailOnTop) tailPx else 0f
+                val bodyBottom = if (tailOnTop) h else (h - tailPx).coerceAtLeast(1f)
                 val tx = tailX().toPx().coerceIn(halfPx, (w - halfPx).coerceAtLeast(halfPx))
                 val outline = Path().apply {
-                    addSmoothRect(Rect(0f, 0f, w, bodyH), radius)
-                    moveTo(tx - halfPx, bodyH)
-                    lineTo(tx + halfPx, bodyH)
-                    lineTo(tx, h)
-                    close()
+                    addSmoothRect(Rect(0f, bodyTop, w, bodyBottom), radius)
+                    if (tailOnTop) {
+                        moveTo(tx - halfPx, bodyTop)
+                        lineTo(tx + halfPx, bodyTop)
+                        lineTo(tx, 0f)
+                        close()
+                    } else {
+                        moveTo(tx - halfPx, bodyBottom)
+                        lineTo(tx + halfPx, bodyBottom)
+                        lineTo(tx, h)
+                        close()
+                    }
                 }
                 clipPath(outline) {
                     if (solid || shader == null || brush == null || root == IntSize.Zero) {
@@ -237,11 +246,15 @@ fun Modifier.bubbleGlass(
                     }
                 }
                 // 光边: 矩形的四边 + 三角两侧的斜边, 是同一圈线的两段。
-                // 三角"底边"那一段不描: 它正好贴在窗口底边上, 画出来就是窗口里多一条横线。
+                // 三角"底边"那一段不描: 它正好贴在窗口边上, 画出来就是窗口里多一条横线。
                 val rim = Color.White.copy(alpha = 0.24f)
-                val rectOutline = Path().apply { addSmoothRect(Rect(0f, 0f, w, bodyH), radius) }
+                val rectOutline = Path().apply { addSmoothRect(Rect(0f, bodyTop, w, bodyBottom), radius) }
                 val band = Path().apply {
-                    addRect(Rect(tx - halfPx, bodyH - rimPx * 2f, tx + halfPx, bodyH + rimPx * 2f))
+                    if (tailOnTop) {
+                        addRect(Rect(tx - halfPx, 0f, tx + halfPx, bodyTop + rimPx * 2f))
+                    } else {
+                        addRect(Rect(tx - halfPx, bodyBottom - rimPx * 2f, tx + halfPx, bodyBottom + rimPx * 2f))
+                    }
                 }
                 val keep = Path().apply {
                     addRect(Rect(0f, 0f, w, h))
@@ -251,10 +264,17 @@ fun Modifier.bubbleGlass(
                 // 三角的两条斜边, 从底边那两个点一直收到尖端。
                 drawPath(
                     Path().apply {
-                        moveTo(tx - halfPx, bodyH)
-                        lineTo(tx, h)
-                        moveTo(tx + halfPx, bodyH)
-                        lineTo(tx, h)
+                        if (tailOnTop) {
+                            moveTo(tx - halfPx, bodyTop)
+                            lineTo(tx, 0f)
+                            moveTo(tx + halfPx, bodyTop)
+                            lineTo(tx, 0f)
+                        } else {
+                            moveTo(tx - halfPx, bodyBottom)
+                            lineTo(tx, h)
+                            moveTo(tx + halfPx, bodyBottom)
+                            lineTo(tx, h)
+                        }
                     },
                     rim,
                     style = Stroke(width = rimPx),
