@@ -433,7 +433,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                                 if (qns.isNotEmpty()) app.orchard.tv.apps.LiveQualityOptions.setOptions(src.id, qns)
                                 // 顺带缓存主播头像(7 天内不重拉), 作为该直播卡的默认图标; 非 B 站源进不到这里。
                                 runCatching { app.orchard.tv.apps.LiveAvatar.ensureCached(context, src.id, roomId.toLong()) }
-                                if (app.orchard.tv.apps.BiliLiveApi.liveStatus(data) == 1) 1 else 2
+                                // 状态位 1 且流轨非空才算开播; 状态位滞后但空轨按无流离线。data 为 null
+                                // 属接口异常, 记 0(未知), 不与真下播混在一起被连续两轮切源。
+                                when {
+                                    data == null -> 0
+                                    app.orchard.tv.apps.BiliLiveApi.liveStatus(data) == 1 &&
+                                        app.orchard.tv.apps.BiliLiveApi.hasStream(data) -> 1
+                                    else -> 2
+                                }
                             }.getOrElse {
                                 // 断网/DNS 失败时每个源都会报一条: 11 个源一批就是 11 条, 30 秒
                                 // 一轮, 两批并发时一秒内能刷 30+ 条, 600 行环形缓冲很快被占满,

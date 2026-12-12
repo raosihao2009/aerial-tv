@@ -994,6 +994,20 @@ fun ChannelFocusPreview(
             DiagLog.i("预览 effect bootStable 就绪 id=${source.id} open=${gateOpen()}")
         }
 
+        // 起流前先核查当前源是否已下播/无流: 确认离线直接就近顺延开播源, 不建播放器、不走解析
+        // 重试与首起播超时。查不到(false)照常起流, 避免网络抖动/接口偶发误切。
+        if (source.isBilibiliStream) {
+            val offlineNow = withContext(Dispatchers.IO) { checkIfOffline(source, context) }
+            if (offlineNow) {
+                DiagLog.event("直播预览: ${source.id} 起流前已下播/无流, 就近顺延")
+                setLoading(false, "已下播")
+                val next = pickNextLiveOrLeave(source.id, true)
+                if (next != null) showToast("「${source.name}」已下播，请观看「$next」")
+                suppressSwitchToast = false
+                return@LaunchedEffect
+            }
+        }
+
         if (externalReload != lastReload) {
             streamCache.clear()
             lastReload = externalReload
@@ -2117,7 +2131,7 @@ private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<Str
     ordered.map { it.url }
 }.getOrElse { emptyList() }
 
-/** 检测B站直播间是否已下播 */
+/** 检测B站直播间是否已下播/无流。接口异常(查不到)兜底 false, 不贸然判下播。 */
 private fun checkIfOffline(source: LiveSource, context: android.content.Context): Boolean = runCatching {
     if (!source.isBilibiliStream) {
         return@runCatching false
@@ -2125,8 +2139,11 @@ private fun checkIfOffline(source: LiveSource, context: android.content.Context)
     val roomId = extractBilibiliRoomId(source.url) ?: return@runCatching false
     val data = BiliLiveApi.playInfo(roomId, requestQn(source.id))
     LiveQualityOptions.setOptions(source.id, BiliLiveApi.acceptedQn(data))
-    DiagLog.i("开播检查 room=$roomId status=${BiliLiveApi.liveStatus(data)}")
-    BiliLiveApi.liveStatus(data) != 1
+    val status = BiliLiveApi.liveStatus(data)
+    val hasStream = BiliLiveApi.hasStream(data)
+    DiagLog.i("开播检查 room=$roomId status=$status hasStream=$hasStream")
+    // 状态位非 1 直接下播; 状态位滞后仍回 1 但流轨全空, 同样按无流离线处理。
+    status != 1 || !hasStream
 }.getOrDefault(false)
 
 /** 央视网快看(备用源)的固定 id: 本场下播时先换它。 */

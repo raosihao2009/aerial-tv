@@ -71,6 +71,26 @@ object BiliLiveApi {
     fun liveStatus(data: JSONObject?): Int = data?.optInt("live_status", 1) ?: 1
 
     /**
+     * playurl 里是否还有可用流轨: 任一 codec 带非空 url_info 即算有流。
+     * 下播/无流房 live_status 可能滞后仍回 1, 但 stream/codec/url_info 全空 —— 空轨比状态位更硬。
+     */
+    fun hasStream(data: JSONObject?): Boolean {
+        val streams = data?.optJSONObject("playurl_info")?.optJSONObject("playurl")?.optJSONArray("stream")
+            ?: return false
+        for (i in 0 until streams.length()) {
+            val fmts = streams.getJSONObject(i).optJSONArray("format") ?: continue
+            for (j in 0 until fmts.length()) {
+                val codecs = fmts.getJSONObject(j).optJSONArray("codec") ?: continue
+                for (k in 0 until codecs.length()) {
+                    val ui = codecs.getJSONObject(k).optJSONArray("url_info")
+                    if (ui != null && ui.length() > 0) return true
+                }
+            }
+        }
+        return false
+    }
+
+    /**
      * 直播间主播头像 URL: 优先 getInfoByRoom 的 data.anchor_info.base_info.face;
      * 该节点被风控/缺字段时回退 get_anchor_in_room 的 data.info.face。两路都拿不到返回 null。
      */
