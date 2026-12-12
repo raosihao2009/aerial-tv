@@ -2,7 +2,10 @@ package app.orchard.tv.ui.home
 
 import androidx.activity.compose.BackHandler
 import android.view.KeyEvent as NativeKeyEvent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.input.key.onKeyEvent
@@ -119,48 +122,57 @@ internal fun DmControlBar(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (visible && danmakuLive) {
-                DmPill(
-                    glyph = Glyph.Switches,
-                    label = "弹幕",
-                    trailing = if (AerialSettings.danmakuOn) "开" else "关",
-                    focusRequester = dmToggle,
-                    left = downTo,
-                    right = dmSettings,
-                    down = downTo,
-                    enabled = !dmPanelOpen,
-                    onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
-                )
-                // 设置胶囊: 记录其在根 Box 的位置, 浮层窗口中点据此对齐胶囊中心。
-                Box(
-                    Modifier.onGloballyPositioned {
-                        val r = it.boundsInRoot()
-                        settingsCenterX = r.center.x
-                        settingsBottom = r.bottom
-                    },
+            AnimatedVisibility(
+                visible = visible && danmakuLive,
+                enter = fadeIn(tween(200, easing = Motion.EaseOut)),
+                exit = fadeOut(tween(160, easing = Motion.EaseOut)),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DmPill(
-                        glyph = Glyph.Sliders,
-                        label = "弹幕设置",
-                        focusRequester = dmSettings,
-                        left = dmToggle,
-                        right = dmSend,
+                        glyph = Glyph.Switches,
+                        label = "弹幕",
+                        trailing = if (AerialSettings.danmakuOn) "开" else "关",
+                        focusRequester = dmToggle,
+                        left = downTo,
+                        right = dmSettings,
                         down = downTo,
                         enabled = !dmPanelOpen,
-                        lit = dmPanelOpen,
-                        onClick = { dmPanelOpen = true },
+                        onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
+                    )
+                    // 设置胶囊: 记录其在根 Box 的位置, 浮层窗口中点据此对齐胶囊中心。
+                    Box(
+                        Modifier.onGloballyPositioned {
+                            val r = it.boundsInRoot()
+                            settingsCenterX = r.center.x
+                            settingsBottom = r.bottom
+                        },
+                    ) {
+                        DmPill(
+                            glyph = Glyph.Sliders,
+                            label = "弹幕设置",
+                            focusRequester = dmSettings,
+                            left = dmToggle,
+                            right = dmSend,
+                            down = downTo,
+                            enabled = !dmPanelOpen,
+                            lit = dmPanelOpen,
+                            onClick = { dmPanelOpen = true },
+                        )
+                    }
+                    DmPill(
+                        glyph = Glyph.Pencil,
+                        label = "发弹幕",
+                        focusRequester = dmSend,
+                        left = dmSettings,
+                        right = rightNeighbor,
+                        down = downTo,
+                        enabled = !dmPanelOpen,
+                        onClick = { if (dmRoomId != null) showSend = true },
                     )
                 }
-                DmPill(
-                    glyph = Glyph.Pencil,
-                    label = "发弹幕",
-                    focusRequester = dmSend,
-                    left = dmSettings,
-                    right = rightNeighbor,
-                    down = downTo,
-                    enabled = !dmPanelOpen,
-                    onClick = { if (dmRoomId != null) showSend = true },
-                )
             }
             trailingSlot()
         }
@@ -173,7 +185,7 @@ internal fun DmControlBar(
                     .offset {
                         IntOffset(
                             (settingsCenterX - 130.dp.toPx()).roundToInt(),
-                            (settingsBottom + 12.dp.toPx() + 2.dp.toPx()).roundToInt(),
+                            (settingsBottom + 12.dp.toPx()).roundToInt(),
                         )
                     }
                     .width(260.dp)
@@ -211,7 +223,7 @@ internal fun DmControlBar(
                 val speedNames = listOf("极慢", "较慢", "适中", "较快", "极快")
                 DmSectionTitle("显示区域")
                 SliderRow(
-                    glyph = Glyph.Move,
+                    glyph = Glyph.Area,
                     label = "显示区域",
                     level = areaIdx / 4f,
                     value = "${AerialSettings.danmakuArea}%",
@@ -231,7 +243,7 @@ internal fun DmControlBar(
                 )
                 DmSectionTitle("不透明度")
                 SliderRow(
-                    glyph = Glyph.EyeSlash,
+                    glyph = Glyph.Opacity,
                     label = "不透明度",
                     level = (AerialSettings.danmakuOpacity - 20) / 80f,
                     value = "${AerialSettings.danmakuOpacity}%",
@@ -248,7 +260,7 @@ internal fun DmControlBar(
                 )
                 DmSectionTitle("字体大小")
                 SliderRow(
-                    glyph = Glyph.Av,
+                    glyph = Glyph.FontSize,
                     label = "字体大小",
                     level = (AerialSettings.danmakuFont - 50) / 150f,
                     value = "${AerialSettings.danmakuFont}%",
@@ -280,7 +292,7 @@ internal fun DmControlBar(
                     },
                     onClick = {},
                 )
-                DmSectionTitle("弹幕可见性")
+                DmSectionTitle("固态弹幕可见性")
                 DanmakuBlockGrid(reqBlock, reqSpeed)
             }
         }
@@ -301,50 +313,43 @@ internal fun DmControlBar(
     }
 }
 
-/** 可见性四态选项: (屏蔽顶部, 屏蔽底部)。上层存的仍是屏蔽位, 文案按可见语义呈现。 */
-private data class BlockOption(val label: String, val top: Boolean, val bottom: Boolean)
-
-private val dmBlockOptions = listOf(
-    BlockOption("全部不可见", true, true),
-    BlockOption("全部可见", false, false),
-    BlockOption("顶部可见", false, true),
-    BlockOption("底部可见", true, false),
-)
-
-/** 屏蔽单选网格: 两列两行, 四格等宽充满, 焦点在格内闭环。 */
+/**
+ * 固态弹幕可见性多选: 「顶部可见」「底部可见」两路独立开关, 可都选 / 选一个 / 都不选。
+ * 底层存的仍是屏蔽位(是否屏蔽该路): 勾选=可见=对应屏蔽位取反; 不勾选=屏蔽该路。
+ */
 @Composable
-private fun DanmakuBlockGrid(requesters: List<FocusRequester>, up: FocusRequester) {
-    val cur = AerialSettings.danmakuBlockTop to AerialSettings.danmakuBlockBottom
-    Column(
-        Modifier
-            .fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+private fun DanmakuBlockGrid(requesters: List<FocusRequester>, upReq: FocusRequester) {
+    // 0=顶部, 1=底部。visible = 该路当前可见。
+    val items = listOf(
+        Triple("顶部可见", requesters[0], !AerialSettings.danmakuBlockTop),
+        Triple("底部可见", requesters[1], !AerialSettings.danmakuBlockBottom),
+    )
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        dmBlockOptions.chunked(2).forEachIndexed { r, row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEachIndexed { c, opt ->
-                    val i = r * 2 + c
-                    val selected = opt.top to opt.bottom == cur
-                    val left = if (c == 1) requesters[i - 1] else FocusRequester.Cancel
-                    val right = if (c == 0) requesters[i + 1] else FocusRequester.Cancel
-                    val upReq = if (r == 0) up else requesters[i - 2]
-                    val downReq = if (r == 0) requesters[i + 2] else FocusRequester.Cancel
-                    BlockChip(
-                        label = opt.label,
-                        selected = selected,
-                        focusRequester = requesters[i],
-                        modifier = Modifier
-                            .weight(1f)
-                            .focusProperties {
-                                this.up = upReq
-                                this.down = downReq
-                                this.left = left
-                                this.right = right
-                            },
-                        onClick = { AerialSettings.chooseDanmakuBlock(opt.top, opt.bottom) },
-                    )
-                }
-            }
+        items.forEachIndexed { i, (label, req, visible) ->
+            BlockChip(
+                label = label,
+                selected = visible,
+                focusRequester = req,
+                modifier = Modifier
+                    .weight(1f)
+                    .focusProperties {
+                        up = upReq
+                        down = FocusRequester.Cancel
+                        left = if (i == 1) requesters[0] else FocusRequester.Cancel
+                        right = if (i == 0) requesters[1] else FocusRequester.Cancel
+                    },
+                onClick = {
+                    // 点击翻转该路屏蔽位: 新屏蔽位 = !当前可见。
+                    if (i == 0) {
+                        AerialSettings.chooseDanmakuBlock(!visible, AerialSettings.danmakuBlockBottom)
+                    } else {
+                        AerialSettings.chooseDanmakuBlock(AerialSettings.danmakuBlockTop, !visible)
+                    }
+                },
+            )
         }
     }
 }

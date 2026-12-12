@@ -659,7 +659,7 @@ fun LiveSourceMenu(
                         width = tileW,
                         height = tileH,
                         focusRequester = requester(source.id),
-                        focusUp = pillFocus,
+                        focusUp = if (rowFromTop == 0) pillFocus else requester(sources[index - columns].id),
                         // justOpened期间只有当前直播卡片可聚焦, 其他卡片disabled, 让Compose自动聚焦到它
                         // 淡出期间(visible 已经变 false 但还看得见)必须保持可聚焦,
                         // 否则焦点在这一刻被放掉, 淡出的同时也看得见卡片缩小

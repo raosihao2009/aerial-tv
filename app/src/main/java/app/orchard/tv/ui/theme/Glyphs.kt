@@ -35,7 +35,7 @@ import kotlin.math.roundToInt
  * closest to SF Symbols among icons an Android app may ship (SF Symbols are licensed for Apple
  * platforms only). Vector paths, rasterized at each UI size, in a square box.
  */
-enum class Glyph { Folder, Pencil, Wifi, Ethernet, Offline, Gear, Input, Speaker, SpeakerMuted, Switches, EyeSlash, Move, Info, Trash, ChevronRight, ChevronLeft, Check, Hdmi, Antenna, Av, Sun, Photo, Play, Bag, CloudSun, Calendar, Cast, Shield, Globe, Moon, Cloud, CloudRain, CloudLightRain, CloudHeavyRain, CloudStorm, CloudSnow, CloudFog, CloudBolt, Download, Power, Usb, Home, Kids, Sliders, Speed }
+enum class Glyph { Folder, Pencil, Wifi, Ethernet, Offline, Gear, Input, Speaker, SpeakerMuted, Switches, EyeSlash, Move, Info, Trash, ChevronRight, ChevronLeft, Check, Hdmi, Antenna, Av, Sun, Photo, Play, Bag, CloudSun, Calendar, Cast, Shield, Globe, Moon, Cloud, CloudRain, CloudLightRain, CloudHeavyRain, CloudStorm, CloudSnow, CloudFog, CloudBolt, Download, Power, Usb, Home, Kids, Sliders, Speed, Area, Opacity, FontSize }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier, level: Float = 1f) {
@@ -72,6 +72,9 @@ private fun glyphPath(glyph: Glyph, level: Float): String? {
         Glyph.Switches -> SPECIAL_SWITCHES
         Glyph.Sliders -> SPECIAL_SLIDERS
         Glyph.Speed -> SPECIAL_SPEED
+        Glyph.Area -> SPECIAL_AREA
+        Glyph.Opacity -> SPECIAL_OPACITY
+        Glyph.FontSize -> SPECIAL_FONT
         Glyph.EyeSlash -> GlyphPaths.VISIBILITY_OFF
         Glyph.Move -> GlyphPaths.OPEN_WITH
         Glyph.Folder -> GlyphPaths.FOLDER
@@ -114,6 +117,9 @@ private fun glyphPath(glyph: Glyph, level: Float): String? {
 private const val SPECIAL_SWITCHES = "@switches"
 private const val SPECIAL_SLIDERS = "@sliders"
 private const val SPECIAL_SPEED = "@speed"
+private const val SPECIAL_AREA = "@area"
+private const val SPECIAL_OPACITY = "@opacity"
+private const val SPECIAL_FONT = "@font"
 
 private fun DrawScope.drawGlyph(data: String?, color: Color) {
     val s = size.minDimension
@@ -128,6 +134,18 @@ private fun DrawScope.drawGlyph(data: String?, color: Color) {
         }
         SPECIAL_SPEED -> {
             drawSpeedDial(s, color)
+            return
+        }
+        SPECIAL_AREA -> {
+            drawArea(s, color)
+            return
+        }
+        SPECIAL_OPACITY -> {
+            drawOpacity(s, color)
+            return
+        }
+        SPECIAL_FONT -> {
+            drawFont(s, color)
             return
         }
         null -> return
@@ -262,4 +280,77 @@ private fun DrawScope.drawSpeedDial(s: Float, color: Color) {
         cap = StrokeCap.Round,
     )
     drawCircle(color, radius = stroke * 0.9f, center = Offset(cx, cy))
+}
+
+/**
+ * 显示区域: 竖屏外框描边 + 下半段填充条, 表示弹幕在屏幕上的覆盖范围。
+ * 描边按最终像素取整, 避免远看细成虚线。
+ */
+private fun DrawScope.drawArea(s: Float, color: Color) {
+    val stroke = kotlin.math.max(1f, kotlin.math.round(s * 0.07f))
+    val l = kotlin.math.round(s * 0.18f)
+    val t = kotlin.math.round(s * 0.12f)
+    val r = kotlin.math.round(s * 0.82f)
+    val b = kotlin.math.round(s * 0.88f)
+    val frameOuter = Path().apply {
+        addRoundRect(androidx.compose.ui.geometry.RoundRect(l, t, r, b, CornerRadius(s * 0.12f)))
+    }
+    val frameInner = Path().apply {
+        addRoundRect(
+            androidx.compose.ui.geometry.RoundRect(
+                l + stroke, t + stroke, r - stroke, b - stroke,
+                CornerRadius(kotlin.math.max(0f, s * 0.12f - stroke)),
+            ),
+        )
+    }
+    val frame = Path.combine(PathOperation.Difference, frameOuter, frameInner)
+    val fillTop = kotlin.math.round(s * 0.55f)
+    val fill = Path().apply {
+        addRoundRect(
+            androidx.compose.ui.geometry.RoundRect(
+                l, fillTop, r, b - stroke, CornerRadius(s * 0.06f),
+            ),
+        )
+    }
+    drawPath(Path.combine(PathOperation.Union, frame, fill), color)
+}
+
+/**
+ * 不透明度: 睁眼轮廓(横向椭圆描边) + 实心瞳孔, 区分于被划掉的闭眼。
+ */
+private fun DrawScope.drawOpacity(s: Float, color: Color) {
+    val stroke = kotlin.math.max(1f, kotlin.math.round(s * 0.07f))
+    val cx = s / 2f
+    val cy = s / 2f
+    val rx = s * 0.36f
+    val ry = s * 0.22f
+    drawOval(
+        color = color,
+        topLeft = Offset(cx - rx, cy - ry),
+        size = Size(rx * 2f, ry * 2f),
+        style = Stroke(stroke),
+    )
+    drawCircle(color, radius = stroke * 1.5f, center = Offset(cx, cy))
+}
+
+/**
+ * 字体大小: 一大一小两个 A 并排, 笔画圆角收尾, 表示字号档位。
+ */
+private fun DrawScope.drawFont(s: Float, color: Color) {
+    val stroke = kotlin.math.max(1.5f, kotlin.math.round(s * 0.085f))
+    fun a(ax: Float, topY: Float, botY: Float, halfW: Float, barY: Float) {
+        val apex = Offset(ax, topY)
+        val left = Offset(ax - halfW, botY)
+        val right = Offset(ax + halfW, botY)
+        drawLine(color, apex, left, strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(color, apex, right, strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(
+            color,
+            Offset(ax - halfW * 0.55f, barY),
+            Offset(ax + halfW * 0.55f, barY),
+            strokeWidth = stroke, cap = StrokeCap.Round,
+        )
+    }
+    a(ax = s * 0.30f, topY = s * 0.16f, botY = s * 0.84f, halfW = s * 0.20f, barY = s * 0.62f)
+    a(ax = s * 0.78f, topY = s * 0.42f, botY = s * 0.84f, halfW = s * 0.14f, barY = s * 0.68f)
 }

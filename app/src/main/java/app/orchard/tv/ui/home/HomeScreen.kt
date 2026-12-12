@@ -1469,7 +1469,9 @@ fun HomeScreen(
                             width = metrics.tileW,
                             height = metrics.tileH,
                             focusRequester = requester(app.key),
-                            focusUp = if (app.packageName in AerialSettings.liveAppPackages) pillRequester else null,
+                            focusUp = if (app.packageName in AerialSettings.liveAppPackages) {
+                                if (index / columns == 0) pillRequester else requester(apps[index - columns].key)
+                            } else null,
                             // 恢复窗口里只有"要回去的那张卡"可聚焦: 面板节点撤掉的那一帧,
                             // Compose 的焦点搜索只能落到它, 不会先落到首卡再被拉回来。
                             enabled = if (restoreHold) app.key == restoreKey else gridEnabled,
@@ -1807,6 +1809,13 @@ fun HomeScreen(
         )
 
         // 一级菜单弹幕三按钮: 与控制中心胶囊同属一级焦点体系, 排在胶囊左侧; 浮层/弹窗随此组件。
+        // 胶囊显隐(沉浸隐藏)走淡入淡出, 与弹幕按钮动画节奏对齐, 不再一闪即现。
+        val pillVisible = !(channelPreviewVisible && vm.uiHidden && focusedPkg in AerialSettings.liveAppPackages)
+        val pillAlpha by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (pillVisible) 1f else 0f,
+            animationSpec = androidx.compose.animation.core.tween(200, easing = Motion.EaseOut),
+            label = "pillAlpha",
+        )
         val homeDmSource = remember(vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
             vm.liveSources.firstOrNull { it.id == (vm.pendingLiveSourceId ?: vm.currentLiveSourceId) }
         }
@@ -1850,8 +1859,7 @@ fun HomeScreen(
                             if (key != null && apps.indexOfFirst { it.key == key } in 0 until columns) down = requester(key)
                         }
                         .graphicsLayer {
-                            val uiHiddenPill = channelPreviewVisible && vm.uiHidden && focusedPkg in AerialSettings.liveAppPackages
-                            alpha = (1f - (saverLike * 2f).coerceIn(0f, 1f)) * if (uiHiddenPill) 0f else 1f
+                            alpha = (1f - (saverLike * 2f).coerceIn(0f, 1f)) * pillAlpha
                             compositingStrategy = CompositingStrategy.ModulateAlpha
                         },
                     onFocused = { gained ->
