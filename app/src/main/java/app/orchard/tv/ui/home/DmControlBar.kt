@@ -124,7 +124,9 @@ internal fun DmControlBar(
             Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 28.dp, end = 42.dp)
-                .graphicsLayer { alpha = if (controlCenterOpen) 0f else barAlpha },
+                // visible=false(上层个性化/密码盘/儿童浮层打开)时整条隐藏: 只禁焦点会让按钮背景
+                // 仍绘在浮层之上透出(问题6); 与控制中心盖上来同样整条压 alpha。
+                .graphicsLayer { alpha = if (controlCenterOpen || !visible) 0f else barAlpha },
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -447,6 +449,7 @@ private fun DmPill(
         val fg = if (active) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
         Row(
             Modifier
+                .clip(RoundedCornerShape(999.dp))
                 .background(bg, RoundedCornerShape(999.dp))
                 .height(34.dp)
                 .padding(horizontal = 14.dp),

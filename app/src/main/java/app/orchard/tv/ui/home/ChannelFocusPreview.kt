@@ -375,6 +375,10 @@ fun ChannelFocusPreview(
         veilDelayJob?.cancel(); veilDelayJob = null
         st.ready = false
         st.loading = false
+        // 清掉旧源的模糊垫图: 待机要透出下层壁纸, 垫图若留在屏幕上会把壁纸整片盖住(问题1)。
+        // 唤醒起流前由 source 变更 effect 重新铺新源垫图, 不会留边露旧台图标。
+        blurFrame = null
+        posterId = null
         if (!idleWallpaper) {
             idleWallpaper = true
             onIdleChange(true)
@@ -1821,7 +1825,8 @@ fun ChannelFocusPreview(
             Image(
                 bitmap = it,
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
+                // 待机态与视频层一并透明, 透出下层壁纸; 否则模糊垫图整片盖在壁纸之上(问题1)。
+                modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper) 0f else 1f),
                 contentScale = ContentScale.Crop,
             )
         }

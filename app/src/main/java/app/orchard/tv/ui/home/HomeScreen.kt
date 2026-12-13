@@ -1880,7 +1880,8 @@ fun HomeScreen(
                             if (key != null && apps.indexOfFirst { it.key == key } in 0 until columns) down = requester(key)
                         }
                         .graphicsLayer {
-                            alpha = (1f - (saverLike * 2f).coerceIn(0f, 1f))
+                            // 不叠 saverLike 压暗: 弹幕按钮只随 barAlpha 节奏, 这里再压一层会在一级
+                            // 菜单打开时把胶囊压暗, 造成弹幕先亮、控制中心胶囊后显(问题2)。显隐统一由 barAlpha。
                             compositingStrategy = CompositingStrategy.ModulateAlpha
                         },
                     onFocused = { gained ->

@@ -868,7 +868,7 @@ fun LiveSourceMenu(
 
             // 弹幕三按钮 + 设置浮层 + 发送弹窗: 与一级菜单共用 DmControlBar。
             DmControlBar(
-                visible = visible,
+                visible = visible && !aboveOpen,
                 danmakuLive = danmakuLive,
                 sourceUrl = currentSource?.url,
                 controlCenterOpen = controlCenterOpen,
@@ -884,10 +884,13 @@ fun LiveSourceMenu(
                     now = java.time.LocalDateTime.now(),
                     network = network,
                     showTime = false,
-                    enabled = menuForId == null && movingId == null && !dmPanelOpen && !controlCenterOpen &&
+                    enabled = visible && menuForId == null && movingId == null && !dmPanelOpen && !controlCenterOpen &&
                         (!justOpened || returnToPill) && (returnToPill || alpha > 0.02f),
                     focusRequester = pillFocus,
-                    onFocused = { pillHasFocus = it },
+                    onFocused = {
+                        pillHasFocus = it
+                        app.orchard.tv.system.DiagLog.i("二级胶囊焦点: gained=$it visible=$visible alpha=${"%.2f".format(alpha)} controlCenterOpen=$controlCenterOpen")
+                    },
                     onClick = { onOpenControlCenter() },
                     modifier = Modifier
                         .graphicsLayer { this.alpha = if (controlCenterOpen) 0f else alpha }
