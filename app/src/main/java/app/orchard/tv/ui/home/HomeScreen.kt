@@ -1821,6 +1821,12 @@ fun HomeScreen(
             focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden
         LaunchedEffect(pillVisible, dmVisible, channelPreviewVisible, vm.uiHidden, focusedRow) {
             DiagLog.i("一级胶囊时序: pillVisible=$pillVisible dmVisible=$dmVisible pillAlpha=${"%.2f".format(pillAlpha)} preview=$channelPreviewVisible uiHidden=${vm.uiHidden} row=$focusedRow inLive=${focusedPkg in AerialSettings.liveAppPackages} overlay=$overlay")
+            // 帧级采样: 抓 pillAlpha 在翻转后 8 帧的走势, 对照弹幕按钮(内层瞬时 alpha)与胶囊
+            // 谁先显帧; 若两者 alpha 曲线一致仍观感滞后, 根因在节点挂载/焦点树晚一帧, 不在动画。
+            repeat(8) { f ->
+                withFrameNanos { }
+                DiagLog.i("一级胶囊帧: 第$f 帧 pillAlpha=${"%.2f".format(pillAlpha)} pillVisible=$pillVisible dmVisible=$dmVisible")
+            }
         }
         val homeDmSource = remember(vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
             vm.liveSources.firstOrNull { it.id == (vm.pendingLiveSourceId ?: vm.currentLiveSourceId) }
@@ -1993,13 +1999,17 @@ private fun LiveLoadingOverlay(visible: Boolean, loading: androidx.compose.runti
         label = "liveLoading",
     )
     if (alpha > 0.01f) {
-        androidx.compose.foundation.Image(
-            painter = androidx.compose.ui.res.painterResource(R.drawable.live_loading),
-            contentDescription = "直播加载中",
-            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            // 原图不做像素处理: 整体下移到顶部按钮行下方, 不与按钮重叠, 顶部/底部空白本就透明。
-            modifier = Modifier.fillMaxSize().offset(y = 24.dp),
-            alpha = alpha,
-        )
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(R.drawable.live_loading),
+                contentDescription = "直播加载中",
+                // 原图 1920×1080 整画布, 胶囊条在右上(x1210-1863 y55-267)。不 fillMaxSize、不 Crop:
+                // 保持原始像素 1:1, 避免被按 dp 布局放大后胶囊条压住顶部按钮行; 整体下移到按钮行下方。
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(y = 40.dp),
+                alpha = alpha,
+            )
+        }
     }
 }

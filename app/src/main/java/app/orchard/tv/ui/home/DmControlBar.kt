@@ -108,7 +108,12 @@ internal fun DmControlBar(
         onDmPanelChange(dmPanelOpen)
         if (!dmPanelOpen && visible) runCatching { dmSettings.requestFocus() }
     }
-    LaunchedEffect(showSend) { onShowSendChange(showSend) }
+    LaunchedEffect(showSend) {
+        onShowSendChange(showSend)
+        // 发弹幕墙关闭后焦点归还发弹幕按钮, 与设置浮层关闭回设置按钮同一套;
+        // 否则弹窗退场后焦点悬空, Compose 重搜会落到卡片或弹幕开关胶囊上。
+        if (!showSend && visible) runCatching { dmSend.requestFocus() }
+    }
 
     Box(Modifier.fillMaxSize()) {
         // 顶部胶囊行: 弹幕按钮按 visible 组合; 控制中心打开时整条与胶囊一并隐藏。
@@ -166,6 +171,8 @@ internal fun DmControlBar(
                         right = rightNeighbor,
                         down = downTo,
                         enabled = visible && !dmPanelOpen && !returningToPill,
+                        // 弹幕墙打开期间焦点在输入框, 按钮自身不持有焦点, 用 lit 保持白底高亮。
+                        lit = showSend,
                         onClick = { if (dmRoomId != null) showSend = true },
                     )
                 }

@@ -690,6 +690,7 @@ fun LiveSourceMenu(
                         // returning 会提前变回 false, 闸门松开, 退回那一帧当前源卡又被抬亮。
                         // alpha<0.99 只在正常打开菜单的淡入段才该成立, 淡出/退回段方向相反。
                         preFocus = visible && !pillHasFocus && !aboveOpen && !controlCenterOpen &&
+                            !returnToPill &&
                             source.id == focusedId && (alpha < 0.99f || menuForId == source.id),
                         // 控制中心/面板盖住期间, 卡片外观冻结在打开前那一帧: 不再有任何尺寸跳变。
                         // 关闭菜单的淡出过程同样保持住选中尺寸: 焦点被恢复走之后卡片不该先缩回,
