@@ -164,7 +164,7 @@ internal fun DmControlBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DmPill(
-                        glyph = Glyph.Switches,
+                        glyph = Glyph.DanmuToggle,
                         label = "弹幕",
                         trailing = if (AerialSettings.danmakuOn) "开" else "关",
                         focusRequester = dmToggle,
@@ -184,7 +184,7 @@ internal fun DmControlBar(
                         },
                     ) {
                         DmPill(
-                            glyph = Glyph.Sliders,
+                            glyph = Glyph.DanmuSettings,
                             label = "弹幕设置",
                             focusRequester = dmSettings,
                             left = dmToggle,
@@ -197,7 +197,7 @@ internal fun DmControlBar(
                         )
                     }
                     DmPill(
-                        glyph = Glyph.Pencil,
+                        glyph = Glyph.DanmuSend,
                         label = "发弹幕",
                         focusRequester = dmSend,
                         left = dmSettings,
@@ -499,9 +499,12 @@ private fun DmPill(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             GlyphIcon(glyph, fg, 17.dp)
-            BasicText(label, style = Type.Callout.copy(color = fg))
-            if (trailing != null) {
-                BasicText(trailing, style = Type.Callout.copy(color = fg.copy(alpha = 0.6f)))
+            // 未聚焦只留图标; 聚焦才补名字(与开关状态后缀)。
+            if (active) {
+                BasicText(label, style = Type.Callout.copy(color = fg))
+                if (trailing != null) {
+                    BasicText(trailing, style = Type.Callout.copy(color = fg.copy(alpha = 0.6f)))
+                }
             }
         }
     }

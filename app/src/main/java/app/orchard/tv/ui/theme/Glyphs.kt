@@ -35,7 +35,7 @@ import kotlin.math.roundToInt
  * closest to SF Symbols among icons an Android app may ship (SF Symbols are licensed for Apple
  * platforms only). Vector paths, rasterized at each UI size, in a square box.
  */
-enum class Glyph { Folder, Pencil, Wifi, Ethernet, Offline, Gear, Input, Speaker, SpeakerMuted, Switches, EyeSlash, Move, Info, Trash, ChevronRight, ChevronLeft, Check, Hdmi, Antenna, Av, Sun, Photo, Play, Bag, CloudSun, Calendar, Cast, Shield, Globe, Moon, Cloud, CloudRain, CloudLightRain, CloudHeavyRain, CloudStorm, CloudSnow, CloudFog, CloudBolt, Download, Power, Usb, Home, Kids, Sliders, Speed, Area, Opacity, FontSize }
+enum class Glyph { Folder, Pencil, Wifi, Ethernet, Offline, Gear, Input, Speaker, SpeakerMuted, Switches, EyeSlash, Move, Info, Trash, ChevronRight, ChevronLeft, Check, Hdmi, Antenna, Av, Sun, Photo, Play, Bag, CloudSun, Calendar, Cast, Shield, Globe, Moon, Cloud, CloudRain, CloudLightRain, CloudHeavyRain, CloudStorm, CloudSnow, CloudFog, CloudBolt, Download, Power, Usb, Home, Kids, Sliders, Speed, Area, Opacity, FontSize, DanmuToggle, DanmuSettings, DanmuSend }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier, level: Float = 1f) {
@@ -75,6 +75,9 @@ private fun glyphPath(glyph: Glyph, level: Float): String? {
         Glyph.Area -> SPECIAL_AREA
         Glyph.Opacity -> SPECIAL_OPACITY
         Glyph.FontSize -> SPECIAL_FONT
+        Glyph.DanmuToggle -> SPECIAL_DANMU_TOGGLE
+        Glyph.DanmuSettings -> SPECIAL_DANMU_SETTINGS
+        Glyph.DanmuSend -> SPECIAL_DANMU_SEND
         Glyph.EyeSlash -> GlyphPaths.VISIBILITY_OFF
         Glyph.Move -> GlyphPaths.OPEN_WITH
         Glyph.Folder -> GlyphPaths.FOLDER
@@ -120,6 +123,9 @@ private const val SPECIAL_SPEED = "@speed"
 private const val SPECIAL_AREA = "@area"
 private const val SPECIAL_OPACITY = "@opacity"
 private const val SPECIAL_FONT = "@font"
+private const val SPECIAL_DANMU_TOGGLE = "@danmu-toggle"
+private const val SPECIAL_DANMU_SETTINGS = "@danmu-settings"
+private const val SPECIAL_DANMU_SEND = "@danmu-send"
 
 private fun DrawScope.drawGlyph(data: String?, color: Color) {
     val s = size.minDimension
@@ -146,6 +152,18 @@ private fun DrawScope.drawGlyph(data: String?, color: Color) {
         }
         SPECIAL_FONT -> {
             drawFont(s, color)
+            return
+        }
+        SPECIAL_DANMU_TOGGLE -> {
+            drawDanmuToggle(s, color)
+            return
+        }
+        SPECIAL_DANMU_SETTINGS -> {
+            drawDanmuSettings(s, color)
+            return
+        }
+        SPECIAL_DANMU_SEND -> {
+            drawDanmuSend(s, color)
             return
         }
         null -> return
@@ -353,4 +371,82 @@ private fun DrawScope.drawFont(s: Float, color: Color) {
     }
     a(ax = s * 0.30f, topY = s * 0.16f, botY = s * 0.84f, halfW = s * 0.20f, barY = s * 0.62f)
     a(ax = s * 0.78f, topY = s * 0.42f, botY = s * 0.84f, halfW = s * 0.14f, barY = s * 0.68f)
+}
+
+/**
+ * 弹幕开关: 圆角对话气泡(左下尖尾) + 内两条文字横, 表达弹幕消息。描边按最终像素取整。
+ */
+private fun DrawScope.drawDanmuToggle(s: Float, color: Color) {
+    val stroke = kotlin.math.max(1f, kotlin.math.round(s * 0.07f))
+    val l = kotlin.math.round(s * 0.12f)
+    val t = kotlin.math.round(s * 0.14f)
+    val r = kotlin.math.round(s * 0.88f)
+    val b = kotlin.math.round(s * 0.72f)
+    val radius = kotlin.math.round(s * 0.15f)
+    val body = Path().apply {
+        addRoundRect(androidx.compose.ui.geometry.RoundRect(l, t, r, b, CornerRadius(radius)))
+    }
+    drawPath(body, color, style = Stroke(stroke))
+    // 尖尾: 从左下底边向下伸出一个小三角, 与气泡同色填充。
+    val tail = Path().apply {
+        moveTo(kotlin.math.round(s * 0.28f), b)
+        lineTo(kotlin.math.round(s * 0.38f), kotlin.math.round(s * 0.90f))
+        lineTo(kotlin.math.round(s * 0.46f), b)
+        close()
+    }
+    drawPath(tail, color)
+    val hl = kotlin.math.round(s * 0.28f)
+    val hr = kotlin.math.round(s * 0.72f)
+    for (hy in listOf(kotlin.math.round(s * 0.36f), kotlin.math.round(s * 0.54f))) {
+        drawLine(
+            color = color,
+            start = Offset(hl, hy),
+            end = Offset(hr, hy),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+/**
+ * 弹幕设置: 三条水平轨道, 每条轨道上一颗圆钮(位置错落), 表示可调的弹幕参数档位。
+ */
+private fun DrawScope.drawDanmuSettings(s: Float, color: Color) {
+    val stroke = kotlin.math.max(1f, kotlin.math.round(s * 0.07f))
+    val knobR = kotlin.math.max(stroke, kotlin.math.round(s * 0.115f))
+    val left = kotlin.math.round(s * 0.14f)
+    val right = kotlin.math.round(s * 0.86f)
+    val rows = listOf(
+        kotlin.math.round(s * 0.27f) to kotlin.math.round(s * 0.34f),
+        kotlin.math.round(s * 0.50f) to kotlin.math.round(s * 0.64f),
+        kotlin.math.round(s * 0.73f) to kotlin.math.round(s * 0.42f),
+    )
+    for ((cy, kx) in rows) {
+        drawLine(
+            color = color,
+            start = Offset(left, cy),
+            end = Offset(right, cy),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawCircle(color, radius = knobR, center = Offset(kx, cy))
+    }
+}
+
+/**
+ * 发弹幕: 斜向铅笔, 笔杆沿左上—右下, 顶端小三角笔尖; 表达撰写/发送一条弹幕。
+ */
+private fun DrawScope.drawDanmuSend(s: Float, color: Color) {
+    val stroke = kotlin.math.max(1.5f, kotlin.math.round(s * 0.10f))
+    val tip = Offset(kotlin.math.round(s * 0.30f), kotlin.math.round(s * 0.28f))
+    val tail = Offset(kotlin.math.round(s * 0.74f), kotlin.math.round(s * 0.72f))
+    drawLine(color, tip, tail, strokeWidth = stroke, cap = StrokeCap.Round)
+    // 笔尖三角: 沿笔杆顶端收窄。
+    val nib = Path().apply {
+        moveTo(tip.x, tip.y)
+        lineTo(kotlin.math.round(s * 0.18f), kotlin.math.round(s * 0.40f))
+        lineTo(kotlin.math.round(s * 0.30f), kotlin.math.round(s * 0.52f))
+        close()
+    }
+    drawPath(nib, color)
 }

@@ -1574,17 +1574,19 @@ fun StatusPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            val focused = !retiring && state.focused
             val glyph = when (net.kind) {
                 NetKind.Wifi -> Glyph.Wifi
                 NetKind.Ethernet -> Glyph.Ethernet
                 NetKind.Offline -> Glyph.Offline
             }
+            // 未聚焦只留图标(网络状态 + 控制中心入口), 时间隐藏; 聚焦才补“控制中心”文字。
             GlyphIcon(glyph, fg, 17.dp, level = net.level)
             if (net.vpn) VpnBadge(fg)
-            if (showTime) {
-                BasicText(timeText(now), style = Type.Headline.copy(color = fg))
-            }
             GlyphIcon(Glyph.Switches, fg, 17.dp)
+            if (focused) {
+                BasicText(stringResource(R.string.cc_title), style = Type.Callout.copy(color = fg))
+            }
         }
     }
 }
