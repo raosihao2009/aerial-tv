@@ -97,6 +97,11 @@ fun Pressable(
      */
     retainFocusWhenDisabled: Boolean = false,
     /**
+     * 退场外观冻结: 与真实焦点解耦, 调用方传入"退场前是否持焦"。退场段缩放不缩回, 白底/尺寸
+     * 随整体透明一起淡出, 等不可见后再允许摘焦恢复常态 —— 用户感知不到焦点变化。
+     */
+    heldFocused: Boolean = false,
+    /**
      * What a screen reader says for this control (TalkBack, issue #1476). The texts inside are read
      * anyway; give it where the control shows only a glyph, or where the texts alone say too little.
      */
@@ -112,7 +117,7 @@ fun Pressable(
         targetValue = when {
             reduced -> 1f
             state.pressed -> focusedScale - 0.05f
-            state.focused -> focusedScale
+            state.focused || heldFocused -> focusedScale
             else -> 1f
         },
         animationSpec = if (state.pressed) tween(100, easing = Motion.EaseOut) else spring(dampingRatio = 1f, stiffness = 520f),

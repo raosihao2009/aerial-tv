@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -482,6 +483,14 @@ private fun DmPill(
     retiring: Boolean = false,
     onClick: () -> Unit,
 ) {
+    // 退场外观冻结: 记住退场前是否持焦。退场段白底/宽度/文字/缩放随整体透明一起淡出,
+    // 不可见后再摘焦恢复常态, 用户感知不到焦点变化; 节点仍不保留 canFocus, 避免退场段
+    // 参与焦点重搜把卡片焦点抢走(悬空)。
+    var heldFocused by remember { mutableStateOf(false) }
+    val retiringState by rememberUpdatedState(retiring)
+    LaunchedEffect(retiring) {
+        if (!retiring) heldFocused = false
+    }
     Pressable(
         onClick = onClick,
         enabled = enabled,
@@ -489,7 +498,12 @@ private fun DmPill(
         focusedScale = 1.08f,
         clipShape = RoundedCornerShape(999.dp),
         label = label,
-        onFocusState = { DiagLog.i("弹幕按钮焦点: $label focused=$it") },
+        heldFocused = heldFocused,
+        onFocusState = { focused ->
+            DiagLog.i("弹幕按钮焦点: $label focused=$focused")
+            // 持焦即记; 失焦时只有退场结束(!retiring)才清, 退场段保留退场前持焦态。
+            heldFocused = if (focused) true else if (!retiringState) false else heldFocused
+        },
         modifier = Modifier.focusProperties {
             up = FocusRequester.Cancel
             this.left = left ?: FocusRequester.Cancel
@@ -497,15 +511,7 @@ private fun DmPill(
             this.down = down ?: FocusRequester.Cancel
         },
     ) { state ->
-        // 退场段保留白底: 记忆退场前那一帧持焦状态, 白底随整体透明一起淡出, 不先失焦褪色。
-        // 注意: 不再靠 retainFocusWhenDisabled 保留节点 canFocus —— 那会让退场段按钮仍参与焦点
-        // 重搜, 卡片还没放开时先被弹幕按钮抢走焦点, 导致焦点悬空。视觉高亮与可聚焦解耦。
-        var wasFocused by remember { mutableStateOf(false) }
-        LaunchedEffect(state.focused, retiring) {
-            if (state.focused) wasFocused = true
-            if (!retiring) wasFocused = false
-        }
-        val active = state.focused || lit || (retiring && wasFocused)
+        val active = state.focused || lit || heldFocused
         val bg by animateColorAsState(
             if (active) Palette.Focus else Palette.FillStrong,
             tween(160, easing = Motion.EaseOut), label = "dm-pill-bg",

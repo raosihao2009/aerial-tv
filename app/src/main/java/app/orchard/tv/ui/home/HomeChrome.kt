@@ -1545,11 +1545,14 @@ fun StatusPill(
     onFocused: (Boolean) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** 退场段强制常态: 不保留焦点白底/缩放, 避免关闭菜单时高亮闪一下被看到。 */
+    /** 退场段冻结退场前外观: 白底/缩放随整体透明一起淡出, 不可见后再摘焦恢复常态, 用户感知不到焦点变化。 */
     retiring: Boolean = false,
     /** 控制中心面板打开期间保持白底高亮(浮层持焦点, 按钮自身失焦)。 */
     lit: Boolean = false,
 ) {
+    var heldFocused by remember { mutableStateOf(false) }
+    val retiringState by rememberUpdatedState(retiring)
+    LaunchedEffect(retiring) { if (!retiring) heldFocused = false }
     Pressable(
         onClick = onClick,
         enabled = enabled,
@@ -1558,11 +1561,13 @@ fun StatusPill(
         clipShape = RoundedCornerShape(999.dp),
         modifier = modifier,
         label = stringResource(R.string.cc_title),
+        heldFocused = heldFocused,
     ) { state ->
         LaunchedEffect(state.focused) { onFocused(state.focused) }
+        heldFocused = if (state.focused) true else if (!retiringState) false else heldFocused
         val net = network()
-        // 高亮只认当前真实焦点/面板 lit: 没持焦点的按钮退场段保持常态, 不跟着亮。
-        val focused = state.focused || lit
+        // 高亮: 真实焦点 / 面板 lit / 退场段冻结的退场前持焦态。
+        val focused = state.focused || lit || heldFocused
         val bg by animateColorAsState(
             if (focused) Palette.Focus else Palette.FillStrong,
             tween(160, easing = Motion.EaseOut), label = "pill-bg",

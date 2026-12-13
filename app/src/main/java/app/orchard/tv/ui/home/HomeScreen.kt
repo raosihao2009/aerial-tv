@@ -1933,6 +1933,7 @@ fun HomeScreen(
                             compositingStrategy = CompositingStrategy.ModulateAlpha
                         },
                     lit = overlay is Overlay.ControlCenter,
+                    retiring = homeRetiring,
                     onFocused = { gained ->
                         DiagLog.i("直播菜单调试: 首页胶囊焦点 gained=$gained focusedKey=$focusedKey overlay=$overlay")
                         if (gained) {
