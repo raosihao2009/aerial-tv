@@ -1918,7 +1918,10 @@ fun HomeScreen(
                     enabled = (gridEnabled || restoreHold) && moving == null && initialFocusDone &&
                         // 直播二级菜单关闭后的恢复窗口: 唯一归还目标是直播载体卡, 胶囊不参与抢焦,
                         // 否则卡片还没放开、焦点重搜先落组合顺序最靠前的胶囊, 又被兜底拽不回来。
-                        !(restoreHold && lastOverlay is Overlay.LiveSourceMenu),
+                        !(restoreHold && lastOverlay is Overlay.LiveSourceMenu) &&
+                        // 沉浸隐藏退场段: 弹幕按钮已先失焦, 焦点重搜不能再落到胶囊上亮一下,
+                        // 透明淡出期间胶囊一并退出焦点体系, 候选只剩背景卡片。
+                        !homeRetiring,
                     focusRequester = pillRequester,
                     modifier = Modifier
                         .diagLayer("pill")
