@@ -147,6 +147,8 @@ fun LiveSourceMenu(
     onPickQuality: (String, Int) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
     onMenuOpenChange: (Boolean) -> Unit = {},
+    /** 二级菜单退场动画完全结束(隐藏)后回调: 焦点归还卡片要等这一刻, 不在淡出中途抢焦点。 */
+    onMenuHidden: () -> Unit = {},
     onDmPanelChange: (Boolean) -> Unit = {},
     onShowSendChange: (Boolean) -> Unit = {},
     onMovingChange: (Boolean) -> Unit = {},
@@ -325,6 +327,9 @@ fun LiveSourceMenu(
                 // 会把已落位的卡片打掉, owner 失效重搜后焦点落到组合顺序最靠前的胶囊上。
                 showing = false
                 snapshotFlow { alpha }.first { it <= 0.01f }
+                // 菜单已完全隐藏: 通知上级此刻再把焦点归还卡片, 避免淡出中途焦点就跳回卡片、
+                // 菜单还在画的时候卡片已先亮。
+                onMenuHidden()
                 justOpened = true
                 returnToPill = false
                 // 因为控制中心盖上来而退场的, 要记住"这次被它盖过", 关掉之后焦点才回按钮;

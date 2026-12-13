@@ -417,6 +417,8 @@ fun HomeScreen(
     // 全灭待机壁纸态: 预览位退回壁纸、不起流; 轮询到开播源后由预览侧自动唤醒复位。
     val liveIdleState = remember { mutableStateOf(false) }
     var liveMenuOpen by remember { mutableStateOf(false) }
+    // 二级菜单是否已完全退场隐藏: 关闭菜单后焦点归还卡片要等这一刻, 不在淡出中途抢焦点。
+    var liveMenuHidden by remember { mutableStateOf(true) }
     // 弹幕设置浮层是否开着: 开着期间二级菜单不定时自动收起。
     var dmPanelOpen by remember { mutableStateOf(false) }
     // 发弹幕弹窗是否开着: 同样不定时关闭二级菜单。
@@ -528,6 +530,7 @@ fun HomeScreen(
     // 二级菜单打开时如果有未知状态的源, 也触发一次检测
     LaunchedEffect(overlay is Overlay.LiveSourceMenu) {
         if (overlay is Overlay.LiveSourceMenu) {
+            liveMenuHidden = false
             val unknown = vm.getAllLiveSources().any { it.liveStatus == 0 }
             if (unknown) {
                 DiagLog.i("直播状态: 直播菜单已打开, 刷新未轮询的源")
@@ -765,6 +768,11 @@ fun HomeScreen(
     LaunchedEffect(vm.loaded, overlay) {
         if (overlay != Overlay.None) return@LaunchedEffect
         if (!restoringFocus) return@LaunchedEffect
+        // 刚关闭的是二级菜单: 等它退场动画完全结束(liveMenuHidden)再归还焦点, 不在淡出中途把焦点跳回卡片、
+        // 卡片先于菜单隐藏亮起来。带超时兜底: 回调万一没到, 也不能把焦点归还永久卡死。
+        if (lastOverlay is Overlay.LiveSourceMenu && !liveMenuHidden) {
+            withTimeoutOrNull(1000) { snapshotFlow { liveMenuHidden }.first { it } }
+        }
         if (!vm.loaded) {
             // 数据还没读出来就没法落点: 先放开, 别让网格一直按着。
             restoringFocus = false
@@ -1794,6 +1802,7 @@ fun HomeScreen(
             },
             onDismiss = { DiagLog.i("控制中心调试: 直播菜单关闭"); vm.overlay = Overlay.None },
             onMenuOpenChange = { liveMenuOpen = it },
+            onMenuHidden = { liveMenuHidden = true },
             onDmPanelChange = { dmPanelOpen = it },
             onShowSendChange = { dmSendOpen = it },
             onMovingChange = { liveMoving = it },
@@ -1819,13 +1828,13 @@ fun HomeScreen(
         )
         val dmVisible = overlay == Overlay.None && channelPreviewVisible &&
             focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden
-        LaunchedEffect(pillVisible, dmVisible, channelPreviewVisible, vm.uiHidden, focusedRow) {
+        LaunchedEffect(pillVisible, dmVisible, channelPreviewVisible, vm.uiHidden, focusedRow, overlay) {
             DiagLog.i("一级胶囊时序: pillVisible=$pillVisible dmVisible=$dmVisible pillAlpha=${"%.2f".format(pillAlpha)} preview=$channelPreviewVisible uiHidden=${vm.uiHidden} row=$focusedRow inLive=${focusedPkg in AerialSettings.liveAppPackages} overlay=$overlay")
             // 帧级采样: 抓 pillAlpha 在翻转后 8 帧的走势, 对照弹幕按钮(内层瞬时 alpha)与胶囊
             // 谁先显帧; 若两者 alpha 曲线一致仍观感滞后, 根因在节点挂载/焦点树晚一帧, 不在动画。
             repeat(8) { f ->
                 withFrameNanos { }
-                DiagLog.i("一级胶囊帧: 第$f 帧 pillAlpha=${"%.2f".format(pillAlpha)} pillVisible=$pillVisible dmVisible=$dmVisible")
+                DiagLog.i("一级胶囊帧: 第$f 帧 pillAlpha=${"%.2f".format(pillAlpha)} pillVisible=$pillVisible dmVisible=$dmVisible overlay=$overlay")
             }
         }
         val homeDmSource = remember(vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {

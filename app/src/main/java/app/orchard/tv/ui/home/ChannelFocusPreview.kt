@@ -937,6 +937,12 @@ fun ChannelFocusPreview(
             DiagLog.i("预览 effect 跳过: 源为空")
             return@LaunchedEffect
         }
+        // 全灭待机(所有源都已下播/起不来): 待机期间不再被 source 变化、轮询或兜底信号拽去重起流,
+        // 只等待机唤醒链路把 idleWallpaper 置 false 后再正常取流; 否则会在已下播源上反复转圈重试。
+        if (idleWallpaper) {
+            DiagLog.i("预览 effect 跳过: 全灭待机 id=${source.id}")
+            return@LaunchedEffect
+        }
         // 已经不在前台(去了别的应用/桌面退到后台): 不取流、不建播放器, 等回来重来一遍。
         if (st.paused || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             DiagLog.i("预览 effect 跳过: 不在前台 id=${source.id}")
