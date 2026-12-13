@@ -337,17 +337,26 @@ fun LiveSourceMenu(
                 showing = true
             }
             returning -> {
-                // 从控制中心回来: 只把焦点交给按钮, 一次, 不循环, 也不点任何卡片。
+                // 从控制中心回来: 只把焦点交给按钮, 不点任何卡片。
                 showing = true
                 var tries = 0
-                while (tries < 4) {
+                while (tries < 6) {
                     androidx.compose.runtime.withFrameNanos { }
                     runCatching { pillFocus.requestFocus() }
                     if (pillHasFocus) break
                     tries++
                 }
-                val got = pillHasFocus ||
-                    kotlinx.coroutines.withTimeoutOrNull(600) { snapshotFlow { pillHasFocus }.first { it } } != null
+                // 守护期: 胶囊持稳(真实持焦点)且菜单淡入到位之前, 卡片/弹幕保持不可聚焦;
+                // 期间焦点一旦离开胶囊就重拉, 不在拿到一帧后立刻放开 —— 否则那一帧胶囊若没
+                // 持稳, 卡片/弹幕恢复 canFocus 后被 Compose 重搜接走, 就是概率性落卡片/弹幕胶囊。
+                var guard = 0
+                while (guard < 8) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    if (!pillHasFocus) runCatching { pillFocus.requestFocus() }
+                    if (pillHasFocus && alpha >= 0.99f) break
+                    guard++
+                }
+                val got = pillHasFocus
                 app.orchard.tv.system.DiagLog.i(
                     "控制中心调试: 回菜单焦点->胶囊 成功=$got 卡片可聚焦=${!returnToPill}",
                 )

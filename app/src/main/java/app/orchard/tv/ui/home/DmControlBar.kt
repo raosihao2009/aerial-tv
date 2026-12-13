@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import app.orchard.tv.apps.danmaku.DanmakuApi
 import app.orchard.tv.settings.AerialSettings
+import app.orchard.tv.system.DiagLog
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.bubbleGlass
 import app.orchard.tv.ui.components.consumeTaps
@@ -429,6 +430,7 @@ private fun DmPill(
         focusRequester = focusRequester,
         focusedScale = 1.08f,
         label = label,
+        onFocusState = { DiagLog.i("弹幕按钮焦点: $label focused=$it") },
         modifier = Modifier.focusProperties {
             up = FocusRequester.Cancel
             this.left = left ?: FocusRequester.Cancel
