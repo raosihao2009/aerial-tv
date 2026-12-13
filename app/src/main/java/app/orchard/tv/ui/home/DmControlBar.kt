@@ -3,6 +3,7 @@ package app.orchard.tv.ui.home
 import androidx.activity.compose.BackHandler
 import android.view.KeyEvent as NativeKeyEvent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.input.key.onKeyEvent
@@ -105,6 +106,13 @@ internal fun DmControlBar(
     var showSend by remember { mutableStateOf(false) }
     // 弹幕瞬时隐藏: 一级按 visible, 二级按 aboveOpen(菜单关闭走 barAlpha 淡出, 不瞬时压)。
     val instantHide = dmInstantHidden ?: !visible
+    // 弹幕行独立渐显渐隐: instantHide/控制中心盖上来时淡出, 与胶囊同 220ms EaseInOut 节奏,
+    // 不再被布尔瞬时压成透明(一级关闭菜单/离开直播卡弹幕不再一闪即隐)。
+    val dmAlpha by animateFloatAsState(
+        targetValue = if (controlCenterOpen || instantHide) 0f else 1f,
+        animationSpec = tween(220, easing = Motion.EaseInOut),
+        label = "dmAlpha",
+    )
     val dmPanelFirst = remember { FocusRequester() }
     val reqOpacity = remember { FocusRequester() }
     val reqFont = remember { FocusRequester() }
@@ -141,10 +149,10 @@ internal fun DmControlBar(
             if (danmakuLive) {
                 Row(
                     Modifier
-                        // instantHide(浮层盖上来/一级离开直播卡)或控制中心盖上来时整条隐藏;
-                        // 菜单淡入淡出弹幕与胶囊同吃 barAlpha, 不被 visible 瞬时压掉。
+                        // instantHide(浮层盖上来/一级离开直播卡)或控制中心盖上来时淡出;
+                        // 菜单淡入淡出弹幕再叠 barAlpha, 与胶囊同节奏。
                         .graphicsLayer {
-                            alpha = if (controlCenterOpen || instantHide) 0f else barAlpha
+                            alpha = dmAlpha * barAlpha
                             compositingStrategy = CompositingStrategy.ModulateAlpha
                         },
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -195,11 +203,12 @@ internal fun DmControlBar(
                     )
                 }
             }
-            // 控制中心胶囊: 可见性与弹幕三按钮解耦; 控制中心盖上来或胶囊自身不可见时压透明。
+            // 控制中心胶囊: 可见性与弹幕三按钮解耦; 只在控制中心盖上来时瞬时隐藏,
+            // 其余显隐吃 barAlpha(一级=pillAlpha)动画淡出, 不被 pillVisible 布尔旁路。
             // ModulateAlpha 不靠离屏 buffer, 避免外层 alpha 合成把内层圆角背景裁成方角。
             Box(
                 Modifier.graphicsLayer {
-                    alpha = if (controlCenterOpen || !pillVisible) 0f else barAlpha
+                    alpha = if (controlCenterOpen) 0f else barAlpha
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                 },
             ) {
