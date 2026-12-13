@@ -943,6 +943,13 @@ fun HomeScreen(
     // ===== 手动快速隐藏UI：10秒内按返回键立刻藏 =====
     BackHandler(enabled = channelPreviewVisible && focusedPkg in AerialSettings.liveAppPackages && !vm.uiHidden && overlay == Overlay.None && moving == null && !dmPanelOpen && !dmSendOpen) {
         vm.uiHidden = true
+        // 焦点还停在顶部按钮(胶囊/弹幕)上时, 退场前静默把焦点钉回直播载体卡, 不留焦点在已
+        // 隐藏的按钮上; 下次恢复 UI 焦点直接落在卡片, 不先跳回顶部按钮。
+        val liveIdx = apps.indexOfFirst { it.packageName in AerialSettings.liveAppPackages }
+        if (pillFocused && liveIdx >= 0) {
+            runCatching { requester(apps[liveIdx].key).requestFocus() }
+            pillFocused = false
+        }
     }
 
     // 二级菜单返回键关闭，回到纯直播画面（不显示一级UI）

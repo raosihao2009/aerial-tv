@@ -1546,6 +1546,8 @@ fun StatusPill(
     onFocused: (Boolean) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 退场段强制常态: 不保留焦点白底/缩放, 避免关闭菜单时高亮闪一下被看到。 */
+    retiring: Boolean = false,
 ) {
     Pressable(
         onClick = onClick,
@@ -1559,10 +1561,10 @@ fun StatusPill(
         LaunchedEffect(state.focused) { onFocused(state.focused) }
         val net = network()
         val bg by animateColorAsState(
-            if (state.focused) Palette.Focus else Palette.FillStrong,
+            if (!retiring && state.focused) Palette.Focus else Palette.FillStrong,
             tween(160, easing = Motion.EaseOut), label = "pill-bg",
         )
-        val fg = if (state.focused) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
+        val fg = if (!retiring && state.focused) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
         Row(
             Modifier
                 .clip(RoundedCornerShape(999.dp))

@@ -97,6 +97,11 @@ internal fun DmControlBar(
     dmInstantHidden: Boolean? = null,
     /** 从控制中心退回胶囊那一帧: 弹幕三按钮一并不可聚焦, 焦点只归胶囊, 不参与争抢。 */
     returningToPill: Boolean = false,
+    /**
+     * 菜单正在关闭退场(淡出段): 顶部按钮强制常态、不可聚焦, 不保留焦点高亮/缩放,
+     * 避免退场过程中白底高亮或缩放框闪一下被用户看到。
+     */
+    retiring: Boolean = false,
     trailingSlot: @Composable () -> Unit = {},
     onDmPanelChange: (Boolean) -> Unit = {},
     onShowSendChange: (Boolean) -> Unit = {},
@@ -166,7 +171,8 @@ internal fun DmControlBar(
                         left = downTo,
                         right = dmSettings,
                         down = downTo,
-                        enabled = visible && !dmPanelOpen && !returningToPill,
+                        enabled = visible && !dmPanelOpen && !returningToPill && !retiring,
+                        retiring = retiring,
                         onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
                     )
                     // 设置胶囊: 记录其在根 Box 的位置, 浮层窗口中点据此对齐胶囊中心。
@@ -184,8 +190,9 @@ internal fun DmControlBar(
                             left = dmToggle,
                             right = dmSend,
                             down = downTo,
-                            enabled = visible && !dmPanelOpen && !returningToPill,
+                            enabled = visible && !dmPanelOpen && !returningToPill && !retiring,
                             lit = dmPanelOpen,
+                            retiring = retiring,
                             onClick = { dmPanelOpen = true },
                         )
                     }
@@ -196,9 +203,10 @@ internal fun DmControlBar(
                         left = dmSettings,
                         right = rightNeighbor,
                         down = downTo,
-                        enabled = visible && !dmPanelOpen && !returningToPill,
+                        enabled = visible && !dmPanelOpen && !returningToPill && !retiring,
                         // 弹幕墙打开期间焦点在输入框, 按钮自身不持有焦点, 用 lit 保持白底高亮。
                         lit = showSend,
+                        retiring = retiring,
                         onClick = { if (dmRoomId != null) showSend = true },
                     )
                 }
@@ -457,6 +465,7 @@ private fun DmPill(
     down: FocusRequester? = null,
     enabled: Boolean = true,
     lit: Boolean = false,
+    retiring: Boolean = false,
     onClick: () -> Unit,
 ) {
     Pressable(
@@ -474,7 +483,7 @@ private fun DmPill(
             this.down = down ?: FocusRequester.Cancel
         },
     ) { state ->
-        val active = state.focused || lit
+        val active = !retiring && (state.focused || lit)
         val bg by animateColorAsState(
             if (active) Palette.Focus else Palette.FillStrong,
             tween(160, easing = Motion.EaseOut), label = "dm-pill-bg",

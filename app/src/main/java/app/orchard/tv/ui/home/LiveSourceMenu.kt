@@ -881,6 +881,7 @@ fun LiveSourceMenu(
                 rightNeighbor = pillFocus,
                 barAlpha = alpha,
                 returningToPill = returnToPill,
+                retiring = !visible,
                 trailingSlot = {
                 StatusPill(
                     now = java.time.LocalDateTime.now(),
@@ -894,6 +895,7 @@ fun LiveSourceMenu(
                         app.orchard.tv.system.DiagLog.i("二级胶囊焦点: gained=$it visible=$visible alpha=${"%.2f".format(alpha)} controlCenterOpen=$controlCenterOpen")
                     },
                     onClick = { onOpenControlCenter() },
+                    retiring = !visible,
                     modifier = Modifier
                         .graphicsLayer {
                             this.alpha = if (controlCenterOpen) 0f else alpha
