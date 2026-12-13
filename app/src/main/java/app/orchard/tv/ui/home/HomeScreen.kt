@@ -1817,15 +1817,16 @@ fun HomeScreen(
             animationSpec = androidx.compose.animation.core.tween(200, easing = Motion.EaseOut),
             label = "pillAlpha",
         )
-        LaunchedEffect(pillVisible, channelPreviewVisible, vm.uiHidden, focusedRow) {
-            DiagLog.i("一级胶囊时序: pillVisible=$pillVisible preview=$channelPreviewVisible uiHidden=${vm.uiHidden} row=$focusedRow inLive=${focusedPkg in AerialSettings.liveAppPackages} overlay=$overlay")
+        val dmVisible = overlay == Overlay.None && channelPreviewVisible &&
+            focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden
+        LaunchedEffect(pillVisible, dmVisible, channelPreviewVisible, vm.uiHidden, focusedRow) {
+            DiagLog.i("一级胶囊时序: pillVisible=$pillVisible dmVisible=$dmVisible pillAlpha=${"%.2f".format(pillAlpha)} preview=$channelPreviewVisible uiHidden=${vm.uiHidden} row=$focusedRow inLive=${focusedPkg in AerialSettings.liveAppPackages} overlay=$overlay")
         }
         val homeDmSource = remember(vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
             vm.liveSources.firstOrNull { it.id == (vm.pendingLiveSourceId ?: vm.currentLiveSourceId) }
         }
         DmControlBar(
-            visible = overlay == Overlay.None && channelPreviewVisible &&
-                focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden,
+            visible = dmVisible,
             danmakuLive = homeDmSource?.isBilibiliStream == true,
             sourceUrl = homeDmSource?.url,
             controlCenterOpen = overlay is Overlay.ControlCenter,
@@ -1996,7 +1997,8 @@ private fun LiveLoadingOverlay(visible: Boolean, loading: androidx.compose.runti
             painter = androidx.compose.ui.res.painterResource(R.drawable.live_loading),
             contentDescription = "直播加载中",
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            // 原图不做像素处理: 整体下移到顶部按钮行下方, 不与按钮重叠, 顶部/底部空白本就透明。
+            modifier = Modifier.fillMaxSize().offset(y = 24.dp),
             alpha = alpha,
         )
     }

@@ -863,12 +863,14 @@ fun LiveSourceMenu(
                 downTo = requester(focusedId),
                 rightNeighbor = pillFocus,
                 barAlpha = alpha,
+                returningToPill = returnToPill,
                 trailingSlot = {
                 StatusPill(
                     now = java.time.LocalDateTime.now(),
                     network = network,
                     showTime = false,
-                    enabled = menuForId == null && movingId == null && !dmPanelOpen && !controlCenterOpen && !justOpened && alpha > 0.02f,
+                    enabled = menuForId == null && movingId == null && !dmPanelOpen && !controlCenterOpen &&
+                        (!justOpened || returnToPill) && (returnToPill || alpha > 0.02f),
                     focusRequester = pillFocus,
                     onFocused = { pillHasFocus = it },
                     onClick = { onOpenControlCenter() },

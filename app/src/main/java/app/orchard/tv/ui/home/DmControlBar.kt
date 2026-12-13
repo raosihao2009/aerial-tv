@@ -83,6 +83,8 @@ internal fun DmControlBar(
     rightNeighbor: FocusRequester? = null,
     /** 按钮条入场透明度(跟随所在菜单淡入), 与控制中心胶囊同节奏。 */
     barAlpha: Float = 1f,
+    /** 从控制中心退回胶囊那一帧: 弹幕三按钮一并不可聚焦, 焦点只归胶囊, 不参与争抢。 */
+    returningToPill: Boolean = false,
     trailingSlot: @Composable () -> Unit = {},
     onDmPanelChange: (Boolean) -> Unit = {},
     onShowSendChange: (Boolean) -> Unit = {},
@@ -121,6 +123,7 @@ internal fun DmControlBar(
         ) {
             if (danmakuLive) {
                 Row(
+                    Modifier.graphicsLayer { alpha = if (visible) 1f else 0f },
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -132,7 +135,7 @@ internal fun DmControlBar(
                         left = downTo,
                         right = dmSettings,
                         down = downTo,
-                        enabled = visible && !dmPanelOpen,
+                        enabled = visible && !dmPanelOpen && !returningToPill,
                         onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
                     )
                     // 设置胶囊: 记录其在根 Box 的位置, 浮层窗口中点据此对齐胶囊中心。
@@ -150,7 +153,7 @@ internal fun DmControlBar(
                             left = dmToggle,
                             right = dmSend,
                             down = downTo,
-                            enabled = visible && !dmPanelOpen,
+                            enabled = visible && !dmPanelOpen && !returningToPill,
                             lit = dmPanelOpen,
                             onClick = { dmPanelOpen = true },
                         )
@@ -162,7 +165,7 @@ internal fun DmControlBar(
                         left = dmSettings,
                         right = rightNeighbor,
                         down = downTo,
-                        enabled = visible && !dmPanelOpen,
+                        enabled = visible && !dmPanelOpen && !returningToPill,
                         onClick = { if (dmRoomId != null) showSend = true },
                     )
                 }
