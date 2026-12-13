@@ -1564,8 +1564,7 @@ fun StatusPill(
         val fg = if (state.focused) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
         Row(
             Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .drawBehind { drawRect(bg) }
+                .background(bg, RoundedCornerShape(999.dp))
                 .height(34.dp)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,

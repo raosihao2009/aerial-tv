@@ -368,6 +368,11 @@ fun ChannelFocusPreview(
     /** 全灭待机: 释放直播播放器、把预览位退回壁纸; 焦点仍留在直播卡, 等轮询到开播源自动唤醒。 */
     fun enterIdleWallpaper() {
         player?.release(); player = null
+        // 待机后旧看门狗/累计兜底若继续跑, 会拿着残留的旧源 id 对已释放的播放器判 frozen,
+        // 又把加载遮罩挂回来并触发原地重载( kids 切走当前源时复现): 这里一并停掉, 不再判死。
+        watchdogRef.value?.stop()
+        stallWatchJob?.cancel(); stallWatchJob = null
+        veilDelayJob?.cancel(); veilDelayJob = null
         st.ready = false
         st.loading = false
         if (!idleWallpaper) {
@@ -549,7 +554,8 @@ fun ChannelFocusPreview(
             isActive = {
                 // 不能用 st.loading 当守卫: 疑似卡住会先把加载图挂上, 那样看门狗一停摆
                 // 就永远等不到确认, 只能一直转圈。恢复中由 recovering 挡。
-                !st.disposed && !st.paused && !recovering.get() && playingSourceId == id
+                !st.disposed && !st.paused && !recovering.get() && !idleWallpaper &&
+                    player != null && source?.id == id && playingSourceId == id
             },
             // 守卫不满足时写明是哪一项, 下次日志能直接定性看门狗为什么不再判定
             isActiveReason = {
@@ -557,6 +563,9 @@ fun ChannelFocusPreview(
                     st.disposed -> "disposed"
                     st.paused -> "paused"
                     recovering.get() -> "recovering"
+                    idleWallpaper -> "idle"
+                    player == null -> "无播放器"
+                    source?.id != id -> "源不符(source=${source?.id})"
                     playingSourceId != id -> "source 不符($playingSourceId)"
                     else -> null
                 }
@@ -588,6 +597,7 @@ fun ChannelFocusPreview(
 
     fun reloadInPlace(stalled: LiveSource) {
         if (!reloadBusy.compareAndSet(false, true)) return
+        if (idleWallpaper || source == null) { reloadBusy.set(false); return }
         val p = player
         if (p == null || playingSourceId != stalled.id) {
             reloadBusy.set(false)
@@ -845,6 +855,12 @@ fun ChannelFocusPreview(
     }
 
     fun handleStall(id: String) {
+        // 待机/源为空/播放器已释放: 旧看门狗或心跳残留的救场回调不得再查开播、重载, 否则会把
+        // 已撤下的加载遮罩重新挂回(kids 切走当前源时复现)。
+        if (idleWallpaper || source == null || player == null) {
+            DiagLog.i("直播预览: $id 救场跳过(待机/空源/无播放器 idle=$idleWallpaper source=${source?.id})")
+            return
+        }
         if (!stallBusy.compareAndSet(false, true)) return
         val stalled = sourcesNow().firstOrNull { it.id == id } ?: source
         if (stalled == null) {
@@ -934,6 +950,9 @@ fun ChannelFocusPreview(
     LaunchedEffect(source?.url, restartSignal, externalReload, stopTick) {
         if (source == null) {
             player?.release(); player = null
+            watchdogRef.value?.stop()
+            stallWatchJob?.cancel(); stallWatchJob = null
+            veilDelayJob?.cancel(); veilDelayJob = null
             DiagLog.i("预览 effect 跳过: 源为空")
             return@LaunchedEffect
         }
@@ -1637,7 +1656,7 @@ fun ChannelFocusPreview(
         while (true) {
             kotlinx.coroutines.delay(HEARTBEAT_INTERVAL_MS)
             val s = source ?: continue
-            if (st.disposed || st.paused) continue
+            if (st.disposed || st.paused || idleWallpaper) continue
             if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) continue
             val p = player ?: continue
             if (playingSourceId != s.id) continue

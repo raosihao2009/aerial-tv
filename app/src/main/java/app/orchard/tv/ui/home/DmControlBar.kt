@@ -23,6 +23,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -129,7 +130,7 @@ internal fun DmControlBar(
         ) {
             if (danmakuLive) {
                 Row(
-                    Modifier.graphicsLayer { alpha = if (visible) 1f else 0f },
+                    Modifier,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -446,8 +447,7 @@ private fun DmPill(
         val fg = if (active) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
         Row(
             Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .drawBehind { drawRect(bg) }
+                .background(bg, RoundedCornerShape(999.dp))
                 .height(34.dp)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
