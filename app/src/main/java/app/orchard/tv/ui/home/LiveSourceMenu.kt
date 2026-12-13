@@ -874,6 +874,7 @@ fun LiveSourceMenu(
                 danmakuLive = danmakuLive,
                 sourceUrl = currentSource?.url,
                 controlCenterOpen = controlCenterOpen,
+                aboveOpen = aboveOpen,
                 dmToggle = dmToggleReq,
                 dmSettings = dmSettingsReq,
                 dmSend = dmSendReq,
@@ -896,9 +897,10 @@ fun LiveSourceMenu(
                     },
                     onClick = { onOpenControlCenter() },
                     retiring = !visible,
+                    lit = controlCenterOpen,
                     modifier = Modifier
                         .graphicsLayer {
-                            this.alpha = if (controlCenterOpen) 0f else alpha
+                            this.alpha = alpha
                             // 不靠离屏 buffer: 外层 alpha 走离屏合成会把内层圆角背景裁成方角,
                             // ModulateAlpha 直接调制颜色, 圆角全程保留(对齐一级胶囊/AppTile)。
                             compositingStrategy = CompositingStrategy.ModulateAlpha

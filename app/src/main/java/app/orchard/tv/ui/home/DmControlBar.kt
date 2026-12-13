@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.foundation.rememberScrollState
@@ -64,6 +65,9 @@ import app.orchard.tv.ui.theme.Type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** 选中态胶囊统一宽度: 对齐控制中心胶囊聚焦后的高亮长度, 四个按钮选中后等宽。 */
+private val SelectedPillWidth = 116.dp
+
 /**
  * 弹幕三按钮 + 设置浮层 + 发送弹窗, 一级菜单与二级直播菜单共用同一套。
  *
@@ -102,6 +106,8 @@ internal fun DmControlBar(
      * 避免退场过程中白底高亮或缩放框闪一下被用户看到。
      */
     retiring: Boolean = false,
+    /** 个性化面板/家长密码/儿童长辈模式盖上来: 控制中心胶囊一并瞬时隐藏(弹幕行已由 visible 门控)。 */
+    aboveOpen: Boolean = false,
     trailingSlot: @Composable () -> Unit = {},
     onDmPanelChange: (Boolean) -> Unit = {},
     onShowSendChange: (Boolean) -> Unit = {},
@@ -216,7 +222,8 @@ internal fun DmControlBar(
             // ModulateAlpha 不靠离屏 buffer, 避免外层 alpha 合成把内层圆角背景裁成方角。
             Box(
                 Modifier.graphicsLayer {
-                    alpha = if (controlCenterOpen) 0f else barAlpha
+                    // 个性化/密码/儿童盖上来瞬时隐藏; 控制中心面板打开期间入口胶囊保持可见并 lit 白底。
+                    alpha = if (aboveOpen) 0f else barAlpha
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                 },
             ) {
@@ -494,6 +501,8 @@ private fun DmPill(
                 .clip(RoundedCornerShape(999.dp))
                 .background(bg, RoundedCornerShape(999.dp))
                 .height(34.dp)
+                // 选中态统一拉到控制中心胶囊选中后的长度, 不再随名字长短变宽; 未聚焦只留图标。
+                .then(if (active) Modifier.widthIn(min = SelectedPillWidth) else Modifier)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),

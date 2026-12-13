@@ -1490,7 +1490,12 @@ fun HomeScreen(
                             } else null,
                             // 恢复窗口里只有"要回去的那张卡"可聚焦: 面板节点撤掉的那一帧,
                             // Compose 的焦点搜索只能落到它, 不会先落到首卡再被拉回来。
-                            enabled = if (restoreHold) app.key == restoreKey else gridEnabled,
+                            // 二级菜单退场淡出段(liveMenuHidden=false): 菜单还没完全藏住, 背景卡
+                            // 一律不可聚焦, 等 onMenuHidden 放开后再只放目标卡 —— 避免淡出途中卡片
+                            // 先被焦点搜索点亮、用户看到菜单还在隐、卡片已先亮。
+                            enabled = if (restoreHold) {
+                                if (!liveMenuHidden) false else app.key == restoreKey
+                            } else gridEnabled,
                             moving = moving == app.key,
                             // 二级菜单打开期间, 原来停留的那张卡片保持选中态: 否则焦点被浮层抢走后
                             // 它会先缩回, 关掉菜单再放大, 看到"短暂缩小一下"。缩放也不演过渡,
@@ -1855,6 +1860,7 @@ fun HomeScreen(
             danmakuLive = homeDmSource?.isBilibiliStream == true,
             sourceUrl = homeDmSource?.url,
             controlCenterOpen = overlay is Overlay.ControlCenter,
+            aboveOpen = overlay is Overlay.Wallpaper || overlay is Overlay.Pin || overlay is Overlay.Kids,
             dmToggle = dmToggleReq,
             dmSettings = dmSettingsReq,
             dmSend = dmSendReq,
@@ -1894,6 +1900,7 @@ fun HomeScreen(
                             // 菜单打开时把胶囊压暗, 造成弹幕先亮、控制中心胶囊后显(问题2)。显隐统一由 barAlpha。
                             compositingStrategy = CompositingStrategy.ModulateAlpha
                         },
+                    lit = overlay is Overlay.ControlCenter,
                     onFocused = { gained ->
                         DiagLog.i("直播菜单调试: 首页胶囊焦点 gained=$gained focusedKey=$focusedKey overlay=$overlay")
                         if (gained) {

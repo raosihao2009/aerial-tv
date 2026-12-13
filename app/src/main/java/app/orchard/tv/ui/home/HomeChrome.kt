@@ -37,6 +37,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -1548,6 +1549,8 @@ fun StatusPill(
     modifier: Modifier = Modifier,
     /** 退场段强制常态: 不保留焦点白底/缩放, 避免关闭菜单时高亮闪一下被看到。 */
     retiring: Boolean = false,
+    /** 控制中心面板打开期间保持白底高亮(浮层持焦点, 按钮自身失焦)。 */
+    lit: Boolean = false,
 ) {
     Pressable(
         onClick = onClick,
@@ -1560,27 +1563,29 @@ fun StatusPill(
     ) { state ->
         LaunchedEffect(state.focused) { onFocused(state.focused) }
         val net = network()
+        val focused = !retiring && (state.focused || lit)
         val bg by animateColorAsState(
-            if (!retiring && state.focused) Palette.Focus else Palette.FillStrong,
+            if (focused) Palette.Focus else Palette.FillStrong,
             tween(160, easing = Motion.EaseOut), label = "pill-bg",
         )
-        val fg = if (!retiring && state.focused) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
+        val fg = if (focused) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
         Row(
             Modifier
                 .clip(RoundedCornerShape(999.dp))
                 .background(bg, RoundedCornerShape(999.dp))
                 .height(34.dp)
+                // 选中态统一到与弹幕按钮一致的长度, 未聚焦只留图标。
+                .then(if (focused) Modifier.widthIn(min = 116.dp) else Modifier)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            val focused = !retiring && state.focused
             val glyph = when (net.kind) {
                 NetKind.Wifi -> Glyph.Wifi
                 NetKind.Ethernet -> Glyph.Ethernet
                 NetKind.Offline -> Glyph.Offline
             }
-            // 未聚焦只留图标(网络状态 + 控制中心入口), 时间隐藏; 聚焦才补“控制中心”文字。
+            // 未聚焦只留图标(网络状态 + 控制中心入口), 时间隐藏; 聚焦或面板打开(lit)才补“控制中心”文字。
             GlyphIcon(glyph, fg, 17.dp, level = net.level)
             if (net.vpn) VpnBadge(fg)
             GlyphIcon(Glyph.Switches, fg, 17.dp)
