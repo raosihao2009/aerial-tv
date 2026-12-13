@@ -1823,7 +1823,7 @@ fun HomeScreen(
         val pillVisible = !(channelPreviewVisible && vm.uiHidden && focusedPkg in AerialSettings.liveAppPackages)
         val pillAlpha by androidx.compose.animation.core.animateFloatAsState(
             targetValue = if (pillVisible) 1f else 0f,
-            animationSpec = androidx.compose.animation.core.tween(200, easing = Motion.EaseOut),
+            animationSpec = androidx.compose.animation.core.tween(140, easing = Motion.EaseOut),
             label = "pillAlpha",
         )
         val dmVisible = overlay == Overlay.None && channelPreviewVisible &&

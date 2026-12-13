@@ -1559,6 +1559,21 @@ fun ChannelFocusPreview(
         }
     }
 
+    // 当前源被后台轮询确认下播(liveStatus==2)时主动顺延/待机: 不能只等错误/超时救场才处理 ——
+    // 已下播的源常卡在缓冲假播放, 看门狗/心跳按位置波动判成活着, 永远不触发救场, 就一直挂在加载态。
+    // 这里复用救场同一条顺延链路: 就近挑开播源, 一路都挑不到再进全灭待机壁纸。
+    val offlineWatchId = source?.id
+    LaunchedEffect(offlineWatchId, sourcesSnapshot) {
+        if (idleWallpaper || offlineWatchId == null) return@LaunchedEffect
+        if (st.disposed || st.paused || !st.ready || player == null) return@LaunchedEffect
+        if (reloadBusy.get() || recovering.get() || suspectHeld.get() || netWaitBusy.get() || renewBusy.get()) return@LaunchedEffect
+        val cur = sourcesNow().firstOrNull { it.id == offlineWatchId } ?: return@LaunchedEffect
+        if (cur.liveStatus != 2) return@LaunchedEffect
+        DiagLog.i("直播预览: 当前源轮询下播, 主动顺延/待机 id=${cur.id}")
+        val next = pickNextLiveOrLeave(cur.id, true)
+        if (next != null) showToast("「${cur.name}」已下播，请观看「$next」")
+    }
+
     // 垫图只跟"当前画面所属的源"走: posterId 在首帧渲染后才切到新源, 所以点别的卡片时
     // 垫图不会先变成新源(那时用户看的还是旧源), 留边不会露出别的台的图标。
     LaunchedEffect(posterId) {

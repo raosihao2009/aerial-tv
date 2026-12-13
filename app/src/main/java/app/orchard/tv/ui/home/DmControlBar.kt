@@ -446,7 +446,7 @@ private fun DmPill(
         val fg = if (active) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
         Row(
             Modifier
-                .clip(RoundedCornerShape(50))
+                .clip(RoundedCornerShape(999.dp))
                 .drawBehind { drawRect(bg) }
                 .height(34.dp)
                 .padding(horizontal = 14.dp),
