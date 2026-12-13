@@ -1561,7 +1561,12 @@ fun StatusPill(
     ) { state ->
         LaunchedEffect(state.focused) { onFocused(state.focused) }
         val net = network()
-        val focused = !retiring && (state.focused || lit)
+        // 退场淡出段不强行翻常态: 关闭过程中节点先被 disabled、焦点被系统移除, 若此刻按
+        // focused 翻底色会突兀灭白底。锁住退场前最后一次高亮, 随整体 alpha 一起淡出;
+        // lit(面板打开)依旧保持白底。retiring 仅约束不参与焦点争抢。
+        var lastActive by remember { mutableStateOf(false) }
+        if (state.focused || lit) lastActive = true
+        val focused = if (retiring) lastActive else state.focused || lit
         val bg by animateColorAsState(
             if (focused) Palette.Focus else Palette.FillStrong,
             tween(160, easing = Motion.EaseOut), label = "pill-bg",
@@ -1581,13 +1586,10 @@ fun StatusPill(
                 NetKind.Ethernet -> Glyph.Ethernet
                 NetKind.Offline -> Glyph.Offline
             }
-            // 未聚焦只留图标(网络状态 + 控制中心入口), 时间隐藏; 聚焦或面板打开(lit)才补“控制中心”文字。
+            // 胶囊只留图标(网络状态 + VPN + 控制中心入口), 任何状态都不展开“控制中心”文字。
             GlyphIcon(glyph, fg, 17.dp, level = net.level)
             if (net.vpn) VpnBadge(fg)
             GlyphIcon(Glyph.Switches, fg, 17.dp)
-            if (focused) {
-                BasicText(stringResource(R.string.cc_title), style = Type.Callout.copy(color = fg))
-            }
         }
     }
 }

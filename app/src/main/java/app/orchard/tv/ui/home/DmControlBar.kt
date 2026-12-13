@@ -67,6 +67,12 @@ import kotlinx.coroutines.withContext
 /**
  * 弹幕三按钮 + 设置浮层 + 发送弹窗, 一级菜单与二级直播菜单共用同一套。
  *
+ * 选中态统一宽度: 以「弹幕设置」高亮时的胶囊宽度为基准, 三个弹幕按钮选中后等宽,
+ * 图标与文字在胶囊内居中; 未聚焦只留图标, 宽度随图标收窄。
+ */
+private val DmPillSelectedWidth = 108.dp
+
+/**
  * @param visible 按钮条是否显示(一级预览卡 / 二级菜单打开)。
  * @param danmakuLive 当前源是否 B 站流, 非 B 站不挂入口。
  * @param sourceUrl 当前源地址, 用于解析房间号。
@@ -486,7 +492,12 @@ private fun DmPill(
             this.down = down ?: FocusRequester.Cancel
         },
     ) { state ->
-        val active = !retiring && (state.focused || lit)
+        // 退场淡出段不强行翻常态: 关闭过程中节点先被 disabled、焦点被系统移除, 若此刻按
+        // focused 翻底色会突兀灭白底。锁住退场前最后一次高亮, 随整体 alpha 一起淡出;
+        // retiring 只用于不参与焦点争抢, 不翻底色。
+        var lastActive by remember { mutableStateOf(false) }
+        if (state.focused || lit) lastActive = true
+        val active = if (retiring) lastActive else state.focused || lit
         val bg by animateColorAsState(
             if (active) Palette.Focus else Palette.FillStrong,
             tween(160, easing = Motion.EaseOut), label = "dm-pill-bg",
@@ -497,9 +508,10 @@ private fun DmPill(
                 .clip(RoundedCornerShape(999.dp))
                 .background(bg, RoundedCornerShape(999.dp))
                 .height(34.dp)
+                .then(if (active) Modifier.width(DmPillSelectedWidth) else Modifier)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         ) {
             GlyphIcon(glyph, fg, 17.dp)
             // 未聚焦只留图标; 聚焦才补名字(与开关状态后缀)。

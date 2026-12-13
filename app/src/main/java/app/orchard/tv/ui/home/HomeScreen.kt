@@ -787,8 +787,10 @@ fun HomeScreen(
         }
         // 守卫: 焦点已落在直播预览载体卡上时, 浮层关闭不要再把焦点拉回普通应用卡,
         // 避免远程切流后焦点被拽走、手机端跟着跳回应用菜单首页。
-        // 例外: 从右上角控制中心按钮(pillFocused)打开的, 关闭后应回按钮, 不钉回载体卡。
-        val onLivePreview = focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !pillFocused
+        // 例外只针对控制中心: 从右上角胶囊打开控制中心的, 关闭后回胶囊。二级菜单即便入口
+        // 在胶囊, 关闭也必须回直播载体卡 —— 不能套控制中心那条例外, 否则落不到卡上、被兜底拽回胶囊。
+        val fromControlCenterPill = pillFocused && lastOverlay !is Overlay.LiveSourceMenu
+        val onLivePreview = focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !fromControlCenterPill
         if (onLivePreview) {
             // 浮层刚关闭那一帧焦点可能还挂在浮层残留项上, 不能凭残留 focusedKey 直接放手:
             // 焦点重搜的空档会被右上角首页胶囊抢走(#718)。先解除恢复按住窗口, 再补帧把
