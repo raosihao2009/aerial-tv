@@ -870,6 +870,7 @@ fun LiveSourceMenu(
             // 弹幕三按钮 + 设置浮层 + 发送弹窗: 与一级菜单共用 DmControlBar。
             DmControlBar(
                 visible = visible && !aboveOpen,
+                dmInstantHidden = aboveOpen,
                 danmakuLive = danmakuLive,
                 sourceUrl = currentSource?.url,
                 controlCenterOpen = controlCenterOpen,

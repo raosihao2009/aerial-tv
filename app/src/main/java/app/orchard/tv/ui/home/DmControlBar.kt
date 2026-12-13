@@ -88,6 +88,12 @@ internal fun DmControlBar(
     barAlpha: Float = 1f,
     /** 控制中心胶囊(trailingSlot)可见性: 与弹幕三按钮解耦, 焦点在非直播卡时弹幕隐藏、胶囊仍在。 */
     pillVisible: Boolean = true,
+    /**
+     * 弹幕三按钮瞬时隐藏门控。默认 !visible(一级: 离开直播卡即隐); 二级菜单传 aboveOpen,
+     * 菜单关闭时 visible 变 false 不再压弹幕, 弹幕与胶囊一起跟随 barAlpha 淡出, 避免弹幕先隐、
+     * 胶囊后隐的节奏不齐。
+     */
+    dmInstantHidden: Boolean? = null,
     /** 从控制中心退回胶囊那一帧: 弹幕三按钮一并不可聚焦, 焦点只归胶囊, 不参与争抢。 */
     returningToPill: Boolean = false,
     trailingSlot: @Composable () -> Unit = {},
@@ -97,6 +103,8 @@ internal fun DmControlBar(
     var dmRoomId by remember(sourceUrl) { mutableStateOf<Long?>(null) }
     var dmPanelOpen by remember { mutableStateOf(false) }
     var showSend by remember { mutableStateOf(false) }
+    // 弹幕瞬时隐藏: 一级按 visible, 二级按 aboveOpen(菜单关闭走 barAlpha 淡出, 不瞬时压)。
+    val instantHide = dmInstantHidden ?: !visible
     val dmPanelFirst = remember { FocusRequester() }
     val reqOpacity = remember { FocusRequester() }
     val reqFont = remember { FocusRequester() }
@@ -133,9 +141,10 @@ internal fun DmControlBar(
             if (danmakuLive) {
                 Row(
                     Modifier
-                        // visible=false(上层个性化/密码盘/儿童浮层打开)或控制中心盖上来时, 弹幕三按钮整条隐藏。
+                        // instantHide(浮层盖上来/一级离开直播卡)或控制中心盖上来时整条隐藏;
+                        // 菜单淡入淡出弹幕与胶囊同吃 barAlpha, 不被 visible 瞬时压掉。
                         .graphicsLayer {
-                            alpha = if (controlCenterOpen || !visible) 0f else barAlpha
+                            alpha = if (controlCenterOpen || instantHide) 0f else barAlpha
                             compositingStrategy = CompositingStrategy.ModulateAlpha
                         },
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
