@@ -15,6 +15,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -77,6 +79,11 @@ fun Pressable(
     enabled: Boolean = true,
     focusRequester: FocusRequester? = null,
     focusedScale: Float = 1.06f,
+    /**
+     * 在焦点层上声明裁剪形状并由硬件裁剪(对齐 AppTile): 外层 alpha 走离屏合成时, 内层
+     * 自绘的圆角背景会丢掉圆角只剩方角; 把 shape/clip 抬到这一层, 淡出/淡入全程保持圆角。
+     */
+    clipShape: Shape? = null,
     onKey: ((KeyEvent) -> Boolean)? = null,
     /**
      * 焦点变化的同步回调: 在 onFocusChanged 里当场调, 和 state.focused 同一帧生效。
@@ -173,6 +180,13 @@ fun Pressable(
             // After the focusable: the bounds a scroll container brings into view are then the
             // card's own, not the 8% larger ones of the focus animation, which made a sheet or
             // list shift a few pixels with every move of focus and settle back.
-            .graphicsLayer { scaleX = scale; scaleY = scale },
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                if (clipShape != null) {
+                    shape = clipShape
+                    clip = true
+                }
+            },
     ) { content(state) }
 }

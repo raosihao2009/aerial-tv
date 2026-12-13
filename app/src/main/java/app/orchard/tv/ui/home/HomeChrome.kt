@@ -1552,6 +1552,7 @@ fun StatusPill(
         enabled = enabled,
         focusRequester = focusRequester,
         focusedScale = 1.08f,
+        clipShape = RoundedCornerShape(999.dp),
         modifier = modifier,
         label = stringResource(R.string.cc_title),
     ) { state ->

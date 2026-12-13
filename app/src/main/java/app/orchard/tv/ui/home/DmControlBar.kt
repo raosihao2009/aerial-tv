@@ -432,6 +432,7 @@ private fun DmPill(
         enabled = enabled,
         focusRequester = focusRequester,
         focusedScale = 1.08f,
+        clipShape = RoundedCornerShape(999.dp),
         label = label,
         onFocusState = { DiagLog.i("弹幕按钮焦点: $label focused=$it") },
         modifier = Modifier.focusProperties {

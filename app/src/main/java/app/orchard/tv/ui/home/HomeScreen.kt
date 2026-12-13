@@ -430,10 +430,13 @@ fun HomeScreen(
     // 焦点该不该有预览(即时判定), 和"现在是否还挂着预览"(带延后收尾)。
     // 焦点从普通卡移到直播卡时, 卡片缩放动画还在跑; 从直播卡移走时, 也不能让画面在卡片缩回
     // 去的途中就消失 —— 所以收尾统一等一个动画时长。
+    // 儿童/长辈模式(Restricted.active)下桌面只铺壁纸, 不自动起流预览: 冷启动不挂加载遮罩,
+    // 起流后再进模式也停流退回壁纸, 不再冻住最后一帧(问题1)。
     val previewWanted = AerialSettings.livePreviewEnabled &&
         focusedPkg in AerialSettings.liveAppPackages &&
         focusedRow == 0 &&
-        !vm.screensaverVisible && moving == null
+        !vm.screensaverVisible && moving == null &&
+        !Restricted.active
     var previewHold by remember { mutableStateOf(previewWanted) }
     // 按下键离开直播卡是"明确的下一步", 不必等动画: 置一次标记, 让下面这次收尾直接生效。
     var previewLeaveNow by remember { mutableStateOf(false) }
@@ -443,6 +446,9 @@ fun HomeScreen(
             previewLeaveNow = false
         } else if (previewLeaveNow) {
             previewLeaveNow = false
+            previewHold = false
+        } else if (Restricted.active) {
+            // 进儿童/长辈模式: 不等收尾动画, 立即撤预览停流, 退回壁纸(问题1)。
             previewHold = false
         } else {
             kotlinx.coroutines.delay(PREVIEW_EXIT_MS)
@@ -1821,9 +1827,11 @@ fun HomeScreen(
         // 一级菜单弹幕三按钮: 与控制中心胶囊同属一级焦点体系, 排在胶囊左侧; 浮层/弹窗随此组件。
         // 胶囊显隐(沉浸隐藏)走淡入淡出, 与弹幕按钮动画节奏对齐, 不再一闪即现。
         val pillVisible = !(channelPreviewVisible && vm.uiHidden && focusedPkg in AerialSettings.liveAppPackages)
+        // 渐显渐隐四方向对齐: 开/关同一条 EaseInOut 对称曲线, 时长给足, 不再 EaseOut 前冲导致
+        // 打开一帧跳变、淡入看不出; 弹幕三按钮与控制中心胶囊都吃这一条 barAlpha 节奏。
         val pillAlpha by androidx.compose.animation.core.animateFloatAsState(
             targetValue = if (pillVisible) 1f else 0f,
-            animationSpec = androidx.compose.animation.core.tween(140, easing = Motion.EaseOut),
+            animationSpec = androidx.compose.animation.core.tween(220, easing = Motion.EaseInOut),
             label = "pillAlpha",
         )
         val dmVisible = overlay == Overlay.None && channelPreviewVisible &&
