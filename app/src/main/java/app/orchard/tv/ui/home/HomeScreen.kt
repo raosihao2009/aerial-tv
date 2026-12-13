@@ -353,6 +353,9 @@ fun HomeScreen(
     var focusAfterOverlay by remember { mutableStateOf<String?>(null) }
     var indexAfterOverlay by remember { mutableStateOf(0) }
     var pillFocused by remember { mutableStateOf(false) }
+    // 沉浸隐藏那一刻焦点还停在顶部按钮: 不立刻把焦点钉回直播卡, 等顶部条淡出到透明后再转焦,
+    // 避免按钮还在隐、卡片已经先点亮。
+    var pendingReturnLive by remember { mutableStateOf(false) }
     var lastFocusedIndex by remember { mutableStateOf(0) }
     // 浮层打开那一刻快照下原来停留的卡片: 浮层期间 focusedKey/lastFocusedIndex 可能被其它
     // 焦点效果改写, 关闭时以这份快照为准, 避免回落到首卡。
@@ -943,11 +946,10 @@ fun HomeScreen(
     // ===== 手动快速隐藏UI：10秒内按返回键立刻藏 =====
     BackHandler(enabled = channelPreviewVisible && focusedPkg in AerialSettings.liveAppPackages && !vm.uiHidden && overlay == Overlay.None && moving == null && !dmPanelOpen && !dmSendOpen) {
         vm.uiHidden = true
-        // 焦点还停在顶部按钮(胶囊/弹幕)上时, 退场前静默把焦点钉回直播载体卡, 不留焦点在已
-        // 隐藏的按钮上; 下次恢复 UI 焦点直接落在卡片, 不先跳回顶部按钮。
-        val liveIdx = apps.indexOfFirst { it.packageName in AerialSettings.liveAppPackages }
-        if (pillFocused && liveIdx >= 0) {
-            runCatching { requester(apps[liveIdx].key).requestFocus() }
+        // 焦点还停在顶部按钮(胶囊/弹幕)上时, 不立刻钉回直播载体卡: 等顶部条淡出到透明后再转焦,
+        // 避免按钮还在隐、卡片已经先点亮; 下次恢复 UI 焦点直接落在卡片, 不先跳回顶部按钮。
+        if (pillFocused) {
+            pendingReturnLive = true
             pillFocused = false
         }
     }
@@ -1840,6 +1842,14 @@ fun HomeScreen(
             animationSpec = androidx.compose.animation.core.tween(220, easing = Motion.EaseInOut),
             label = "pillAlpha",
         )
+        // 沉浸隐藏延后转焦: 顶部条淡出到透明后再把焦点钉回直播载体卡, 不在淡出途中归还。
+        LaunchedEffect(pillVisible, pendingReturnLive) {
+            if (!pendingReturnLive || pillVisible) return@LaunchedEffect
+            snapshotFlow { pillAlpha }.first { it <= 0.01f }
+            val liveIdx = apps.indexOfFirst { it.packageName in AerialSettings.liveAppPackages }
+            if (liveIdx >= 0) runCatching { requester(apps[liveIdx].key).requestFocus() }
+            pendingReturnLive = false
+        }
         val dmVisible = overlay == Overlay.None && channelPreviewVisible &&
             focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden
         LaunchedEffect(pillVisible, dmVisible, channelPreviewVisible, vm.uiHidden, focusedRow, overlay) {

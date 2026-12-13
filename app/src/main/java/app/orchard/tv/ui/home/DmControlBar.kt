@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.foundation.rememberScrollState
@@ -64,9 +63,6 @@ import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-/** 选中态胶囊统一宽度: 对齐控制中心胶囊聚焦后的高亮长度, 四个按钮选中后等宽。 */
-private val SelectedPillWidth = 116.dp
 
 /**
  * 弹幕三按钮 + 设置浮层 + 发送弹窗, 一级菜单与二级直播菜单共用同一套。
@@ -177,7 +173,7 @@ internal fun DmControlBar(
                         left = downTo,
                         right = dmSettings,
                         down = downTo,
-                        enabled = visible && !dmPanelOpen && !returningToPill && !retiring,
+                        enabled = visible && !dmPanelOpen && !returningToPill,
                         retiring = retiring,
                         onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
                     )
@@ -196,7 +192,7 @@ internal fun DmControlBar(
                             left = dmToggle,
                             right = dmSend,
                             down = downTo,
-                            enabled = visible && !dmPanelOpen && !returningToPill && !retiring,
+                            enabled = visible && !dmPanelOpen && !returningToPill,
                             lit = dmPanelOpen,
                             retiring = retiring,
                             onClick = { dmPanelOpen = true },
@@ -209,7 +205,7 @@ internal fun DmControlBar(
                         left = dmSettings,
                         right = rightNeighbor,
                         down = downTo,
-                        enabled = visible && !dmPanelOpen && !returningToPill && !retiring,
+                        enabled = visible && !dmPanelOpen && !returningToPill,
                         // 弹幕墙打开期间焦点在输入框, 按钮自身不持有焦点, 用 lit 保持白底高亮。
                         lit = showSend,
                         retiring = retiring,
@@ -501,8 +497,6 @@ private fun DmPill(
                 .clip(RoundedCornerShape(999.dp))
                 .background(bg, RoundedCornerShape(999.dp))
                 .height(34.dp)
-                // 选中态统一拉到控制中心胶囊选中后的长度, 不再随名字长短变宽; 未聚焦只留图标。
-                .then(if (active) Modifier.widthIn(min = SelectedPillWidth) else Modifier)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),

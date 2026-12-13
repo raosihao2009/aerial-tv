@@ -896,7 +896,8 @@ fun LiveSourceMenu(
                         app.orchard.tv.system.DiagLog.i("二级胶囊焦点: gained=$it visible=$visible alpha=${"%.2f".format(alpha)} controlCenterOpen=$controlCenterOpen")
                     },
                     onClick = { onOpenControlCenter() },
-                    retiring = !visible,
+                    // 控制中心盖上来不是退场: 不能按退场强制常态, 否则 lit 白底和“控制中心”文字会被压掉。
+                    retiring = !visible && !controlCenterOpen,
                     lit = controlCenterOpen,
                     modifier = Modifier
                         .graphicsLayer {
