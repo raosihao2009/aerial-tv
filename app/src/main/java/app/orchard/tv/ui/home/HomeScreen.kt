@@ -812,10 +812,11 @@ fun HomeScreen(
             overlayFromCard = false
             backingSheet = false
             if (liveIdx >= 0) {
+                // 不拿 stale focusedKey 当成功判据: 旧值可能就是这张卡的 key, 第一帧误判提前退出,
+                // 请求被吞也没人重试。固定跑满帧数逐帧请求, 让焦点树在后续帧稳定落到载体卡。
                 var tries = 0
                 while (tries < 5) {
                     focusApp(liveIdx)
-                    if (focusedKey == apps[liveIdx].key) break
                     withFrameNanos { }
                     tries++
                 }
@@ -1888,6 +1889,7 @@ fun HomeScreen(
             sourceUrl = homeDmSource?.url,
             controlCenterOpen = overlay is Overlay.ControlCenter,
             aboveOpen = overlay is Overlay.Wallpaper || overlay is Overlay.Pin || overlay is Overlay.Kids,
+            restoreWindow = restoreHold && lastOverlay is Overlay.LiveSourceMenu,
             dmToggle = dmToggleReq,
             dmSettings = dmSettingsReq,
             dmSend = dmSendReq,

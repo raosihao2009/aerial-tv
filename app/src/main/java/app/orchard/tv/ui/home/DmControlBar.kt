@@ -104,6 +104,11 @@ internal fun DmControlBar(
     /** 从控制中心退回胶囊那一帧: 弹幕三按钮一并不可聚焦, 焦点只归胶囊, 不参与争抢。 */
     returningToPill: Boolean = false,
     /**
+     * 直播二级菜单关闭后的归还窗口: 唯一目标是直播载体卡, 弹幕三按钮一并不可聚焦,
+     * 否则卡片还没放开、焦点重搜先落组合顺序靠前的弹幕按钮, 卡片兜底拽不回来(焦点悬空)。
+     */
+    restoreWindow: Boolean = false,
+    /**
      * 菜单正在关闭退场(淡出段): 顶部按钮强制常态、不可聚焦, 不保留焦点高亮/缩放,
      * 避免退场过程中白底高亮或缩放框闪一下被用户看到。
      */
@@ -179,7 +184,7 @@ internal fun DmControlBar(
                         left = downTo,
                         right = dmSettings,
                         down = downTo,
-                        enabled = visible && !dmPanelOpen && !returningToPill,
+                        enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
                         retiring = retiring,
                         onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
                     )
@@ -198,7 +203,7 @@ internal fun DmControlBar(
                             left = dmToggle,
                             right = dmSend,
                             down = downTo,
-                            enabled = visible && !dmPanelOpen && !returningToPill,
+                            enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
                             lit = dmPanelOpen,
                             retiring = retiring,
                             onClick = { dmPanelOpen = true },
@@ -211,7 +216,7 @@ internal fun DmControlBar(
                         left = dmSettings,
                         right = rightNeighbor,
                         down = downTo,
-                        enabled = visible && !dmPanelOpen && !returningToPill,
+                        enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
                         // 弹幕墙打开期间焦点在输入框, 按钮自身不持有焦点, 用 lit 保持白底高亮。
                         lit = showSend,
                         retiring = retiring,
@@ -480,7 +485,6 @@ private fun DmPill(
     Pressable(
         onClick = onClick,
         enabled = enabled,
-        retainFocusWhenDisabled = retiring,
         focusRequester = focusRequester,
         focusedScale = 1.08f,
         clipShape = RoundedCornerShape(999.dp),
@@ -493,8 +497,15 @@ private fun DmPill(
             this.down = down ?: FocusRequester.Cancel
         },
     ) { state ->
-        // 高亮只认当前真实焦点/面板 lit: 没持焦点的按钮退场段保持常态, 不跟着亮。
-        val active = state.focused || lit
+        // 退场段保留白底: 记忆退场前那一帧持焦状态, 白底随整体透明一起淡出, 不先失焦褪色。
+        // 注意: 不再靠 retainFocusWhenDisabled 保留节点 canFocus —— 那会让退场段按钮仍参与焦点
+        // 重搜, 卡片还没放开时先被弹幕按钮抢走焦点, 导致焦点悬空。视觉高亮与可聚焦解耦。
+        var wasFocused by remember { mutableStateOf(false) }
+        LaunchedEffect(state.focused, retiring) {
+            if (state.focused) wasFocused = true
+            if (!retiring) wasFocused = false
+        }
+        val active = state.focused || lit || (retiring && wasFocused)
         val bg by animateColorAsState(
             if (active) Palette.Focus else Palette.FillStrong,
             tween(160, easing = Motion.EaseOut), label = "dm-pill-bg",
