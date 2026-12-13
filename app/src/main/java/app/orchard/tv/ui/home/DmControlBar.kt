@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -83,8 +84,10 @@ internal fun DmControlBar(
     dmSend: FocusRequester,
     downTo: FocusRequester? = null,
     rightNeighbor: FocusRequester? = null,
-    /** 按钮条入场透明度(跟随所在菜单淡入), 与控制中心胶囊同节奏。 */
+    /** 按钮条入场透明度(跟随所在菜单淡入), 弹幕三按钮与控制中心胶囊共用。 */
     barAlpha: Float = 1f,
+    /** 控制中心胶囊(trailingSlot)可见性: 与弹幕三按钮解耦, 焦点在非直播卡时弹幕隐藏、胶囊仍在。 */
+    pillVisible: Boolean = true,
     /** 从控制中心退回胶囊那一帧: 弹幕三按钮一并不可聚焦, 焦点只归胶囊, 不参与争抢。 */
     returningToPill: Boolean = false,
     trailingSlot: @Composable () -> Unit = {},
@@ -118,21 +121,23 @@ internal fun DmControlBar(
     }
 
     Box(Modifier.fillMaxSize()) {
-        // 顶部胶囊行: 弹幕按钮按 visible 组合; 控制中心打开时整条与胶囊一并隐藏。
-        // 胶囊/时钟的显隐(预览隐藏、菜单淡入)由 trailingSlot 自带图层负责, 不在此整体压 alpha。
+        // 顶部胶囊行: 弹幕三按钮与控制中心胶囊(trailingSlot)分别按各自可见性压 alpha;
+        // 不再整体压条, 否则焦点在非直播卡时弹幕隐藏会把胶囊一并藏掉。
         Row(
             Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 28.dp, end = 42.dp)
-                // visible=false(上层个性化/密码盘/儿童浮层打开)时整条隐藏: 只禁焦点会让按钮背景
-                // 仍绘在浮层之上透出(问题6); 与控制中心盖上来同样整条压 alpha。
-                .graphicsLayer { alpha = if (controlCenterOpen || !visible) 0f else barAlpha },
+                .padding(top = 28.dp, end = 42.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (danmakuLive) {
                 Row(
-                    Modifier,
+                    Modifier
+                        // visible=false(上层个性化/密码盘/儿童浮层打开)或控制中心盖上来时, 弹幕三按钮整条隐藏。
+                        .graphicsLayer {
+                            alpha = if (controlCenterOpen || !visible) 0f else barAlpha
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        },
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -181,7 +186,16 @@ internal fun DmControlBar(
                     )
                 }
             }
-            trailingSlot()
+            // 控制中心胶囊: 可见性与弹幕三按钮解耦; 控制中心盖上来或胶囊自身不可见时压透明。
+            // ModulateAlpha 不靠离屏 buffer, 避免外层 alpha 合成把内层圆角背景裁成方角。
+            Box(
+                Modifier.graphicsLayer {
+                    alpha = if (controlCenterOpen || !pillVisible) 0f else barAlpha
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                },
+            ) {
+                trailingSlot()
+            }
         }
 
         // 设置浮层: 窗口中点对齐设置胶囊中心, 三角落在胶囊正下方。

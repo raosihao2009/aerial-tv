@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -893,7 +894,12 @@ fun LiveSourceMenu(
                     },
                     onClick = { onOpenControlCenter() },
                     modifier = Modifier
-                        .graphicsLayer { this.alpha = if (controlCenterOpen) 0f else alpha }
+                        .graphicsLayer {
+                            this.alpha = if (controlCenterOpen) 0f else alpha
+                            // 不靠离屏 buffer: 外层 alpha 走离屏合成会把内层圆角背景裁成方角,
+                            // ModulateAlpha 直接调制颜色, 圆角全程保留(对齐一级胶囊/AppTile)。
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        }
                         .focusProperties {
                             up = FocusRequester.Cancel
                             right = FocusRequester.Cancel

@@ -427,16 +427,13 @@ fun HomeScreen(
     // ccFromLiveMenu 已移到 ViewModel
     val liveStatusTickState = remember { mutableStateOf(0) }
     var lastKeyTime by remember { mutableStateOf(0L) }
-    // 焦点该不该有预览(即时判定), 和"现在是否还挂着预览"(带延后收尾)。
     // 焦点从普通卡移到直播卡时, 卡片缩放动画还在跑; 从直播卡移走时, 也不能让画面在卡片缩回
-    // 去的途中就消失 —— 所以收尾统一等一个动画时长。
-    // 儿童/长辈模式(Restricted.active)下桌面只铺壁纸, 不自动起流预览: 冷启动不挂加载遮罩,
-    // 起流后再进模式也停流退回壁纸, 不再冻住最后一帧(问题1)。
+    // 去的途中就消失 —— 所以收尾统一等一个动画时长。儿童/长辈模式同样按开播情况起流:
+    // 有开播源就起流预览, 全灭待机才由预览侧退回壁纸, 不在此按模式一刀切停流。
     val previewWanted = AerialSettings.livePreviewEnabled &&
         focusedPkg in AerialSettings.liveAppPackages &&
         focusedRow == 0 &&
-        !vm.screensaverVisible && moving == null &&
-        !Restricted.active
+        !vm.screensaverVisible && moving == null
     var previewHold by remember { mutableStateOf(previewWanted) }
     // 按下键离开直播卡是"明确的下一步", 不必等动画: 置一次标记, 让下面这次收尾直接生效。
     var previewLeaveNow by remember { mutableStateOf(false) }
@@ -446,9 +443,6 @@ fun HomeScreen(
             previewLeaveNow = false
         } else if (previewLeaveNow) {
             previewLeaveNow = false
-            previewHold = false
-        } else if (Restricted.active) {
-            // 进儿童/长辈模式: 不等收尾动画, 立即撤预览停流, 退回壁纸(问题1)。
             previewHold = false
         } else {
             kotlinx.coroutines.delay(PREVIEW_EXIT_MS)
@@ -1850,6 +1844,7 @@ fun HomeScreen(
         }
         DmControlBar(
             visible = dmVisible,
+            pillVisible = pillVisible,
             danmakuLive = homeDmSource?.isBilibiliStream == true,
             sourceUrl = homeDmSource?.url,
             controlCenterOpen = overlay is Overlay.ControlCenter,
