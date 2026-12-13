@@ -407,7 +407,13 @@ fun HomeScreen(
     val restoreHold = overlay == Overlay.None && restoringFocus && kidsLock == null
     // 恢复窗口里唯一可聚焦的卡片: 从卡片上打开的浮层回这张; 从右上角按钮打开的浮层回按钮,
     // 这时一张卡片都不放出来, 焦点搜索就只能落到按钮上。
-    val restoreKey = if (overlayFromCard) savedOverlayKey else null
+    // 例外: 从顶部胶囊/弹幕进直播二级菜单(overlayFromCard=false)时, 归还目标仍是直播载体卡,
+    // 不能留 null —— 否则恢复窗口放开后没有任何卡片可聚焦, 焦点被兜底拽回控制中心胶囊。
+    val restoreKey = when {
+        overlayFromCard -> savedOverlayKey
+        focusedPkg in AerialSettings.liveAppPackages -> apps.getOrNull(focusedIndex)?.key
+        else -> null
+    }
     val gridEnabled = overlay == Overlay.None && kidsLock == null && !restoreHold
 
 // ===== 直播预览和UI隐藏状态 =====

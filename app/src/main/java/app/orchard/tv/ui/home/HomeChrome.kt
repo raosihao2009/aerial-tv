@@ -1561,12 +1561,8 @@ fun StatusPill(
     ) { state ->
         LaunchedEffect(state.focused) { onFocused(state.focused) }
         val net = network()
-        // 退场淡出段不强行翻常态: 关闭过程中节点先被 disabled、焦点被系统移除, 若此刻按
-        // focused 翻底色会突兀灭白底。锁住退场前最后一次高亮, 随整体 alpha 一起淡出;
-        // lit(面板打开)依旧保持白底。retiring 仅约束不参与焦点争抢。
-        var lastActive by remember { mutableStateOf(false) }
-        if (state.focused || lit) lastActive = true
-        val focused = if (retiring) lastActive else state.focused || lit
+        // 高亮只认当前真实焦点/面板 lit: 没持焦点的按钮退场段保持常态, 不跟着亮。
+        val focused = state.focused || lit
         val bg by animateColorAsState(
             if (focused) Palette.Focus else Palette.FillStrong,
             tween(160, easing = Motion.EaseOut), label = "pill-bg",
