@@ -480,6 +480,7 @@ private fun DmPill(
     Pressable(
         onClick = onClick,
         enabled = enabled,
+        retainFocusWhenDisabled = retiring,
         focusRequester = focusRequester,
         focusedScale = 1.08f,
         clipShape = RoundedCornerShape(999.dp),

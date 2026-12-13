@@ -92,6 +92,11 @@ fun Pressable(
      */
     onFocusState: ((Boolean) -> Unit)? = null,
     /**
+     * 退场段保留持焦: 节点随整体淡出时, 不因为 disabled 把焦点摘走 —— 否则当前持焦按钮
+     * 会在淡出中途先失焦、白底先行褪去, 用户看到一次"失焦过程"。其余按钮本就未持焦, 不受影响。
+     */
+    retainFocusWhenDisabled: Boolean = false,
+    /**
      * What a screen reader says for this control (TalkBack, issue #1476). The texts inside are read
      * anyway; give it where the control shows only a glyph, or where the texts alone say too little.
      */
@@ -173,7 +178,7 @@ fun Pressable(
                 if (!enabled) disabled()
                 onClick { Sounds.select(); click(); true }
             }
-            .focusProperties { canFocus = enabled }
+            .focusProperties { canFocus = enabled || retainFocusWhenDisabled }
             // 焦点节点始终保留, 仅用 canFocus 排除; 否则节点摘除会触发整棵焦点树失效重搜。
             // (上游这里是 .focusable(enabled), 那会摘节点, 本 fork 不吃这个。)
             .focusable()

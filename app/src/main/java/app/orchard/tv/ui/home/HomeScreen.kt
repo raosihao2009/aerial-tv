@@ -405,12 +405,16 @@ fun HomeScreen(
     // 至少要晚一帧(本机一帧 61–84ms), 那一帧已经画出去了。把其它卡片按住, 焦点搜索就只剩
     // 一个目标, 零延迟、也不用再补请求。
     val restoreHold = overlay == Overlay.None && restoringFocus && kidsLock == null
+    // 直播预览载体卡(网格里第一张属于 liveAppPackages 的卡): 直播二级菜单关闭后的固定归还目标,
+    // 不绕 stale focusedKey/focusedIndex 推导, 避免恢复窗口放不出可聚焦卡、焦点被兜底拽回胶囊。
+    val liveCardIdx = apps.indexOfFirst { it.packageName in AerialSettings.liveAppPackages }
     // 恢复窗口里唯一可聚焦的卡片: 从卡片上打开的浮层回这张; 从右上角按钮打开的浮层回按钮,
     // 这时一张卡片都不放出来, 焦点搜索就只能落到按钮上。
     // 例外: 从顶部胶囊/弹幕进直播二级菜单(overlayFromCard=false)时, 归还目标仍是直播载体卡,
-    // 不能留 null —— 否则恢复窗口放开后没有任何卡片可聚焦, 焦点被兜底拽回控制中心胶囊。
+    // 直接锁定载体卡 index, 不依赖 focusedKey 是否过期。
     val restoreKey = when {
         overlayFromCard -> savedOverlayKey
+        liveCardIdx >= 0 -> apps[liveCardIdx].key
         focusedPkg in AerialSettings.liveAppPackages -> apps.getOrNull(focusedIndex)?.key
         else -> null
     }
@@ -816,7 +820,9 @@ fun HomeScreen(
                     tries++
                 }
             }
-            DiagLog.i("控制中心调试: 钉回直播载体卡 idx=$liveIdx focused=$focusedKey")
+            DiagLog.i("控制中心调试: 钉回直播载体卡 idx=$liveIdx focused=$focusedKey " +
+                "restoreKey=$restoreKey focusedIndex=$focusedIndex focusedPkg=$focusedPkg " +
+                "restoreHold=$restoreHold overlayFromCard=$overlayFromCard lastOverlay=$lastOverlay")
             return@LaunchedEffect
         }
         val wanted = focusAfterOverlay
@@ -1860,6 +1866,8 @@ fun HomeScreen(
         }
         val dmVisible = overlay == Overlay.None && channelPreviewVisible &&
             focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden
+        // 一级正在沉浸隐藏(顶部条淡出段): 弹幕按钮保留持焦, 不在淡出中途先失焦褪白底。
+        val homeRetiring = vm.uiHidden && overlay == Overlay.None
         LaunchedEffect(pillVisible, dmVisible, channelPreviewVisible, vm.uiHidden, focusedRow, overlay) {
             DiagLog.i("一级胶囊时序: pillVisible=$pillVisible dmVisible=$dmVisible pillAlpha=${"%.2f".format(pillAlpha)} preview=$channelPreviewVisible uiHidden=${vm.uiHidden} row=$focusedRow inLive=${focusedPkg in AerialSettings.liveAppPackages} overlay=$overlay")
             // 帧级采样: 抓 pillAlpha 在翻转后 8 帧的走势, 对照弹幕按钮(内层瞬时 alpha)与胶囊
@@ -1875,6 +1883,7 @@ fun HomeScreen(
         DmControlBar(
             visible = dmVisible,
             pillVisible = pillVisible,
+            retiring = homeRetiring,
             danmakuLive = homeDmSource?.isBilibiliStream == true,
             sourceUrl = homeDmSource?.url,
             controlCenterOpen = overlay is Overlay.ControlCenter,
@@ -1904,7 +1913,10 @@ fun HomeScreen(
                     now = now,
                     network = { vm.network },
                     showTime = if (dragged) pastShelf else inGrid,
-                    enabled = (gridEnabled || restoreHold) && moving == null && initialFocusDone,
+                    enabled = (gridEnabled || restoreHold) && moving == null && initialFocusDone &&
+                        // 直播二级菜单关闭后的恢复窗口: 唯一归还目标是直播载体卡, 胶囊不参与抢焦,
+                        // 否则卡片还没放开、焦点重搜先落组合顺序最靠前的胶囊, 又被兜底拽不回来。
+                        !(restoreHold && lastOverlay is Overlay.LiveSourceMenu),
                     focusRequester = pillRequester,
                     modifier = Modifier
                         .diagLayer("pill")
