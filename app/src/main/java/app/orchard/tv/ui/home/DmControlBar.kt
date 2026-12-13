@@ -184,7 +184,7 @@ internal fun DmControlBar(
                         },
                     ) {
                         DmPill(
-                            glyph = Glyph.DanmuSettings,
+                            glyph = Glyph.Sliders,
                             label = "弹幕设置",
                             focusRequester = dmSettings,
                             left = dmToggle,
