@@ -121,6 +121,9 @@ fun ChannelFocusPreview(
     var pendingAspect by remember { mutableStateOf(0f) }
     // 本次播放是否已经渲染出首帧(切源时重置)。
     var frameShown by remember { mutableStateOf(false) }
+    // 切源间隙临时走 TextureView: 新建 TV 空纹理透明, 透出下层旧台垫图, 避免 SurfaceView
+    // 独立层在旧帧释放到新首帧之间空窗填黑、把垫图盖住。新流首帧出画后翻回 SurfaceView 直出。
+    var transientTexture by remember { mutableStateOf(false) }
 
     var restartSignal by remember { mutableStateOf(0) }
     // 每次真正离开前台(ON_STOP)自增: 正在取流/加载的那条协程跟着取消, 免得在后台悄悄起播。
@@ -1152,6 +1155,7 @@ fun ChannelFocusPreview(
                 if (hasOld && !oldSourceOffline()) {
                     // 切换新源失败: 回退到旧源(本来就在播), 不就近挑别的台; 先释放卡在加载的新播放器, 避免双解码器占住。
                     exo.release()
+                    transientTexture = false
                     player?.playWhenReady = true
                     suspectHeld.set(false)
                     playingSourceId?.let { onRevert(it) }
@@ -1195,6 +1199,8 @@ fun ChannelFocusPreview(
                 }
                 DiagLog.i("直播预览: 首帧 id=${source.id} player=${if (player === exo) "已绑定" else "未绑定"}")
                 frameShown = true
+                // 新流首帧已在 TV 上出画: 复位临时通路, 视图翻回 SurfaceView 直出。
+                transientTexture = false
                 // 挂起的比例此刻才上: 新画面已经在, 换成正确比例不会让旧画面被拉伸。
                 if (pendingAspect > 0f) {
                     videoAspect = pendingAspect
@@ -1499,16 +1505,10 @@ fun ChannelFocusPreview(
             }
             old?.release()
             player = exo
-            // 同步把新 player 接到可见表面: 不等下一帧的绑定 effect, 消除"释放旧 player → 新 player
-            // 接表面"之间跨帧的空窗(独立表面被清成纯黑, 下层垫图被黑表面盖住就是那一下黑)。
-            // 首起播 renderView 还没建出来, 这里留空, 仍由下方 player/renderView effect 兜底绑定。
-            renderView?.let { v ->
-                when (v) {
-                    is SurfaceView -> exo.setVideoSurfaceView(v)
-                    is TextureView -> exo.setVideoTextureView(v)
-                }
-                bindSurfaceAt = System.currentTimeMillis()
-            }
+            // 切源间隙翻到 TextureView: 新 TV 空纹理透明, 透出下层旧台垫图, 不让 SurfaceView 独立层
+            // 在旧帧释放到新首帧之间填黑盖住垫图。表面绑定交给下方 player/renderView effect 跟着
+            // 重建后的视图走; 首帧出画后 transientTexture 复位, 视图翻回 SurfaceView 直出。
+            transientTexture = true
             // 新的一路从零开始算首帧; TextureView 通路此时仍挂着上一路末帧(不隐藏视频层)。
             frameShown = false
             pendingAspect = 0f
@@ -1562,6 +1562,7 @@ fun ChannelFocusPreview(
             exo.release()
             if (player != null) {
                 // 切换源失败: 回退到旧源(本来就在播), 把刚才停下的声音放回来
+                transientTexture = false
                 player?.playWhenReady = true
                 suspectHeld.set(false)
                 setLoading(false, "未就绪回退旧源")
@@ -1864,6 +1865,8 @@ fun ChannelFocusPreview(
                 contentScale = ContentScale.Crop,
             )
         }
+        // 有效渲染通路: 偏好 SurfaceView, 切源间隙临时翻 TextureView(空纹理透垫图, 不填黑)。
+        val useTexture = !AerialSettings.surfaceViewRender || transientTexture
         // 标准播放器视图(对齐 BT/官方 PlayerView): AspectRatioFrameLayout 按视频宽高比
         // FIT contain 居中, 缓冲与缩放由框架按帧对齐; 不再自绘 contain 矩形、不手设
         // setDefaultBufferSize(裸 TextureView 自算矩形+手设缓冲是右缘绿/黑缝的根源)。
@@ -1872,18 +1875,18 @@ fun ChannelFocusPreview(
             // SurfaceView 首帧前用 alpha 透明: 视图必须保持 VISIBLE, 独立表面才有效、硬解才有
             // 输出落点; 置 INVISIBLE 会销毁表面导致有音无画(5.88 回归)。TextureView 保留旧末帧。
             modifier = Modifier.fillMaxSize().alpha(
-                if (idleWallpaper || (!frameShown && AerialSettings.surfaceViewRender)) 0f else 1f
+                if (idleWallpaper || (!frameShown && !useTexture)) 0f else 1f
             ),
             factory = { ctx ->
                 val frame = AspectRatioFrameLayout(ctx).apply {
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 }
                 // 默认 SurfaceView: 独立视频层硬件直出, 画面更锐(对齐 BT/官方 PlayerView)。
-                // 兜底 TextureView: 个别 Amlogic 切源黑屏时回退。
-                val view = if (AerialSettings.surfaceViewRender) {
-                    SurfaceView(ctx)
-                } else {
+                // 兜底 TextureView: 个别 Amlogic 切源黑屏时回退; 切源间隙临时也走它(空纹理透垫图)。
+                val view = if (useTexture) {
                     TextureView(ctx)
+                } else {
+                    SurfaceView(ctx)
                 }.apply {
                     isFocusable = false
                     isFocusableInTouchMode = false
@@ -1895,12 +1898,11 @@ fun ChannelFocusPreview(
                 frame
             },
             update = { frame ->
-                // 偏好切换: 当前子视图类型与所选不符则重建, renderView 变化触发下方重新绑定。
-                val wantSurface = AerialSettings.surfaceViewRender
+                // 偏好或切源临时通路变化: 当前子视图类型与所选不符则重建, renderView 变化触发下方重新绑定。
                 val child = frame.getChildAt(0)
-                if (child != null && wantSurface != (child is SurfaceView)) {
+                if (child != null && useTexture != (child is TextureView)) {
                     frame.removeView(child)
-                    val v = if (wantSurface) SurfaceView(context) else TextureView(context)
+                    val v = if (useTexture) TextureView(context) else SurfaceView(context)
                     v.isFocusable = false
                     v.isFocusableInTouchMode = false
                     frame.addView(v, FrameLayout.LayoutParams(
