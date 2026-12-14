@@ -73,7 +73,7 @@ import kotlinx.coroutines.withContext
  */
 private val DmPillSelectedWidth = 108.dp
 
-// 弹幕组固定宽度(最长态: 自动沉浸/弹幕开关常显文字 + 发/设窄条 + 间距)。
+// 弹幕组固定宽度(最长态: 弹幕开关常显文字 + 发/设/自沉浸窄条 + 间距)。
 // 外层工具条右对齐, 组宽恒定后左侧第一颗弹幕按钮的 x 位置在各状态下一致,
 // 选中撑宽的收缩量从组内右侧收, 整组不再跟着行宽左右平移。
 private val DmGroupWidth = 360.dp
@@ -193,7 +193,7 @@ internal fun DmControlBar(
                 ) {
                     DmPill(
                         glyph = Glyph.AutoImmersive,
-                        label = "自动沉浸",
+                        label = "自沉浸",
                         trailing = if (AerialSettings.autoImmersiveOn) "开" else "关",
                         focusRequester = dmAutoImmersive,
                         left = downTo,
@@ -201,8 +201,6 @@ internal fun DmControlBar(
                         down = downTo,
                         enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
                         retiring = retiring,
-                        // 非持焦时常显文字; 持焦与其余弹幕胶囊一并收回窄条。
-                        labelAlways = !dmFocused,
                         onFocusState = { focused -> dmFocused = focused },
                         onClick = { AerialSettings.chooseAutoImmersiveOn(!AerialSettings.autoImmersiveOn) },
                     )

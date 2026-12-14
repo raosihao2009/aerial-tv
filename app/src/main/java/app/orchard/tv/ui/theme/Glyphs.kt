@@ -28,7 +28,10 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Aerial's glyphs: filled Material Symbols Rounded (GlyphPaths), whose soft, even weight sits
@@ -402,28 +405,34 @@ private fun DrawScope.drawDanmuToggle(s: Float, color: Color) {
     drawPath(Path.combine(PathOperation.Difference, bubble, digits), color)
 }
 
-/** 自动沉浸: 全屏镜框四角括号, 表示无操作后界面退入画面。 */
+/** 自沉浸: 顺时针循环箭头, 表示界面自动隐藏/恢复。 */
 private fun DrawScope.drawImmersive(s: Float, color: Color) {
-    val stroke = kotlin.math.max(1f, kotlin.math.round(s * 0.09f))
-    val m = s * 0.16f
-    val len = s * 0.26f
-    fun line(x0: Float, y0: Float, x1: Float, y1: Float) = drawLine(
+    val stroke = kotlin.math.max(1f, kotlin.math.round(s * 0.085f))
+    val cx = s / 2f
+    val cy = s / 2f
+    val r = s * 0.32f
+    val start = 110f
+    val sweep = 300f
+    drawArc(
         color = color,
-        start = Offset(x0, y0),
-        end = Offset(x1, y1),
-        strokeWidth = stroke,
-        cap = StrokeCap.Round,
+        startAngle = start,
+        sweepAngle = sweep,
+        useCenter = false,
+        topLeft = Offset(cx - r, cy - r),
+        size = Size(r * 2f, r * 2f),
+        style = Stroke(stroke, cap = StrokeCap.Round),
     )
-    // 左上角
-    line(m, m, m + len, m)
-    line(m, m, m, m + len)
-    // 右上角
-    line(s - m, m, s - m - len, m)
-    line(s - m, m, s - m, m + len)
-    // 左下角
-    line(m, s - m, m + len, s - m)
-    line(m, s - m, m, s - m - len)
-    // 右下角
-    line(s - m, s - m, s - m - len, s - m)
-    line(s - m, s - m, s - m, s - m - len)
+    val theta = ((start + sweep) % 360) * PI / 180
+    val ex = (cx + r * cos(theta)).toFloat()
+    val ey = (cy + r * sin(theta)).toFloat()
+    // 顺时针切向与径向
+    val tx = -sin(theta)
+    val ty = cos(theta)
+    val nx = cos(theta)
+    val ny = sin(theta)
+    val wing = stroke * 2.1f
+    val p1 = Offset((ex - tx * wing + nx * wing * 0.7f).toFloat(), (ey - ty * wing + ny * wing * 0.7f).toFloat())
+    val p2 = Offset((ex - tx * wing - nx * wing * 0.7f).toFloat(), (ey - ty * wing - ny * wing * 0.7f).toFloat())
+    drawLine(color, Offset(ex, ey), p1, strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(color, Offset(ex, ey), p2, strokeWidth = stroke, cap = StrokeCap.Round)
 }
