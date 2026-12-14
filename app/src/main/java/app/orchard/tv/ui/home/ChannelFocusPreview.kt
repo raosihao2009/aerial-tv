@@ -1499,6 +1499,16 @@ fun ChannelFocusPreview(
             }
             old?.release()
             player = exo
+            // 同步把新 player 接到可见表面: 不等下一帧的绑定 effect, 消除"释放旧 player → 新 player
+            // 接表面"之间跨帧的空窗(独立表面被清成纯黑, 下层垫图被黑表面盖住就是那一下黑)。
+            // 首起播 renderView 还没建出来, 这里留空, 仍由下方 player/renderView effect 兜底绑定。
+            renderView?.let { v ->
+                when (v) {
+                    is SurfaceView -> exo.setVideoSurfaceView(v)
+                    is TextureView -> exo.setVideoTextureView(v)
+                }
+                bindSurfaceAt = System.currentTimeMillis()
+            }
             // 新的一路从零开始算首帧; TextureView 通路此时仍挂着上一路末帧(不隐藏视频层)。
             frameShown = false
             pendingAspect = 0f
@@ -1916,7 +1926,8 @@ fun ChannelFocusPreview(
                 }
                 if (p.playbackState == Player.STATE_IDLE) p.prepare()
                 p.playWhenReady = true
-                bindSurfaceAt = System.currentTimeMillis()
+                // 切源落定段已同步接过表面并记过时刻, 这里不覆盖; 首起播 renderView 后建才由本 effect 记。
+                if (bindSurfaceAt == 0L) bindSurfaceAt = System.currentTimeMillis()
             }
         }
         // 弹幕叠加层: 接 B 站直播弹幕, 叠在视频层之上; 开关/档位/屏蔽走 AerialSettings。
