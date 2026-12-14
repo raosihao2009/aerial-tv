@@ -45,6 +45,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
@@ -72,11 +75,6 @@ import kotlinx.coroutines.withContext
  * 图标与文字在胶囊内居中; 未聚焦只留图标, 宽度随图标收窄。
  */
 private val DmPillSelectedWidth = 108.dp
-
-// 弹幕组固定宽度(最长态: 弹幕开关常显文字 + 发/设/自沉浸窄条 + 间距)。
-// 外层工具条右对齐, 组宽恒定后左侧第一颗弹幕按钮的 x 位置在各状态下一致,
-// 选中撑宽的收缩量从组内右侧收, 整组不再跟着行宽左右平移。
-private val DmGroupWidth = 360.dp
 
 /**
  * @param visible 按钮条是否显示(一级预览卡 / 二级菜单打开)。
@@ -180,10 +178,7 @@ internal fun DmControlBar(
             if (danmakuLive) {
                 Row(
                     Modifier
-                        // 弹幕组恒宽, 左缘锚定; 未选中窄条靠左排, 收缩量从组内右侧收。
-                        .width(DmGroupWidth)
-                        // instantHide(浮层盖上来/一级离开直播卡)或控制中心盖上来时淡出;
-                        // 菜单淡入淡出弹幕再叠 barAlpha, 与胶囊同节奏。
+                        // 组宽随内容自适应: 胶囊按内容宽窄排, 不撑满、不留右侧空白; 整组右对齐贴住控制中心胶囊。
                         .graphicsLayer {
                             alpha = dmAlpha * barAlpha
                             compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -250,11 +245,9 @@ internal fun DmControlBar(
                         down = downTo,
                         enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
                         retiring = retiring,
-                        // 焦点不在弹幕三按钮上(纯预览 / 选中控制中心胶囊)时常显文字填充空白;
+                        // 焦点不在弹幕三按钮上(纯预览 / 选中控制中心胶囊)时常显文字填充;
                         // 另两颗弹幕持焦时收回窄条。底色高亮仍只随选中态, 不随文字常显。
                         labelAlways = !dmFocused,
-                        // 无弹幕选中时撑满组内剩余宽度, 把恒宽组右侧留白并进开关胶囊。
-                        fillWidth = !dmFocused,
                         onFocusState = { focused -> dmFocused = focused },
                         onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
                     )
@@ -518,8 +511,6 @@ private fun DmPill(
     retiring: Boolean = false,
     // 未选中也保留文字(图标+名字+后缀), 仅底色/高亮不抬; 用于常驻填充位(弹幕开关)。
     labelAlways: Boolean = false,
-    // 未选中时撑满组内剩余宽度, 把恒宽组右侧的空白吃进胶囊自身。
-    fillWidth: Boolean = false,
     onFocusState: (Boolean) -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -565,7 +556,6 @@ private fun DmPill(
                 .height(34.dp)
                 .then(when {
                     active -> Modifier.width(DmPillSelectedWidth)
-                    fillWidth -> Modifier.fillMaxWidth()
                     else -> Modifier
                 })
                 .padding(horizontal = 14.dp),
@@ -574,11 +564,15 @@ private fun DmPill(
         ) {
             GlyphIcon(glyph, fg, 17.dp)
             // 未聚焦只留图标; 聚焦才补名字(与开关状态后缀)。labelAlways 的常驻填充位保留文字。
+            // 名字与后缀合进同一文本节点, 同一段落内基线绝对一致, 避免两个 Text 分别居中造成错位。
             if (active || labelAlways) {
-                BasicText(label, style = Type.Callout.copy(color = fg))
-                if (trailing != null) {
-                    BasicText(trailing, style = Type.Callout.copy(color = fg.copy(alpha = 0.6f)))
+                val annotated = buildAnnotatedString {
+                    withStyle(SpanStyle(color = fg)) { append(label) }
+                    if (trailing != null) {
+                        withStyle(SpanStyle(color = fg.copy(alpha = 0.6f))) { append("  $trailing") }
+                    }
                 }
+                BasicText(annotated, style = Type.Callout)
             }
         }
     }
