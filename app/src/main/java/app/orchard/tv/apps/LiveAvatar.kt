@@ -122,6 +122,13 @@ object LiveAvatar {
 
     fun hasAvatar(context: Context, id: String): Boolean = file(context, id) != null
 
+    /** 清晰图标位图(不模糊、不裁铺): 用于切源间隙垫底; 取 resolve 文件原图或内置图标, 无则 null。 */
+    fun clearBitmap(context: Context, id: String): Bitmap? {
+        val file = resolve(context, id)
+        return file?.let { runCatching { BitmapFactory.decodeFile(it.path) }.getOrNull() }
+            ?: builtInIcon(context, id)
+    }
+
     /** 已缓存的主播昵称(B 站 uname), 没拉到返回 null。 */
     fun cachedName(context: Context, id: String): String? =
         JSONObject(prefs(context).getString(KEY_NAMES, "{}") ?: "{}")

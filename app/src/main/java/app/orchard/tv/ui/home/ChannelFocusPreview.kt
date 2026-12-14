@@ -115,6 +115,8 @@ fun ChannelFocusPreview(
     // 否则用户还看着旧源, 留边却露着新源的图标, 观感很怪。
     var blurFrame by remember { mutableStateOf<ImageBitmap?>(null) }
     var posterId by remember { mutableStateOf<String?>(null) }
+    // 切源间隙垫底用的新源清晰图标(不模糊): 出画留边仍走上面的模糊垫片; 首帧出画后清掉。
+    var clearIcon by remember { mutableStateOf<ImageBitmap?>(null) }
     // 当前视频宽高比(宽/高), 0 表示尺寸未知; 视频层按它在容器内 contain 居中, 不把画面拽满整个 surface。
     var videoAspect by remember { mutableStateOf(0f) }
     // 新流尺寸先挂起, 等首帧渲染后再应用: 切到不同比例的源时, 旧末帧不会被按新比例拉伸一下。
@@ -1641,6 +1643,19 @@ fun ChannelFocusPreview(
         posterId?.let { loadPoster(it) }
     }
 
+    // 切源间隙: 取新源清晰图标垫底(不模糊); 首起播/回退/出画(transientTexture 复位)后清空。
+    LaunchedEffect(source?.id, transientTexture) {
+        val id = source?.id
+        if (transientTexture && id != null) {
+            val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { app.orchard.tv.apps.LiveAvatar.clearBitmap(context, id) }.getOrNull()
+            }
+            if (!st.disposed) clearIcon = bmp?.asImageBitmap()
+        } else {
+            clearIcon = null
+        }
+    }
+
     // 首次进预览(还没有播放器)不铺垫图: 起流那几秒留边处透出下层壁纸, 垫图只用于运行中切换直播的间隙垫底。
     // 切源间隙保留上一路旧垫图(不清 null), 新源垫图在首帧渲染后才随 posterId 切换。
 
@@ -1861,9 +1876,18 @@ fun ChannelFocusPreview(
             Image(
                 bitmap = it,
                 contentDescription = null,
-                // 待机态与切源间隙一并透明, 透出下层壁纸; 否则模糊垫图整片盖在壁纸之上(问题1)。
-                // 垫图资源保留不卸载(不垫图被否), 只是临时 TV 间隙不显示这层, 避免旧台垫图跳帧。
+                // 待机态与切源间隙一并透明; 否则模糊垫图整片盖在壁纸之上(问题1)。
+                // 间隙改由下面的新源清晰图标垫底, 模糊垫片只用于出画后的留边。
                 modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper || transientTexture) 0f else 1f),
+                contentScale = ContentScale.Crop,
+            )
+        }
+        // 切源间隙的新源清晰图标(不模糊): 间隙垫底; 首帧出画后 clearIcon 清空, 留边回模糊垫片。
+        clearIcon?.let {
+            Image(
+                bitmap = it,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper || !transientTexture) 0f else 1f),
                 contentScale = ContentScale.Crop,
             )
         }
