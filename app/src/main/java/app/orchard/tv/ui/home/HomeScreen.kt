@@ -405,9 +405,14 @@ fun HomeScreen(
     // 至少要晚一帧(本机一帧 61–84ms), 那一帧已经画出去了。把其它卡片按住, 焦点搜索就只剩
     // 一个目标, 零延迟、也不用再补请求。
     val restoreHold = overlay == Overlay.None && restoringFocus && kidsLock == null
+    // 当前停留卡本身属于直播预览: 归还就回这张 —— 第一排并排多个直播预览应用时, 不再总落第一个;
+    // 当前不是直播卡(焦点已被浮层/按钮接管)时回退到第一个直播包。
+    val currentLiveIdx = if (focusedIndex in apps.indices &&
+        apps[focusedIndex].packageName in AerialSettings.liveAppPackages) focusedIndex else -1
     // 直播预览载体卡(网格里第一张属于 liveAppPackages 的卡): 直播二级菜单关闭后的固定归还目标,
     // 不绕 stale focusedKey/focusedIndex 推导, 避免恢复窗口放不出可聚焦卡、焦点被兜底拽回胶囊。
-    val liveCardIdx = apps.indexOfFirst { it.packageName in AerialSettings.liveAppPackages }
+    val liveCardIdx = if (currentLiveIdx >= 0) currentLiveIdx else
+        apps.indexOfFirst { it.packageName in AerialSettings.liveAppPackages }
     // 恢复窗口里唯一可聚焦的卡片: 从卡片上打开的浮层回这张; 从右上角按钮打开的浮层回按钮,
     // 这时一张卡片都不放出来, 焦点搜索就只能落到按钮上。
     // 例外: 从顶部胶囊/弹幕进直播二级菜单(overlayFromCard=false)时, 归还目标仍是直播载体卡,
@@ -471,6 +476,18 @@ fun HomeScreen(
             else -> 1f
         },
         animationSpec = androidx.compose.animation.core.tween(UI_FADE_MS, easing = Motion.EaseInOut), label = "uiAlpha")
+    // 一级菜单弹幕三按钮: 与控制中心胶囊同属一级焦点体系, 排在胶囊左侧; 浮层/弹窗随此组件。
+    // 胶囊显隐(沉浸隐藏)走淡入淡出, 与弹幕按钮动画节奏对齐, 不再一闪即现。
+    val pillVisible = !(channelPreviewVisible && vm.uiHidden && focusedPkg in AerialSettings.liveAppPackages)
+    // 渐显渐隐四方向对齐: 开/关同一条 EaseInOut 对称曲线, 时长给足, 不再 EaseOut 前冲导致
+    // 打开一帧跳变、淡入看不出; 弹幕三按钮与控制中心胶囊都吃这一条 barAlpha 节奏。
+    val pillAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pillVisible) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(220, easing = Motion.EaseInOut),
+        label = "pillAlpha",
+    )
+    // 一级正在沉浸隐藏(顶部条淡出段): 弹幕按钮保留持焦, 不在淡出中途先失焦褪白底。
+    val homeRetiring = vm.uiHidden && overlay == Overlay.None
     LaunchedEffect(channelPreviewVisible) {
         vm.livePlaying = channelPreviewVisible
         liveReadyState.value = false
@@ -805,7 +822,7 @@ fun HomeScreen(
             // 浮层刚关闭那一帧焦点可能还挂在浮层残留项上, 不能凭残留 focusedKey 直接放手:
             // 焦点重搜的空档会被右上角首页胶囊抢走(#718)。先解除恢复按住窗口, 再补帧把
             // 焦点显式钉回直播载体卡, 与「观看选源落焦载体卡」同一套请求方式。
-            val liveIdx = apps.indexOfFirst { it.packageName in AerialSettings.liveAppPackages }
+            val liveIdx = liveCardIdx
             restoringFocus = false
             savedOverlayKey = null
             savedOverlayIndex = 0
@@ -961,12 +978,10 @@ fun HomeScreen(
     // ===== 手动快速隐藏UI：10秒内按返回键立刻藏 =====
     BackHandler(enabled = channelPreviewVisible && focusedPkg in AerialSettings.liveAppPackages && !vm.uiHidden && overlay == Overlay.None && moving == null && !dmPanelOpen && !dmSendOpen) {
         vm.uiHidden = true
-        // 焦点还停在顶部按钮(胶囊/弹幕)上时, 不立刻钉回直播载体卡: 等顶部条淡出到透明后再转焦,
+        // 焦点在胶囊或弹幕按钮上: 都不立刻钉回直播载体卡, 等顶部条淡出到透明后再转焦,
         // 避免按钮还在隐、卡片已经先点亮; 下次恢复 UI 焦点直接落在卡片, 不先跳回顶部按钮。
-        if (pillFocused) {
-            pendingReturnLive = true
-            pillFocused = false
-        }
+        pendingReturnLive = true
+        pillFocused = false
     }
 
     // 二级菜单返回键关闭，回到纯直播画面（不显示一级UI）
@@ -1510,9 +1525,14 @@ fun HomeScreen(
                             // 二级菜单退场淡出段(liveMenuHidden=false): 菜单还没完全藏住, 背景卡
                             // 一律不可聚焦, 等 onMenuHidden 放开后再只放目标卡 —— 避免淡出途中卡片
                             // 先被焦点搜索点亮、用户看到菜单还在隐、卡片已先亮。
-                            enabled = if (restoreHold) {
-                                if (!liveMenuHidden) false else app.key == restoreKey
-                            } else gridEnabled,
+                            // 一级沉浸隐藏退场段: 顶部条还没淡出到透明时, 背景卡片一律不可聚焦,
+                            // 否则弹幕按钮一失焦, 焦点重搜立刻落到唯一候选卡片并先点亮, 用户看到
+                            // 按钮还在隐、卡片已先亮。透明后再放开, 由延后转焦 effect 把焦点归回卡片。
+                            enabled = when {
+                                restoreHold -> if (!liveMenuHidden) false else app.key == restoreKey
+                                homeRetiring && pillAlpha > 0.01f -> false
+                                else -> gridEnabled
+                            },
                             moving = moving == app.key,
                             // 二级菜单打开期间, 原来停留的那张卡片保持选中态: 否则焦点被浮层抢走后
                             // 它会先缩回, 关掉菜单再放大, 看到"短暂缩小一下"。缩放也不演过渡,
@@ -1847,28 +1867,16 @@ fun HomeScreen(
             network = { vm.network },
         )
 
-        // 一级菜单弹幕三按钮: 与控制中心胶囊同属一级焦点体系, 排在胶囊左侧; 浮层/弹窗随此组件。
-        // 胶囊显隐(沉浸隐藏)走淡入淡出, 与弹幕按钮动画节奏对齐, 不再一闪即现。
-        val pillVisible = !(channelPreviewVisible && vm.uiHidden && focusedPkg in AerialSettings.liveAppPackages)
-        // 渐显渐隐四方向对齐: 开/关同一条 EaseInOut 对称曲线, 时长给足, 不再 EaseOut 前冲导致
-        // 打开一帧跳变、淡入看不出; 弹幕三按钮与控制中心胶囊都吃这一条 barAlpha 节奏。
-        val pillAlpha by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (pillVisible) 1f else 0f,
-            animationSpec = androidx.compose.animation.core.tween(220, easing = Motion.EaseInOut),
-            label = "pillAlpha",
-        )
         // 沉浸隐藏延后转焦: 顶部条淡出到透明后再把焦点钉回直播载体卡, 不在淡出途中归还。
         LaunchedEffect(pillVisible, pendingReturnLive) {
             if (!pendingReturnLive || pillVisible) return@LaunchedEffect
             snapshotFlow { pillAlpha }.first { it <= 0.01f }
-            val liveIdx = apps.indexOfFirst { it.packageName in AerialSettings.liveAppPackages }
+            val liveIdx = currentLiveIdx
             if (liveIdx >= 0) runCatching { requester(apps[liveIdx].key).requestFocus() }
             pendingReturnLive = false
         }
         val dmVisible = overlay == Overlay.None && channelPreviewVisible &&
             focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden
-        // 一级正在沉浸隐藏(顶部条淡出段): 弹幕按钮保留持焦, 不在淡出中途先失焦褪白底。
-        val homeRetiring = vm.uiHidden && overlay == Overlay.None
         LaunchedEffect(pillVisible, dmVisible, channelPreviewVisible, vm.uiHidden, focusedRow, overlay) {
             DiagLog.i("一级胶囊时序: pillVisible=$pillVisible dmVisible=$dmVisible pillAlpha=${"%.2f".format(pillAlpha)} preview=$channelPreviewVisible uiHidden=${vm.uiHidden} row=$focusedRow inLive=${focusedPkg in AerialSettings.liveAppPackages} overlay=$overlay")
             // 帧级采样: 抓 pillAlpha 在翻转后 8 帧的走势, 对照弹幕按钮(内层瞬时 alpha)与胶囊
