@@ -71,11 +71,9 @@ import kotlinx.coroutines.withContext
 /**
  * 弹幕三按钮 + 设置浮层 + 发送弹窗, 一级菜单与二级直播菜单共用同一套。
  *
- * 选中态统一宽度: 以「弹幕设置」高亮时的胶囊宽度为基准, 三个弹幕按钮选中后等宽,
- * 图标与文字在胶囊内居中; 未聚焦只留图标, 宽度随图标收窄。
+ * 四颗弹幕胶囊统一固定槽宽: 常态图标居中、聚焦文字居中, 聚焦只切文字显隐、不扩槽, 整组位置不跳。
  */
 private val DmPillSelectedWidth = 108.dp
-private val DmGroupWidth = 360.dp
 
 /**
  * @param visible 按钮条是否显示(一级预览卡 / 二级菜单打开)。
@@ -179,8 +177,7 @@ internal fun DmControlBar(
             if (danmakuLive) {
                 Row(
                     Modifier
-                        // 组宽固定左锚: 聚焦撑宽在组内消化, 整组左缘不动不挪; 右侧剩余由开关胶囊 fillWidth 吃掉, 不留裸空白。
-                        .width(DmGroupWidth)
+                        // 四颗胶囊等宽固定, 组宽随槽位贴合; 聚焦只切文字显隐, 不扩槽、整组不挪。
                         .graphicsLayer {
                             alpha = dmAlpha * barAlpha
                             compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -250,8 +247,6 @@ internal fun DmControlBar(
                         // 焦点不在弹幕三按钮上(纯预览 / 选中控制中心胶囊)时常显文字填充;
                         // 另两颗弹幕持焦时收回窄条。底色高亮仍只随选中态, 不随文字常显。
                         labelAlways = !dmFocused,
-                        // 撑满组内剩余宽度, 吃掉固定组宽右侧的空白; 持焦也不缩回, 避免聚焦后右侧裸空。
-                        fillWidth = true,
                         onFocusState = { focused -> dmFocused = focused },
                         onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
                     )
@@ -515,8 +510,6 @@ private fun DmPill(
     retiring: Boolean = false,
     // 未选中也保留文字(图标+名字+后缀), 仅底色/高亮不抬; 用于常驻填充位(弹幕开关)。
     labelAlways: Boolean = false,
-    // 撑满组内剩余宽度, 把固定组宽右侧的空白吃进胶囊自身(开关常驻填充位)。
-    fillWidth: Boolean = false,
     onFocusState: (Boolean) -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -560,11 +553,7 @@ private fun DmPill(
                 .clip(RoundedCornerShape(999.dp))
                 .background(bg, RoundedCornerShape(999.dp))
                 .height(34.dp)
-                .then(when {
-                    fillWidth -> Modifier.fillMaxWidth()
-                    active -> Modifier.width(DmPillSelectedWidth)
-                    else -> Modifier
-                })
+                .width(DmPillSelectedWidth)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
