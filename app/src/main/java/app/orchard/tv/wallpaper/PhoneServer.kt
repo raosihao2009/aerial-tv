@@ -785,6 +785,9 @@ class PhoneServer private constructor(private val context: Context, private val 
             list.put(JSONObject().put("id", w.id).put("kind", w.kind.name.lowercase()).put("title", w.title).put("caption", w.caption ?: ""))
         }
         return JSONObject()
+            // 页面版本握手: 手机端可能还开着上一版 index.html, 高频状态轮询都带上本机版本号,
+            // 旧页面比对不一致就自行 reload 拉取新包这份。
+            .put("ver", app.orchard.tv.BuildConfig.VERSION_CODE)
             .put("selected", selected)
             .put("latestDaily", Wallpapers.LATEST_DAILY)
             .put("rotatePhotos", Wallpapers.ROTATE_PHOTOS)
