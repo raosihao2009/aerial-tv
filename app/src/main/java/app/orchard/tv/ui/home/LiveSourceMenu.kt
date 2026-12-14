@@ -911,7 +911,7 @@ fun LiveSourceMenu(
                         .focusProperties {
                             up = FocusRequester.Cancel
                             right = FocusRequester.Cancel
-                            left = dmToggleReq
+                            left = dmAutoImmersiveReq
                             down = requester(focusedId)
                         },
                 )

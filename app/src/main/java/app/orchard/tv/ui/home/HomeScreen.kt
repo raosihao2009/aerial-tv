@@ -1946,7 +1946,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .diagLayer("pill")
                         .focusProperties {
-                            left = dmToggleReq
+                            left = dmAutoImmersiveReq
                             val key = focusedKey
                             if (key != null && apps.indexOfFirst { it.key == key } in 0 until columns) down = requester(key)
                         }

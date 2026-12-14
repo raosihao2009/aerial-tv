@@ -85,7 +85,7 @@ private val DmPillIconWidth = 46.dp
  * @param sourceUrl 当前源地址, 用于解析房间号。
  * @param controlCenterOpen 控制中心盖上来时按钮条一并隐藏。
  * @param downTo 按钮方向键 down 回当前卡片的 requester。
- * @param rightNeighbor 最右「发弹幕」按钮的右邻(一级菜单的控制中心胶囊)。
+ * @param rightNeighbor 最右「自沉浸」按钮的右邻(一级菜单的控制中心胶囊)。
  */
 @Composable
 internal fun DmControlBar(
@@ -190,23 +190,26 @@ internal fun DmControlBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DmPill(
-                        glyph = Glyph.AutoImmersive,
-                        label = "自沉浸",
-                        trailing = if (AerialSettings.autoImmersiveOn) "开" else "关",
-                        focusRequester = dmAutoImmersive,
+                        glyph = Glyph.DanmuToggle,
+                        label = "弹幕",
+                        trailing = if (AerialSettings.danmakuOn) "开" else "关",
+                        focusRequester = dmToggle,
                         left = downTo,
                         right = dmSend,
                         down = downTo,
                         enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
                         retiring = retiring,
+                        // 焦点不在弹幕三按钮上(纯预览 / 选中控制中心胶囊)时常显文字填充;
+                        // 另两颗弹幕持焦时收回窄条。底色高亮仍只随选中态, 不随文字常显。
+                        labelAlways = !dmFocused,
                         onFocusState = { focused -> dmFocused = focused },
-                        onClick = { AerialSettings.chooseAutoImmersiveOn(!AerialSettings.autoImmersiveOn) },
+                        onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
                     )
                     DmPill(
                         glyph = Glyph.DanmuSend,
                         label = "发弹幕",
                         focusRequester = dmSend,
-                        left = dmAutoImmersive,
+                        left = dmToggle,
                         right = dmSettings,
                         down = downTo,
                         enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
@@ -229,7 +232,7 @@ internal fun DmControlBar(
                             label = "弹幕设置",
                             focusRequester = dmSettings,
                             left = dmSend,
-                            right = dmToggle,
+                            right = dmAutoImmersive,
                             down = downTo,
                             enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
                             lit = dmPanelOpen,
@@ -239,20 +242,17 @@ internal fun DmControlBar(
                         )
                     }
                     DmPill(
-                        glyph = Glyph.DanmuToggle,
-                        label = "弹幕",
-                        trailing = if (AerialSettings.danmakuOn) "开" else "关",
-                        focusRequester = dmToggle,
+                        glyph = Glyph.AutoImmersive,
+                        label = "自沉浸",
+                        trailing = if (AerialSettings.autoImmersiveOn) "开" else "关",
+                        focusRequester = dmAutoImmersive,
                         left = dmSettings,
                         right = rightNeighbor,
                         down = downTo,
                         enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
                         retiring = retiring,
-                        // 焦点不在弹幕三按钮上(纯预览 / 选中控制中心胶囊)时常显文字填充;
-                        // 另两颗弹幕持焦时收回窄条。底色高亮仍只随选中态, 不随文字常显。
-                        labelAlways = !dmFocused,
                         onFocusState = { focused -> dmFocused = focused },
-                        onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
+                        onClick = { AerialSettings.chooseAutoImmersiveOn(!AerialSettings.autoImmersiveOn) },
                     )
                 }
             }
