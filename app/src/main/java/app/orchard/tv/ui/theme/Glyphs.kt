@@ -402,18 +402,23 @@ private fun DrawScope.drawDanmuToggle(s: Float, color: Color) {
     drawPath(Path.combine(PathOperation.Difference, bubble, digits), color)
 }
 
-/** 自沉浸: 横屏画面框, 表示退入纯画面观看。 */
+/** 自沉浸: 正方形画面框, 框内居中一个实心元素, 表示退入纯画面观看。 */
 private fun DrawScope.drawImmersive(s: Float, color: Color) {
     val stroke = kotlin.math.max(1f, kotlin.math.round(s * 0.08f))
-    val l = s * 0.13f
-    val t = s * 0.25f
-    val r = s * 0.87f
-    val b = s * 0.75f
+    val l = s * 0.16f
+    val t = s * 0.16f
+    val r = s * 0.84f
+    val b = s * 0.84f
     drawRoundRect(
         color = color,
         topLeft = Offset(l, t),
         size = Size(r - l, b - t),
         cornerRadius = CornerRadius(s * 0.10f),
         style = Stroke(stroke),
+    )
+    drawCircle(
+        color = color,
+        radius = s * 0.115f,
+        center = Offset(s / 2f, s / 2f),
     )
 }

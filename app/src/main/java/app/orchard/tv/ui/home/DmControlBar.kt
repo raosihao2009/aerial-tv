@@ -75,6 +75,7 @@ import kotlinx.coroutines.withContext
  * 图标与文字在胶囊内居中; 未聚焦只留图标, 宽度随图标收窄。
  */
 private val DmPillSelectedWidth = 108.dp
+private val DmGroupWidth = 360.dp
 
 /**
  * @param visible 按钮条是否显示(一级预览卡 / 二级菜单打开)。
@@ -178,7 +179,8 @@ internal fun DmControlBar(
             if (danmakuLive) {
                 Row(
                     Modifier
-                        // 组宽随内容自适应: 胶囊按内容宽窄排, 不撑满、不留右侧空白; 整组右对齐贴住控制中心胶囊。
+                        // 组宽固定左锚: 聚焦撑宽在组内消化, 整组左缘不动不挪; 右侧剩余由开关胶囊 fillWidth 吃掉, 不留裸空白。
+                        .width(DmGroupWidth)
                         .graphicsLayer {
                             alpha = dmAlpha * barAlpha
                             compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -248,6 +250,8 @@ internal fun DmControlBar(
                         // 焦点不在弹幕三按钮上(纯预览 / 选中控制中心胶囊)时常显文字填充;
                         // 另两颗弹幕持焦时收回窄条。底色高亮仍只随选中态, 不随文字常显。
                         labelAlways = !dmFocused,
+                        // 撑满组内剩余宽度, 吃掉固定组宽右侧的空白; 持焦也不缩回, 避免聚焦后右侧裸空。
+                        fillWidth = true,
                         onFocusState = { focused -> dmFocused = focused },
                         onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
                     )
@@ -511,6 +515,8 @@ private fun DmPill(
     retiring: Boolean = false,
     // 未选中也保留文字(图标+名字+后缀), 仅底色/高亮不抬; 用于常驻填充位(弹幕开关)。
     labelAlways: Boolean = false,
+    // 撑满组内剩余宽度, 把固定组宽右侧的空白吃进胶囊自身(开关常驻填充位)。
+    fillWidth: Boolean = false,
     onFocusState: (Boolean) -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -555,6 +561,7 @@ private fun DmPill(
                 .background(bg, RoundedCornerShape(999.dp))
                 .height(34.dp)
                 .then(when {
+                    fillWidth -> Modifier.fillMaxWidth()
                     active -> Modifier.width(DmPillSelectedWidth)
                     else -> Modifier
                 })
@@ -569,10 +576,11 @@ private fun DmPill(
                 val annotated = buildAnnotatedString {
                     withStyle(SpanStyle(color = fg)) { append(label) }
                     if (trailing != null) {
-                        withStyle(SpanStyle(color = fg.copy(alpha = 0.6f))) { append("  $trailing") }
+                        withStyle(SpanStyle(color = fg.copy(alpha = 0.6f))) { append(" $trailing") }
                     }
                 }
-                BasicText(annotated, style = Type.Callout)
+                // 胶囊宽度固定, 文字禁止换行: 名字与后缀挤在一行, 超宽由居中裁剪兜底。
+                BasicText(annotated, style = Type.Callout, softWrap = false, maxLines = 1)
             }
         }
     }
