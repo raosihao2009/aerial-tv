@@ -73,6 +73,11 @@ import kotlinx.coroutines.withContext
  */
 private val DmPillSelectedWidth = 108.dp
 
+// 弹幕组固定宽度(最长态: 一颗选中 108 + 两颗未选中 45 + 间距 20)。外层工具条右对齐,
+// 组宽恒定后左侧第一颗弹幕按钮的 x 位置在「选中弹幕 / 选中控制中心」两种状态下一致,
+// 选中撑宽的收缩量从组内右侧收, 整组不再跟着行宽左右平移。未选中仍为紧贴图标的窄条。
+private val DmGroupWidth = 218.dp
+
 /**
  * @param visible 按钮条是否显示(一级预览卡 / 二级菜单打开)。
  * @param danmakuLive 当前源是否 B 站流, 非 B 站不挂入口。
@@ -119,10 +124,16 @@ internal fun DmControlBar(
     trailingSlot: @Composable () -> Unit = {},
     onDmPanelChange: (Boolean) -> Unit = {},
     onShowSendChange: (Boolean) -> Unit = {},
+    // 弹幕三按钮当前是否持焦: 一级退场时用来区分"从顶部条退场"还是"本来就在卡片上",
+    // 只有前者才在退场段把背景卡片禁用、挡焦点重搜提前点亮。
+    onDmFocused: (Boolean) -> Unit = {},
 ) {
     var dmRoomId by remember(sourceUrl) { mutableStateOf<Long?>(null) }
     var dmPanelOpen by remember { mutableStateOf(false) }
     var showSend by remember { mutableStateOf(false) }
+    // 弹幕组当前是否有按钮持焦(任一获得即为 true, 全失焦为 false)。
+    var dmFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(dmFocused) { onDmFocused(dmFocused) }
     // 弹幕瞬时隐藏: 一级按 visible, 二级按 aboveOpen(菜单关闭走 barAlpha 淡出, 不瞬时压)。
     val instantHide = dmInstantHidden ?: !visible
     // 弹幕行独立渐显渐隐: instantHide/控制中心盖上来时淡出, 与胶囊同 220ms EaseInOut 节奏,
@@ -168,13 +179,15 @@ internal fun DmControlBar(
             if (danmakuLive) {
                 Row(
                     Modifier
+                        // 弹幕组恒宽, 左缘锚定; 未选中窄条靠左排, 收缩量从组内右侧收。
+                        .width(DmGroupWidth)
                         // instantHide(浮层盖上来/一级离开直播卡)或控制中心盖上来时淡出;
                         // 菜单淡入淡出弹幕再叠 barAlpha, 与胶囊同节奏。
                         .graphicsLayer {
                             alpha = dmAlpha * barAlpha
                             compositingStrategy = CompositingStrategy.ModulateAlpha
                         },
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.Start),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DmPill(
@@ -187,6 +200,7 @@ internal fun DmControlBar(
                         down = downTo,
                         enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
                         retiring = retiring,
+                        onFocusState = { focused -> dmFocused = focused },
                         onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
                     )
                     // 设置胶囊: 记录其在根 Box 的位置, 浮层窗口中点据此对齐胶囊中心。
@@ -207,6 +221,7 @@ internal fun DmControlBar(
                             enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
                             lit = dmPanelOpen,
                             retiring = retiring,
+                            onFocusState = { focused -> dmFocused = focused },
                             onClick = { dmPanelOpen = true },
                         )
                     }
@@ -221,6 +236,7 @@ internal fun DmControlBar(
                         // 弹幕墙打开期间焦点在输入框, 按钮自身不持有焦点, 用 lit 保持白底高亮。
                         lit = showSend,
                         retiring = retiring,
+                        onFocusState = { focused -> dmFocused = focused },
                         onClick = { if (dmRoomId != null) showSend = true },
                     )
                 }
@@ -481,6 +497,7 @@ private fun DmPill(
     enabled: Boolean = true,
     lit: Boolean = false,
     retiring: Boolean = false,
+    onFocusState: (Boolean) -> Unit = {},
     onClick: () -> Unit,
 ) {
     // 退场外观冻结: 记住退场前是否持焦。退场段白底/宽度/文字/缩放随整体透明一起淡出,
@@ -503,6 +520,7 @@ private fun DmPill(
             DiagLog.i("弹幕按钮焦点: $label focused=$focused")
             // 持焦即记; 失焦时只有退场结束(!retiring)才清, 退场段保留退场前持焦态。
             heldFocused = if (focused) true else if (!retiringState) false else heldFocused
+            onFocusState(focused)
         },
         modifier = Modifier.focusProperties {
             up = FocusRequester.Cancel

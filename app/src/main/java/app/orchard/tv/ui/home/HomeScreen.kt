@@ -353,6 +353,11 @@ fun HomeScreen(
     var focusAfterOverlay by remember { mutableStateOf<String?>(null) }
     var indexAfterOverlay by remember { mutableStateOf(0) }
     var pillFocused by remember { mutableStateOf(false) }
+    // 弹幕三按钮当前是否持焦(由 DmControlBar 回传)。
+    var dmFocused by remember { mutableStateOf(false) }
+    // 本次沉浸隐藏退场前, 焦点是否在顶部条(胶囊或弹幕按钮)上。true 才在退场段禁用背景卡片、
+    // 挡焦点重搜提前点亮; false(本来就在卡片上)则保持卡片持焦, 不摘焦、不缩回。
+    var retireFromBar by remember { mutableStateOf(false) }
     // 沉浸隐藏那一刻焦点还停在顶部按钮: 不立刻把焦点钉回直播卡, 等顶部条淡出到透明后再转焦,
     // 避免按钮还在隐、卡片已经先点亮。
     var pendingReturnLive by remember { mutableStateOf(false) }
@@ -977,6 +982,8 @@ fun HomeScreen(
 
     // ===== 手动快速隐藏UI：10秒内按返回键立刻藏 =====
     BackHandler(enabled = channelPreviewVisible && focusedPkg in AerialSettings.liveAppPackages && !vm.uiHidden && overlay == Overlay.None && moving == null && !dmPanelOpen && !dmSendOpen) {
+        // 退场前焦点在顶部条(胶囊/弹幕)还是卡片, 决定退场段卡片要不要禁用挡重搜。
+        retireFromBar = pillFocused || dmFocused
         vm.uiHidden = true
         // 焦点在胶囊或弹幕按钮上: 都不立刻钉回直播载体卡, 等顶部条淡出到透明后再转焦,
         // 避免按钮还在隐、卡片已经先点亮; 下次恢复 UI 焦点直接落在卡片, 不先跳回顶部按钮。
@@ -993,6 +1000,7 @@ fun HomeScreen(
 
     BackHandler(enabled = channelPreviewVisible && vm.uiHidden && overlay == Overlay.None && focusedPkg in AerialSettings.liveAppPackages && !dmPanelOpen && !dmSendOpen) {
         vm.uiHidden = false
+        retireFromBar = false
     }
     BoxWithConstraints(
         Modifier
@@ -1525,12 +1533,14 @@ fun HomeScreen(
                             // 二级菜单退场淡出段(liveMenuHidden=false): 菜单还没完全藏住, 背景卡
                             // 一律不可聚焦, 等 onMenuHidden 放开后再只放目标卡 —— 避免淡出途中卡片
                             // 先被焦点搜索点亮、用户看到菜单还在隐、卡片已先亮。
-                            // 一级沉浸隐藏退场段: 顶部条还没淡出到透明时, 背景卡片一律不可聚焦,
-                            // 否则弹幕按钮一失焦, 焦点重搜立刻落到唯一候选卡片并先点亮, 用户看到
-                            // 按钮还在隐、卡片已先亮。透明后再放开, 由延后转焦 effect 把焦点归回卡片。
+                            // 一级沉浸隐藏退场段: 顶部条还没淡出到透明时, 只有"从顶部条退场"才把背景
+                            // 卡片禁用, 否则弹幕按钮一失焦, 焦点重搜立刻落到唯一候选卡片并先点亮,
+                            // 用户看到按钮还在隐、卡片已先亮。透明后再放开, 由延后转焦 effect 归回卡片。
+                            // 若退场前焦点本来就在卡片上(retireFromBar=false), 卡片保持持焦不禁用:
+                            // 禁用会把现有焦点摘掉、选中态缩回, 用户看到卡片中途缩小。
                             enabled = when {
                                 restoreHold -> if (!liveMenuHidden) false else app.key == restoreKey
-                                homeRetiring && pillAlpha > 0.01f -> false
+                                homeRetiring && pillAlpha > 0.01f && retireFromBar -> false
                                 else -> gridEnabled
                             },
                             moving = moving == app.key,
@@ -1963,6 +1973,7 @@ fun HomeScreen(
             },
             onDmPanelChange = { dmPanelOpen = it },
             onShowSendChange = { dmSendOpen = it },
+            onDmFocused = { dmFocused = it },
         )
 
         ControlCenter(
