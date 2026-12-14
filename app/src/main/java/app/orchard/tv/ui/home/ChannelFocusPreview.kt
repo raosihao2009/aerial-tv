@@ -3,7 +3,6 @@ package app.orchard.tv.ui.home
 import android.net.Uri
 import android.view.SurfaceView
 import android.view.TextureView
-import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -1834,9 +1833,11 @@ fun ChannelFocusPreview(
         // setDefaultBufferSize(裸 TextureView 自算矩形+手设缓冲是右缘绿/黑缝的根源)。
         AndroidView(
             // 全灭待机把视频层透明掉透出壁纸; 切源间隙不翻垫图(非全屏留边会暴露)。
-            // SurfaceView 首帧前在 update 里直接置 INVISIBLE 停止黑层合成, 露出下层垫图;
-            // TextureView 通路保留上一路末帧, 不隐藏视频层。
-            modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper) 0f else 1f),
+            // SurfaceView 首帧前用 alpha 透明: 视图必须保持 VISIBLE, 独立表面才有效、硬解才有
+            // 输出落点; 置 INVISIBLE 会销毁表面导致有音无画(5.88 回归)。TextureView 保留旧末帧。
+            modifier = Modifier.fillMaxSize().alpha(
+                if (idleWallpaper || (!frameShown && AerialSettings.surfaceViewRender)) 0f else 1f
+            ),
             factory = { ctx ->
                 val frame = AspectRatioFrameLayout(ctx).apply {
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -1872,11 +1873,8 @@ fun ChannelFocusPreview(
                     renderView = v
                 }
                 // 比例未知(首帧前)保持铺满; 出尺寸后交给标准视图按比例 contain 收敛。
-                // 待机, 或 SurfaceView 通路首帧前: 直接隐藏视频子视图停止黑层合成, 露出下层垫图/壁纸;
-                // 仅靠 alpha 对 SurfaceView 独立合成层无效, 必须改 visibility。TextureView 保留旧末帧不隐藏。
-                val cur = frame.getChildAt(0)
-                val hide = idleWallpaper || (!frameShown && AerialSettings.surfaceViewRender)
-                cur?.visibility = if (hide) View.INVISIBLE else View.VISIBLE
+                // 注意: 不在这里改子视图 visibility —— SurfaceView 置 INVISIBLE 会挂起独立表面,
+                // 硬解失去输出落点造成有音无画; 首帧前的透明统一由上面的 alpha 控制。
                 if (videoAspect > 0f) frame.setAspectRatio(videoAspect)
             },
             onRelease = { renderView = null },
