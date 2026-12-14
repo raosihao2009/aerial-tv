@@ -117,6 +117,12 @@ fun ChannelFocusPreview(
     var posterId by remember { mutableStateOf<String?>(null) }
     // 切源间隙垫底用的新源清晰图标(不模糊): 出画留边仍走上面的模糊垫片; 首帧出画后清掉。
     var clearIcon by remember { mutableStateOf<ImageBitmap?>(null) }
+    // 清晰图标预解码缓冲: source 一变就先在 IO 解码备好, 落定段直接取用, 省掉间隙现解码的等待。
+    var clearIconPreload by remember { mutableStateOf<ImageBitmap?>(null) }
+    var clearIconPreloadId by remember { mutableStateOf<String?>(null) }
+    // 新源模糊垫片预解码缓冲: 间隙提前解码, 首帧后再提交给 blurFrame, 翻回 SV 时下层已有垫图不透壁纸。
+    var pendingPoster by remember { mutableStateOf<ImageBitmap?>(null) }
+    var pendingPosterId by remember { mutableStateOf<String?>(null) }
     // 当前视频宽高比(宽/高), 0 表示尺寸未知; 视频层按它在容器内 contain 居中, 不把画面拽满整个 surface。
     var videoAspect by remember { mutableStateOf(0f) }
     // 新流尺寸先挂起, 等首帧渲染后再应用: 切到不同比例的源时, 旧末帧不会被按新比例拉伸一下。
@@ -155,24 +161,39 @@ fun ChannelFocusPreview(
     // 关键: 真实画面快照必须做模糊(Images.frost)才能当垫图 —— 垫图是按 cover 裁铺整屏的,
     // 竖屏源在横屏容器里 contain 只占中间一条, 左右露出的就是这张铺满图; 不模糊就是两侧
     // 清清楚楚的放大画面, 看着像同一帧被并排拼了三份。
+    // 解码 + 模糊都在 IO 线程: frost 要缩图并跑三遍 boxBlur, 放主线程会卡一下。
+    suspend fun decodePoster(id: String): android.graphics.Bitmap? {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { app.orchard.tv.apps.LiveAvatar.ensureBlur(context, id) }
+            runCatching {
+                val snapshot = if (AerialSettings.surfaceViewRender) null
+                else app.orchard.tv.apps.LiveAvatar.frameFile(context, id).takeIf { it.exists() }
+                val file = snapshot ?: app.orchard.tv.apps.LiveAvatar.blurFile(context, id)
+                DiagLog.i("直播预览: 垫图 id=$id 来源=${if (snapshot != null) "快照" else "图标图"} 模糊=是")
+                // 图标模糊图本身已经是软的, 再 frost 一次无副作用; 快照必须 frost。
+                android.graphics.BitmapFactory.decodeFile(file.path)?.let { bmp ->
+                    if (snapshot != null) app.orchard.tv.wallpaper.Images.frost(bmp) else bmp
+                }
+            }.getOrNull()
+        }
+    }
+
     fun loadPoster(id: String) {
         scope.launch {
-            // 解码 + 模糊都在 IO 线程: frost 要缩图并跑三遍 boxBlur, 放主线程会卡一下。
-            val soft = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { app.orchard.tv.apps.LiveAvatar.ensureBlur(context, id) }
-                runCatching {
-                    val snapshot = if (AerialSettings.surfaceViewRender) null
-                    else app.orchard.tv.apps.LiveAvatar.frameFile(context, id).takeIf { it.exists() }
-                    val file = snapshot ?: app.orchard.tv.apps.LiveAvatar.blurFile(context, id)
-                    DiagLog.i("直播预览: 垫图 id=$id 来源=${if (snapshot != null) "快照" else "图标图"} 模糊=是")
-                    // 图标模糊图本身已经是软的, 再 frost 一次无副作用; 快照必须 frost。
-                    android.graphics.BitmapFactory.decodeFile(file.path)?.let { bmp ->
-                        if (snapshot != null) app.orchard.tv.wallpaper.Images.frost(bmp) else bmp
-                    }
-                }.getOrNull()
-            } ?: return@launch
+            val soft = decodePoster(id) ?: return@launch
             if (st.disposed) return@launch
             blurFrame = soft.asImageBitmap()
+        }
+    }
+
+    // 间隙提前解码新源垫片到 pendingPoster: 不直接盖当前 blurFrame, 首帧后提交,
+    // 避免回退旧源时下垫图露成新台图标。
+    fun preloadPoster(id: String) {
+        scope.launch {
+            val soft = decodePoster(id) ?: return@launch
+            if (st.disposed) return@launch
+            pendingPoster = soft.asImageBitmap()
+            pendingPosterId = id
         }
     }
 
@@ -387,6 +408,9 @@ fun ChannelFocusPreview(
         // 唤醒起流前由 source 变更 effect 重新铺新源垫图, 不会留边露旧台图标。
         blurFrame = null
         posterId = null
+        clearIcon = null
+        pendingPoster = null; pendingPosterId = null
+        clearIconPreload = null; clearIconPreloadId = null
         if (!idleWallpaper) {
             idleWallpaper = true
             onIdleChange(true)
@@ -1204,6 +1228,8 @@ fun ChannelFocusPreview(
                 frameShown = true
                 // 新流首帧已在 TV 上出画: 复位临时通路, 视图翻回 SurfaceView 直出。
                 transientTexture = false
+                // 同步清间隙清晰图标: 若留给异步协程清, 这一帧旧模糊垫片已恢复、新图标还在, 两层叠加。
+                clearIcon = null
                 // 挂起的比例此刻才上: 新画面已经在, 换成正确比例不会让旧画面被拉伸。
                 if (pendingAspect > 0f) {
                     videoAspect = pendingAspect
@@ -1211,6 +1237,10 @@ fun ChannelFocusPreview(
                 }
                 // 垫图此刻才跟着换到这一路: 在此之前用户看的还是旧源, 垫图不能先变。
                 posterId = source.id
+                // 间隙预解码的新源垫片若已就绪, 此刻提交; 翻回 SV 时下层已有垫图, 不透壁纸。
+                if (pendingPosterId == source.id && pendingPoster != null) {
+                    blurFrame = pendingPoster
+                }
                 logDeviceDecoders()
                 logTrackCodecs(exo)
                 // 出帧兜底: 真出画面后遮罩若仍残留, 主动撤下。重载/恢复真忙态保留; 嫌疑持有在出帧后解除。
@@ -1512,6 +1542,8 @@ fun ChannelFocusPreview(
             // 在旧帧释放到新首帧之间填黑; 间隙垫图层一并隐藏。表面绑定交给下方 player/renderView
             // effect 跟着重建后的视图走; 首帧出画后 transientTexture 复位, 视图翻回 SurfaceView 直出。
             transientTexture = true
+            // 间隙就提前解码新源垫片(存 pending, 不盖当前), 首帧后提交; 翻回 SV 下层已有垫图。
+            preloadPoster(source.id)
             // 新的一路从零开始算首帧; TextureView 通路此时仍挂着上一路末帧(不隐藏视频层)。
             frameShown = false
             pendingAspect = 0f
@@ -1643,14 +1675,28 @@ fun ChannelFocusPreview(
         posterId?.let { loadPoster(it) }
     }
 
+    // 预解码新源清晰图标: source 一变就先在 IO 备好, 落定段直接取用, 省掉间隙现解码等待。
+    LaunchedEffect(source?.id) {
+        val id = source?.id ?: return@LaunchedEffect
+        val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { app.orchard.tv.apps.LiveAvatar.clearBitmap(context, id) }.getOrNull()
+        }
+        if (!st.disposed) {
+            clearIconPreload = bmp?.asImageBitmap()
+            clearIconPreloadId = id
+        }
+    }
+
     // 切源间隙: 取新源清晰图标垫底(不模糊); 首起播/回退/出画(transientTexture 复位)后清空。
     LaunchedEffect(source?.id, transientTexture) {
         val id = source?.id
         if (transientTexture && id != null) {
-            val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            // 优先用预解码好的图标; 还没备好才现解码兜底。
+            val pre = if (clearIconPreloadId == id) clearIconPreload else null
+            val bmp = pre ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { app.orchard.tv.apps.LiveAvatar.clearBitmap(context, id) }.getOrNull()
-            }
-            if (!st.disposed) clearIcon = bmp?.asImageBitmap()
+            }?.asImageBitmap()
+            if (!st.disposed) clearIcon = bmp
         } else {
             clearIcon = null
         }
@@ -1866,6 +1912,9 @@ fun ChannelFocusPreview(
             p?.release()
             blurFrame = null
             posterId = null
+            clearIcon = null
+            pendingPoster = null; pendingPosterId = null
+            clearIconPreload = null; clearIconPreloadId = null
         }
     }
 
