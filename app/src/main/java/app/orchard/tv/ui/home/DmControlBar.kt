@@ -571,7 +571,9 @@ private fun DmPill(
                 val annotated = buildAnnotatedString {
                     withStyle(SpanStyle(color = fg)) { append(label) }
                     if (trailing != null) {
-                        withStyle(SpanStyle(color = fg.copy(alpha = 0.6f))) { append(" $trailing") }
+                        // 开关状态色: 开=绿, 关=红; 非开关按钮无后缀不受影响。
+                        val stateColor = if (trailing == "开") Palette.Green else Palette.Red
+                        withStyle(SpanStyle(color = stateColor)) { append(" $trailing") }
                     }
                 }
                 // 胶囊宽度固定, 文字禁止换行: 名字与后缀挤在一行, 超宽由居中裁剪兜底。

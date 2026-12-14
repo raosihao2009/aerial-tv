@@ -3,6 +3,7 @@ package app.orchard.tv.ui.home
 import android.net.Uri
 import android.view.SurfaceView
 import android.view.TextureView
+import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -1603,10 +1604,8 @@ fun ChannelFocusPreview(
         posterId?.let { loadPoster(it) }
     }
 
-    // 首次进预览(还没有播放器)时先把该路的图标垫图铺上, 免得起流那几秒留边处只有壁纸。
-    LaunchedEffect(source?.id) {
-        if (player == null) posterId = source?.id
-    }
+    // 首次进预览(还没有播放器)不铺垫图: 起流那几秒留边处透出下层壁纸, 垫图只用于运行中切换直播的间隙垫底。
+    // 切源间隙保留上一路旧垫图(不清 null), 新源垫图在首帧渲染后才随 posterId 切换。
 
     // TextureView 通路抓帧: 起播后定时把当前纹理缩成小图存盘, 作为这一路的真实画面垫图,
     // 同时供手机端 live-frame 取快照。SurfaceView 是独立硬件层, 应用侧取不到位图, 这条不跑。
@@ -1835,11 +1834,9 @@ fun ChannelFocusPreview(
         // setDefaultBufferSize(裸 TextureView 自算矩形+手设缓冲是右缘绿/黑缝的根源)。
         AndroidView(
             // 全灭待机把视频层透明掉透出壁纸; 切源间隙不翻垫图(非全屏留边会暴露)。
-            // 待机透壁纸; SurfaceView 通路首帧前先透明, 露出下层模糊垫图, 避免黑层盖住垫图(切源黑屏兜底)。
+            // SurfaceView 首帧前在 update 里直接置 INVISIBLE 停止黑层合成, 露出下层垫图;
             // TextureView 通路保留上一路末帧, 不隐藏视频层。
-            modifier = Modifier.fillMaxSize().alpha(
-                if (idleWallpaper || (!frameShown && AerialSettings.surfaceViewRender)) 0f else 1f
-            ),
+            modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper) 0f else 1f),
             factory = { ctx ->
                 val frame = AspectRatioFrameLayout(ctx).apply {
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -1875,6 +1872,11 @@ fun ChannelFocusPreview(
                     renderView = v
                 }
                 // 比例未知(首帧前)保持铺满; 出尺寸后交给标准视图按比例 contain 收敛。
+                // 待机, 或 SurfaceView 通路首帧前: 直接隐藏视频子视图停止黑层合成, 露出下层垫图/壁纸;
+                // 仅靠 alpha 对 SurfaceView 独立合成层无效, 必须改 visibility。TextureView 保留旧末帧不隐藏。
+                val cur = frame.getChildAt(0)
+                val hide = idleWallpaper || (!frameShown && AerialSettings.surfaceViewRender)
+                cur?.visibility = if (hide) View.INVISIBLE else View.VISIBLE
                 if (videoAspect > 0f) frame.setAspectRatio(videoAspect)
             },
             onRelease = { renderView = null },
