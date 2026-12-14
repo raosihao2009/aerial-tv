@@ -1835,7 +1835,11 @@ fun ChannelFocusPreview(
         // setDefaultBufferSize(裸 TextureView 自算矩形+手设缓冲是右缘绿/黑缝的根源)。
         AndroidView(
             // 全灭待机把视频层透明掉透出壁纸; 切源间隙不翻垫图(非全屏留边会暴露)。
-            modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper) 0f else 1f),
+            // 待机透壁纸; SurfaceView 通路首帧前先透明, 露出下层模糊垫图, 避免黑层盖住垫图(切源黑屏兜底)。
+            // TextureView 通路保留上一路末帧, 不隐藏视频层。
+            modifier = Modifier.fillMaxSize().alpha(
+                if (idleWallpaper || (!frameShown && AerialSettings.surfaceViewRender)) 0f else 1f
+            ),
             factory = { ctx ->
                 val frame = AspectRatioFrameLayout(ctx).apply {
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT

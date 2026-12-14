@@ -71,9 +71,13 @@ import kotlinx.coroutines.withContext
 /**
  * 弹幕三按钮 + 设置浮层 + 发送弹窗, 一级菜单与二级直播菜单共用同一套。
  *
- * 四颗弹幕胶囊统一固定槽宽: 常态图标居中、聚焦文字居中, 聚焦只切文字显隐、不扩槽, 整组位置不跳。
+ * 两档槽宽, 统一锚定「弹幕设置」按钮的两种态:
+ *  - 宽槽 DmPillSelectedWidth: 选中(持焦/高亮)的按钮, 以及常驻文字的弹幕开关; 图标+文字居中。
+ *  - 窄槽 DmPillIconWidth: 其余未选中按钮, 只留图标居中。
+ * 控制中心胶囊不在此规则内, 保持自身宽度。
  */
 private val DmPillSelectedWidth = 108.dp
+private val DmPillIconWidth = 46.dp
 
 /**
  * @param visible 按钮条是否显示(一级预览卡 / 二级菜单打开)。
@@ -177,7 +181,7 @@ internal fun DmControlBar(
             if (danmakuLive) {
                 Row(
                     Modifier
-                        // 四颗胶囊等宽固定, 组宽随槽位贴合; 聚焦只切文字显隐, 不扩槽、整组不挪。
+                        // 两档槽宽: 选中/开关常驻走宽槽, 其余未选中走窄图标槽; 组宽随槽位贴合, 聚焦不扩槽、整组不挪。
                         .graphicsLayer {
                             alpha = dmAlpha * barAlpha
                             compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -543,6 +547,8 @@ private fun DmPill(
         },
     ) { state ->
         val active = state.focused || lit || heldFocused
+        // 宽槽: 选中态或常驻文字的弹幕开关; 窄槽: 其余未选中只留图标。
+        val wide = active || labelAlways
         val bg by animateColorAsState(
             if (active) Palette.Focus else Palette.FillStrong,
             tween(160, easing = Motion.EaseOut), label = "dm-pill-bg",
@@ -553,7 +559,7 @@ private fun DmPill(
                 .clip(RoundedCornerShape(999.dp))
                 .background(bg, RoundedCornerShape(999.dp))
                 .height(34.dp)
-                .width(DmPillSelectedWidth)
+                .width(if (wide) DmPillSelectedWidth else DmPillIconWidth)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
