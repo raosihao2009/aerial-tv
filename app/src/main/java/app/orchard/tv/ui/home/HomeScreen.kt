@@ -1889,12 +1889,12 @@ fun HomeScreen(
         val dmVisible = overlay == Overlay.None && channelPreviewVisible &&
             focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden
         LaunchedEffect(pillVisible, dmVisible, channelPreviewVisible, vm.uiHidden, focusedRow, overlay) {
-            DiagLog.i("一级胶囊时序: pillVisible=$pillVisible dmVisible=$dmVisible pillAlpha=${"%.2f".format(pillAlpha)} preview=$channelPreviewVisible uiHidden=${vm.uiHidden} row=$focusedRow inLive=${focusedPkg in AerialSettings.liveAppPackages} overlay=$overlay")
+            DiagLog.i("一级胶囊时序: pillVisible=$pillVisible dmVisible=$dmVisible pillAlpha=${"%.2f".format(pillAlpha)} uiAlpha=${"%.2f".format(uiAlpha)} preview=$channelPreviewVisible uiHidden=${vm.uiHidden} row=$focusedRow inLive=${focusedPkg in AerialSettings.liveAppPackages} overlay=$overlay")
             // 帧级采样: 抓 pillAlpha 在翻转后 8 帧的走势, 对照弹幕按钮(内层瞬时 alpha)与胶囊
             // 谁先显帧; 若两者 alpha 曲线一致仍观感滞后, 根因在节点挂载/焦点树晚一帧, 不在动画。
             repeat(8) { f ->
                 withFrameNanos { }
-                DiagLog.i("一级胶囊帧: 第$f 帧 pillAlpha=${"%.2f".format(pillAlpha)} pillVisible=$pillVisible dmVisible=$dmVisible overlay=$overlay")
+                DiagLog.i("一级胶囊帧: 第$f 帧 pillAlpha=${"%.2f".format(pillAlpha)} uiAlpha=${"%.2f".format(uiAlpha)} pillVisible=$pillVisible dmVisible=$dmVisible overlay=$overlay")
             }
         }
         val homeDmSource = remember(vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {

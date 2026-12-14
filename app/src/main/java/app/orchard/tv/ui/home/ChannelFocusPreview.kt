@@ -226,6 +226,8 @@ fun ChannelFocusPreview(
     var hbDeadTicks by remember { mutableStateOf(0) }
     // 最近一次首帧回调的时刻: 与解码器渲染计数交叉验证"真出帧", 防止旧 player 计数残留导致增量判据失效。
     var lastFirstFrameAt by remember { mutableStateOf(0L) }
+    // 最近一次把 player 绑到可见 surface 的时刻: 与首帧时刻相减量化切源黑段(表面清空到新画面落地)。
+    var bindSurfaceAt by remember { mutableStateOf(0L) }
     // 首起播连续未就绪次数: 超过一路就清掉旧候选缓存, 下一轮重拉 playinfo 拿新签名/新节点。
     var firstRunBadAttempts by remember { mutableStateOf(0) }
     // 当前在播这一路流地址的签名到期时间(秒级 epoch); -1 表示无签名(普通 m3u8/直链), 不按到期判。
@@ -1188,6 +1190,9 @@ fun ChannelFocusPreview(
             }
             override fun onRenderedFirstFrame() {
                 lastFirstFrameAt = System.currentTimeMillis()
+                if (bindSurfaceAt > 0L) {
+                    DiagLog.i("直播预览: 切源黑段 绑surface→首帧=${lastFirstFrameAt - bindSurfaceAt}ms id=${source.id}")
+                }
                 DiagLog.i("直播预览: 首帧 id=${source.id} player=${if (player === exo) "已绑定" else "未绑定"}")
                 frameShown = true
                 // 挂起的比例此刻才上: 新画面已经在, 换成正确比例不会让旧画面被拉伸。
@@ -1911,6 +1916,7 @@ fun ChannelFocusPreview(
                 }
                 if (p.playbackState == Player.STATE_IDLE) p.prepare()
                 p.playWhenReady = true
+                bindSurfaceAt = System.currentTimeMillis()
             }
         }
         // 弹幕叠加层: 接 B 站直播弹幕, 叠在视频层之上; 开关/档位/屏蔽走 AerialSettings。

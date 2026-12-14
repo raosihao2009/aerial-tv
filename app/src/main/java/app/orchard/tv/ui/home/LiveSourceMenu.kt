@@ -296,6 +296,13 @@ fun LiveSourceMenu(
         animationSpec = androidx.compose.animation.core.tween(500, easing = Motion.EaseInOut),
         label = "liveMenuAlpha",
     )
+    // 翻转后 8 帧采样: 确认首次显隐是淡入被吞(alpha 跳终值)还是淡出被压; 与一级胶囊曲线对照。
+    LaunchedEffect(visible, showing) {
+        repeat(8) { f ->
+            androidx.compose.runtime.withFrameNanos { }
+            DiagLog.i("二级菜单帧: 第$f 帧 alpha=${"%.2f".format(alpha)} visible=$visible showing=$showing")
+        }
+    }
     val transitionDone = alpha >= 0.99f
 
     // 焦点时机:
