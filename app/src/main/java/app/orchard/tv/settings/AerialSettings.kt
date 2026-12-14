@@ -264,6 +264,8 @@ object AerialSettings {
     // ---- 弹幕偏好 ----
     /** 弹幕总开关; 默认关, 不打扰观看。 */
     var danmakuOn by mutableStateOf(false); private set
+    /** 自动沉浸: 无操作 10 秒自动隐藏一级/二级 UI; 默认开, 沿用原行为。 */
+    var autoImmersiveOn by mutableStateOf(true); private set
     /** 速度档: 1极慢 2较慢 3适中 4较快 5极快, 默认 3。 */
     var danmakuSpeed by mutableIntStateOf(3); private set
     /** 不透明度: 20~100(%), 默认 80。 */
@@ -342,6 +344,7 @@ object AerialSettings {
         aerialQuality = AerialQuality.of(prefs.getString("aerial_quality", null))
         effects = Effects.of(prefs.getString("effects", null))
         danmakuOn = prefs.getBoolean("danmaku_on", false)
+        autoImmersiveOn = prefs.getBoolean("auto_immersive_on", true)
         // 旧版 1~3 档位迁移到新值域: 速度 1/2/3→1/3/5, 透明度 1/2/3→55/80/100, 字号 1/2/3→70/100/130。
         danmakuSpeed = run { val v = prefs.getInt("danmaku_speed", 3); if (v <= 3) when (v) { 1 -> 1; 2 -> 3; 3 -> 5; else -> 3 } else v.coerceIn(1, 5) }
         danmakuOpacity = run { val v = prefs.getInt("danmaku_opacity", 80); if (v < 20) when (v) { 1 -> 55; 2 -> 80; 3 -> 100; else -> 80 } else v.coerceIn(20, 100) }
@@ -588,6 +591,11 @@ object AerialSettings {
     fun chooseDanmakuOn(on: Boolean) {
         danmakuOn = on
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("danmaku_on", on) }
+    }
+
+    fun chooseAutoImmersiveOn(on: Boolean) {
+        autoImmersiveOn = on
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("auto_immersive_on", on) }
     }
 
     fun chooseDanmakuSpeed(v: Int) {

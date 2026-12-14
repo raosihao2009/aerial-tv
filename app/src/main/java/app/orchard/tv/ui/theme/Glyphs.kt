@@ -35,7 +35,7 @@ import kotlin.math.roundToInt
  * closest to SF Symbols among icons an Android app may ship (SF Symbols are licensed for Apple
  * platforms only). Vector paths, rasterized at each UI size, in a square box.
  */
-enum class Glyph { Folder, Pencil, Wifi, Ethernet, Offline, Gear, Input, Speaker, SpeakerMuted, Switches, EyeSlash, Move, Info, Trash, ChevronRight, ChevronLeft, Check, Hdmi, Antenna, Av, Sun, Photo, Play, Bag, CloudSun, Calendar, Cast, Shield, Globe, Moon, Cloud, CloudRain, CloudLightRain, CloudHeavyRain, CloudStorm, CloudSnow, CloudFog, CloudBolt, Download, Power, Usb, Home, Kids, Sliders, Speed, Area, Opacity, FontSize, DanmuToggle, DanmuSend }
+enum class Glyph { Folder, Pencil, Wifi, Ethernet, Offline, Gear, Input, Speaker, SpeakerMuted, Switches, EyeSlash, Move, Info, Trash, ChevronRight, ChevronLeft, Check, Hdmi, Antenna, Av, Sun, Photo, Play, Bag, CloudSun, Calendar, Cast, Shield, Globe, Moon, Cloud, CloudRain, CloudLightRain, CloudHeavyRain, CloudStorm, CloudSnow, CloudFog, CloudBolt, Download, Power, Usb, Home, Kids, Sliders, Speed, Area, Opacity, FontSize, DanmuToggle, DanmuSend, AutoImmersive }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier, level: Float = 1f) {
@@ -77,6 +77,7 @@ private fun glyphPath(glyph: Glyph, level: Float): String? {
         Glyph.FontSize -> SPECIAL_FONT
         Glyph.DanmuToggle -> SPECIAL_DANMU_TOGGLE
         Glyph.DanmuSend -> GlyphPaths.SEND
+        Glyph.AutoImmersive -> SPECIAL_IMMERSIVE
         Glyph.EyeSlash -> GlyphPaths.VISIBILITY_OFF
         Glyph.Move -> GlyphPaths.OPEN_WITH
         Glyph.Folder -> GlyphPaths.FOLDER
@@ -123,6 +124,7 @@ private const val SPECIAL_AREA = "@area"
 private const val SPECIAL_OPACITY = "@opacity"
 private const val SPECIAL_FONT = "@font"
 private const val SPECIAL_DANMU_TOGGLE = "@danmu-toggle"
+private const val SPECIAL_IMMERSIVE = "@immersive"
 
 private fun DrawScope.drawGlyph(data: String?, color: Color) {
     val s = size.minDimension
@@ -153,6 +155,10 @@ private fun DrawScope.drawGlyph(data: String?, color: Color) {
         }
         SPECIAL_DANMU_TOGGLE -> {
             drawDanmuToggle(s, color)
+            return
+        }
+        SPECIAL_IMMERSIVE -> {
+            drawImmersive(s, color)
             return
         }
         null -> return
@@ -394,4 +400,30 @@ private fun DrawScope.drawDanmuToggle(s: Float, color: Color) {
         bar(kotlin.math.round(s * 0.56f), kotlin.math.round(s * 0.36f), kotlin.math.round(s * 0.64f)),
     )
     drawPath(Path.combine(PathOperation.Difference, bubble, digits), color)
+}
+
+/** 自动沉浸: 全屏镜框四角括号, 表示无操作后界面退入画面。 */
+private fun DrawScope.drawImmersive(s: Float, color: Color) {
+    val stroke = kotlin.math.max(1f, kotlin.math.round(s * 0.09f))
+    val m = s * 0.16f
+    val len = s * 0.26f
+    fun line(x0: Float, y0: Float, x1: Float, y1: Float) = drawLine(
+        color = color,
+        start = Offset(x0, y0),
+        end = Offset(x1, y1),
+        strokeWidth = stroke,
+        cap = StrokeCap.Round,
+    )
+    // 左上角
+    line(m, m, m + len, m)
+    line(m, m, m, m + len)
+    // 右上角
+    line(s - m, m, s - m - len, m)
+    line(s - m, m, s - m, m + len)
+    // 左下角
+    line(m, s - m, m + len, s - m)
+    line(m, s - m, m, s - m - len)
+    // 右下角
+    line(s - m, s - m, s - m - len, s - m)
+    line(s - m, s - m, s - m, s - m - len)
 }

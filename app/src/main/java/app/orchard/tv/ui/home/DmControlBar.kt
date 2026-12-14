@@ -73,10 +73,10 @@ import kotlinx.coroutines.withContext
  */
 private val DmPillSelectedWidth = 108.dp
 
-// 弹幕组固定宽度(最长态: 一颗选中 108 + 一颗未选中图标窄 45 + 弹幕开关常显文字 ~100 + 间距 20)。
+// 弹幕组固定宽度(最长态: 自动沉浸/弹幕开关常显文字 + 发/设窄条 + 间距)。
 // 外层工具条右对齐, 组宽恒定后左侧第一颗弹幕按钮的 x 位置在各状态下一致,
 // 选中撑宽的收缩量从组内右侧收, 整组不再跟着行宽左右平移。
-private val DmGroupWidth = 276.dp
+private val DmGroupWidth = 360.dp
 
 /**
  * @param visible 按钮条是否显示(一级预览卡 / 二级菜单打开)。
@@ -95,6 +95,7 @@ internal fun DmControlBar(
     dmToggle: FocusRequester,
     dmSettings: FocusRequester,
     dmSend: FocusRequester,
+    dmAutoImmersive: FocusRequester,
     downTo: FocusRequester? = null,
     rightNeighbor: FocusRequester? = null,
     /** 按钮条入场透明度(跟随所在菜单淡入), 弹幕三按钮与控制中心胶囊共用。 */
@@ -191,10 +192,25 @@ internal fun DmControlBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DmPill(
+                        glyph = Glyph.AutoImmersive,
+                        label = "自动沉浸",
+                        trailing = if (AerialSettings.autoImmersiveOn) "开" else "关",
+                        focusRequester = dmAutoImmersive,
+                        left = downTo,
+                        right = dmSend,
+                        down = downTo,
+                        enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
+                        retiring = retiring,
+                        // 非持焦时常显文字; 持焦与其余弹幕胶囊一并收回窄条。
+                        labelAlways = !dmFocused,
+                        onFocusState = { focused -> dmFocused = focused },
+                        onClick = { AerialSettings.chooseAutoImmersiveOn(!AerialSettings.autoImmersiveOn) },
+                    )
+                    DmPill(
                         glyph = Glyph.DanmuSend,
                         label = "发弹幕",
                         focusRequester = dmSend,
-                        left = downTo,
+                        left = dmAutoImmersive,
                         right = dmSettings,
                         down = downTo,
                         enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
@@ -239,6 +255,8 @@ internal fun DmControlBar(
                         // 焦点不在弹幕三按钮上(纯预览 / 选中控制中心胶囊)时常显文字填充空白;
                         // 另两颗弹幕持焦时收回窄条。底色高亮仍只随选中态, 不随文字常显。
                         labelAlways = !dmFocused,
+                        // 无弹幕选中时撑满组内剩余宽度, 把恒宽组右侧留白并进开关胶囊。
+                        fillWidth = !dmFocused,
                         onFocusState = { focused -> dmFocused = focused },
                         onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
                     )
@@ -502,6 +520,8 @@ private fun DmPill(
     retiring: Boolean = false,
     // 未选中也保留文字(图标+名字+后缀), 仅底色/高亮不抬; 用于常驻填充位(弹幕开关)。
     labelAlways: Boolean = false,
+    // 未选中时撑满组内剩余宽度, 把恒宽组右侧的空白吃进胶囊自身。
+    fillWidth: Boolean = false,
     onFocusState: (Boolean) -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -545,7 +565,11 @@ private fun DmPill(
                 .clip(RoundedCornerShape(999.dp))
                 .background(bg, RoundedCornerShape(999.dp))
                 .height(34.dp)
-                .then(if (active) Modifier.width(DmPillSelectedWidth) else Modifier)
+                .then(when {
+                    active -> Modifier.width(DmPillSelectedWidth)
+                    fillWidth -> Modifier.fillMaxWidth()
+                    else -> Modifier
+                })
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),

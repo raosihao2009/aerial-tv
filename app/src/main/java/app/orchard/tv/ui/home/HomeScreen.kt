@@ -339,6 +339,7 @@ fun HomeScreen(
     val dmToggleReq = remember { FocusRequester() }
     val dmSettingsReq = remember { FocusRequester() }
     val dmSendReq = remember { FocusRequester() }
+    val dmAutoImmersiveReq = remember { FocusRequester() }
     val appContext = LocalContext.current
     val firmwareInputPanel = remember {
         SystemProbe.tclInputPanel(appContext) != null || SystemProbe.coocaaInputPanel(appContext) ||
@@ -1911,6 +1912,7 @@ fun HomeScreen(
             dmToggle = dmToggleReq,
             dmSettings = dmSettingsReq,
             dmSend = dmSendReq,
+            dmAutoImmersive = dmAutoImmersiveReq,
             downTo = focusedKey?.let { requester(it) },
             rightNeighbor = pillRequester,
             barAlpha = pillAlpha,
@@ -2055,13 +2057,14 @@ private fun LiveUiAutoHideEffect(
     vm: HomeViewModel,
 ) {
     val liveReady = liveReadyState.value
-    LaunchedEffect(focusedPkg, overlay, vm.uiHidden, lastKeyTime, channelPreviewVisible, liveMenuOpen, dmPanelOpen, dmSendOpen, liveMoving, liveReady, vm) {
-        if (channelPreviewVisible && focusedPkg in AerialSettings.liveAppPackages && overlay == Overlay.None && !vm.uiHidden && liveReady && !dmPanelOpen && !dmSendOpen) {
+    val autoImmersive = AerialSettings.autoImmersiveOn
+    LaunchedEffect(focusedPkg, overlay, vm.uiHidden, lastKeyTime, channelPreviewVisible, liveMenuOpen, dmPanelOpen, dmSendOpen, liveMoving, liveReady, vm, autoImmersive) {
+        if (autoImmersive && channelPreviewVisible && focusedPkg in AerialSettings.liveAppPackages && overlay == Overlay.None && !vm.uiHidden && liveReady && !dmPanelOpen && !dmSendOpen) {
             delay(10_000)
             onUiHiddenChange(true)
         }
         // 二级菜单打开时也10秒自动隐藏（上下文菜单/移动模式/弹幕设置浮层/发弹幕弹窗开启时不自动隐藏）
-        if (overlay is Overlay.LiveSourceMenu && !liveMenuOpen && !liveMoving && !dmPanelOpen && !dmSendOpen) {
+        if (autoImmersive && overlay is Overlay.LiveSourceMenu && !liveMenuOpen && !liveMoving && !dmPanelOpen && !dmSendOpen) {
             delay(10_000)
             vm.overlay = Overlay.None
             onUiHiddenChange(true)

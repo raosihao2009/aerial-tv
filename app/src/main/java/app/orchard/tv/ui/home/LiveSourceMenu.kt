@@ -193,6 +193,7 @@ fun LiveSourceMenu(
     val dmToggleReq = remember { FocusRequester() }
     val dmSettingsReq = remember { FocusRequester() }
     val dmSendReq = remember { FocusRequester() }
+    val dmAutoImmersiveReq = remember { FocusRequester() }
     var ignoreMenuKeyUp by remember { mutableStateOf(true) }
     LaunchedEffect(bannerMsg) {
         // 4 秒: 这条要读两个专名(「源名」+「在看的源名」), 2.5 秒读不完, 和预览胶囊统一。
@@ -878,6 +879,7 @@ fun LiveSourceMenu(
                 dmToggle = dmToggleReq,
                 dmSettings = dmSettingsReq,
                 dmSend = dmSendReq,
+                dmAutoImmersive = dmAutoImmersiveReq,
                 downTo = requester(focusedId),
                 rightNeighbor = pillFocus,
                 barAlpha = alpha,
@@ -909,7 +911,7 @@ fun LiveSourceMenu(
                         .focusProperties {
                             up = FocusRequester.Cancel
                             right = FocusRequester.Cancel
-                            left = dmSendReq
+                            left = dmToggleReq
                             down = requester(focusedId)
                         },
                 )
