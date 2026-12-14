@@ -199,9 +199,7 @@ internal fun DmControlBar(
                         down = downTo,
                         enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
                         retiring = retiring,
-                        // 焦点不在弹幕三按钮上(纯预览 / 选中控制中心胶囊)时常显文字填充;
-                        // 另两颗弹幕持焦时收回窄条。底色高亮仍只随选中态, 不随文字常显。
-                        labelAlways = !dmFocused,
+                        // 与其余三键一致: 未持焦只留图标, 持焦/高亮才补名字与开关状态, 不再常驻文字填充。
                         onFocusState = { focused -> dmFocused = focused },
                         onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
                     )

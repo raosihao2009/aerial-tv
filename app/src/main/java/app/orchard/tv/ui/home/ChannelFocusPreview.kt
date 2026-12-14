@@ -1067,6 +1067,9 @@ fun ChannelFocusPreview(
         }
         DiagLog.i("直播预览: 取流地址 = $streamUrl")
         DiagLog.i("直播预览: 候选 ${cands?.index ?: 0}/${cands?.urls?.size ?: 0} 首起播=$firstRun")
+        // 缓存复用路径也要打全量池清单: 新解析走 fetch 内候选轨打点, 这里补被缓存命中、没重拉 playinfo 的房,
+        // 离线可直接数出池内有几条 AVC/HEVC、各自封装协议与节点、取用顺序。
+        cands?.let { DiagLog.i("直播预览: 缓存候选池 ${it.urls.size} 条: ${describePool(it.urls)}") }
         // 把当前有序候选共享给手机端「电视直给」模式; 换路不改变候选池, 重载刷新后下次进入再同步。
         cands?.let { LiveStreamShare.update(source.id, it.urls) }
 
@@ -1142,6 +1145,8 @@ fun ChannelFocusPreview(
                 DiagLog.event("直播预览: 加载超时 ${loadTimeoutMs / 1000}s (${if (firstRun) "首次" else "切换"}), hasOld=$hasOld 旧源下线=${oldSourceOffline()}")
                 setLoading(false, "起流超时")
                 val offline = withContext(Dispatchers.IO) { checkIfOffline(source, context) }
+                // 卡死兜底: 独立探测清单/首分片, 坐实是 403、超时还是空分片, 不改动播放器状态。
+                withContext(Dispatchers.IO) { probeLiveLink(streamUrl) }
                 if (hasOld && !oldSourceOffline()) {
                     // 切换新源失败: 回退到旧源(本来就在播), 不就近挑别的台; 先释放卡在加载的新播放器, 避免双解码器占住。
                     exo.release()
@@ -1430,10 +1435,25 @@ fun ChannelFocusPreview(
                     val renderedP = try {
                         (exo.videoDecoderCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0L).toLong()
                     } catch (t: Throwable) { 0L }
+                    // 选中音/视频轨计数: 区分"清单到了但没选上视频轨"(容器/编码不识别)与"纯网络拉不到分片"。
+                    val (vTrack, aTrack) = try {
+                        var v = 0; var a = 0
+                        exo.currentTracks.groups.forEach { g ->
+                            for (i in 0 until g.length) {
+                                if (g.isTrackSelected(i)) {
+                                    when (g.type) {
+                                        androidx.media3.common.C.TRACK_TYPE_VIDEO -> v++
+                                        androidx.media3.common.C.TRACK_TYPE_AUDIO -> a++
+                                    }
+                                }
+                            }
+                        }
+                        v to a
+                    } catch (t: Throwable) { 0 to 0 }
                     DiagLog.i(
                         "直播预览: 起流等待 id=${source.id} ${playerStateName(exo.playbackState)} " +
-                            "loading=${exo.isLoading} pos=${exo.currentPosition} buf=${exo.bufferedPosition} " +
-                            "span=${exo.bufferedPosition - exo.currentPosition} rendered=$renderedP"
+                            "loading=${exo.isLoading} pct=${exo.bufferedPercentage} pos=${exo.currentPosition} buf=${exo.bufferedPosition} " +
+                            "span=${exo.bufferedPosition - exo.currentPosition} v=$vTrack a=$aTrack rendered=$renderedP"
                     )
                 }
             }
@@ -1522,6 +1542,7 @@ fun ChannelFocusPreview(
         } else {
             // 新流超时未就绪
             DiagLog.event("直播预览: 新流未就绪")
+            withContext(Dispatchers.IO) { probeLiveLink(streamUrl) }
             exo.removeListener(readyListener!!)
             exo.release()
             if (player != null) {
@@ -2282,6 +2303,77 @@ private fun parseExpires(url: String): Long =
 /** 取 URL 的 host+path 末段文件名(截断签名 query), 供日志核对实际协议/节点; 空则返回 ?。 */
 private fun uriTail(url: String?): String =
     url?.substringBefore("?")?.substringAfterLast("/")?.ifBlank { "?" } ?: "?"
+
+/**
+ * 从取流 URL 反推候选轨描述(qn/编码/封装/协议/host), 用于缓存复用路径补打候选清单——
+ * 新解析走 fetchBilibiliHlsCandidates 内的 StreamItem 清单, 缓存池只剩 URL, 靠这里还原,
+ * 便于离线核对某房到底有没有 AVC 轨、排在第几位。
+ */
+private fun describeCandidate(url: String, index: Int): String {
+    val host = runCatching { java.net.URL(url).host }.getOrDefault("-")
+    val path = url.substringBefore("?").lowercase()
+    val qn = Regex("[?&](?:expected_qn|qn)=(\\d+)").find(url)?.groupValues?.getOrNull(1) ?: "?"
+    val codec = when (Regex("[?&]codec=(\\d+)").find(url)?.groupValues?.getOrNull(1)) {
+        "0" -> "avc"; "1" -> "hevc"; else -> "?"
+    }
+    val (fmt, proto) = when {
+        path.endsWith(".flv") -> "flv" to "direct"
+        path.endsWith(".m3u8") -> "ts" to "hls"
+        path.endsWith(".fmp4") -> "fmp4" to "hls"
+        else -> "?" to "?"
+    }
+    return "#${index + 1} qn=$qn $codec/$fmt/$proto $host"
+}
+
+/** 缓存候选池全量清单打点(顺序即 pollNext 取用顺序)。 */
+private fun describePool(urls: List<String>): String =
+    urls.mapIndexed { i, u -> describeCandidate(u, i) }.joinToString(" | ")
+
+/**
+ * 起流卡死(缓冲恒 0、不抛错误)后的独立链路探测: 不经过 media3, 直接 GET 清单与首分片,
+ * 把"清单 403/超时/空分片"坐实到具体一层。打点只记响应码/字节/耗时, 不改动播放器状态。
+ * 仅在超时/未就绪兜底里调用一次, 避免常态刷屏。
+ */
+private fun probeLiveLink(url: String?) {
+    if (url.isNullOrBlank()) return
+    runCatching {
+        val ua = "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+        fun open(u: String): Pair<java.net.HttpURLConnection, Long> {
+            val c = (java.net.URL(u).openConnection() as java.net.HttpURLConnection)
+            c.setRequestProperty("User-Agent", ua)
+            c.setRequestProperty("Referer", "https://live.bilibili.com/")
+            c.setRequestProperty("Cookie", BiliLiveApi.cookieHeader())
+            c.connectTimeout = 5_000; c.readTimeout = 5_000
+            val t0 = System.nanoTime()
+            c.connect()
+            return c to (System.nanoTime() - t0) / 1_000_000L
+        }
+        val (mc, mMs) = open(url)
+        val mCode = mc.responseCode
+        val mBody = runCatching { mc.inputStream.bufferedReader().readText() }.getOrElse {
+            mc.errorStream?.bufferedReader()?.readText() ?: ""
+        }
+        mc.disconnect()
+        val segs = mBody.lines().filter { it.isNotBlank() && !it.startsWith("#") }
+        // 首分片(相对路径)拼回清单所在目录; 清单为空/403 时没有分片可探。
+        val segTail = segs.firstOrNull()
+        var segCode = -1; var segBytes = 0L; var segMs = -1L
+        if (segTail != null) {
+            val segUrl = runCatching {
+                val base = url.substringBeforeLast("/") + "/"
+                base + segTail
+            }.getOrDefault(url)
+            val (sc, sMs) = open(segUrl)
+            segCode = sc.responseCode
+            segBytes = runCatching { sc.inputStream.available().toLong() }.getOrDefault(0L)
+            sc.disconnect(); segMs = sMs
+        }
+        DiagLog.i(
+            "直播预览: 链路探测 manifest=$mCode/${mBody.length}B/${mMs}ms 分片=$segCode/${segBytes}B/${segMs}ms " +
+                "segments=${segs.size} file=${uriTail(url)}"
+        )
+    }.getOrElse { DiagLog.i("直播预览: 链路探测异常 ${it.javaClass.simpleName}: ${it.message}") }
+}
 
 /** 播放器状态码转中文短名, 诊断日志用; 未知状态回退原始数字。 */
 private fun playerStateName(state: Int): String = when (state) {
