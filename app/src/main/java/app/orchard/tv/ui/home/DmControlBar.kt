@@ -73,10 +73,10 @@ import kotlinx.coroutines.withContext
  */
 private val DmPillSelectedWidth = 108.dp
 
-// 弹幕组固定宽度(最长态: 一颗选中 108 + 两颗未选中 45 + 间距 20)。外层工具条右对齐,
-// 组宽恒定后左侧第一颗弹幕按钮的 x 位置在「选中弹幕 / 选中控制中心」两种状态下一致,
-// 选中撑宽的收缩量从组内右侧收, 整组不再跟着行宽左右平移。未选中仍为紧贴图标的窄条。
-private val DmGroupWidth = 218.dp
+// 弹幕组固定宽度(最长态: 一颗选中 108 + 一颗未选中图标窄 45 + 弹幕开关常显文字 ~100 + 间距 20)。
+// 外层工具条右对齐, 组宽恒定后左侧第一颗弹幕按钮的 x 位置在各状态下一致,
+// 选中撑宽的收缩量从组内右侧收, 整组不再跟着行宽左右平移。
+private val DmGroupWidth = 276.dp
 
 /**
  * @param visible 按钮条是否显示(一级预览卡 / 二级菜单打开)。
@@ -191,19 +191,20 @@ internal fun DmControlBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DmPill(
-                        glyph = Glyph.DanmuToggle,
-                        label = "弹幕",
-                        trailing = if (AerialSettings.danmakuOn) "开" else "关",
-                        focusRequester = dmToggle,
+                        glyph = Glyph.DanmuSend,
+                        label = "发弹幕",
+                        focusRequester = dmSend,
                         left = downTo,
                         right = dmSettings,
                         down = downTo,
                         enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
+                        // 弹幕墙打开期间焦点在输入框, 按钮自身不持有焦点, 用 lit 保持白底高亮。
+                        lit = showSend,
                         retiring = retiring,
                         onFocusState = { focused -> dmFocused = focused },
-                        onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
+                        onClick = { if (dmRoomId != null) showSend = true },
                     )
-                    // 设置胶囊: 记录其在根 Box 的位置, 浮层窗口中点据此对齐胶囊中心。
+                    // 设置胶囊: 记录其在根 Box 的位置, 浮层窗口中点对齐胶囊中心。
                     Box(
                         Modifier.onGloballyPositioned {
                             val r = it.boundsInRoot()
@@ -215,8 +216,8 @@ internal fun DmControlBar(
                             glyph = Glyph.Sliders,
                             label = "弹幕设置",
                             focusRequester = dmSettings,
-                            left = dmToggle,
-                            right = dmSend,
+                            left = dmSend,
+                            right = dmToggle,
                             down = downTo,
                             enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
                             lit = dmPanelOpen,
@@ -226,18 +227,20 @@ internal fun DmControlBar(
                         )
                     }
                     DmPill(
-                        glyph = Glyph.DanmuSend,
-                        label = "发弹幕",
-                        focusRequester = dmSend,
+                        glyph = Glyph.DanmuToggle,
+                        label = "弹幕",
+                        trailing = if (AerialSettings.danmakuOn) "开" else "关",
+                        focusRequester = dmToggle,
                         left = dmSettings,
                         right = rightNeighbor,
                         down = downTo,
                         enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
-                        // 弹幕墙打开期间焦点在输入框, 按钮自身不持有焦点, 用 lit 保持白底高亮。
-                        lit = showSend,
                         retiring = retiring,
+                        // 焦点不在弹幕三按钮上(纯预览 / 选中控制中心胶囊)时常显文字填充空白;
+                        // 另两颗弹幕持焦时收回窄条。底色高亮仍只随选中态, 不随文字常显。
+                        labelAlways = !dmFocused,
                         onFocusState = { focused -> dmFocused = focused },
-                        onClick = { if (dmRoomId != null) showSend = true },
+                        onClick = { AerialSettings.chooseDanmakuOn(!AerialSettings.danmakuOn) },
                     )
                 }
             }
@@ -497,6 +500,8 @@ private fun DmPill(
     enabled: Boolean = true,
     lit: Boolean = false,
     retiring: Boolean = false,
+    // 未选中也保留文字(图标+名字+后缀), 仅底色/高亮不抬; 用于常驻填充位(弹幕开关)。
+    labelAlways: Boolean = false,
     onFocusState: (Boolean) -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -546,8 +551,8 @@ private fun DmPill(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         ) {
             GlyphIcon(glyph, fg, 17.dp)
-            // 未聚焦只留图标; 聚焦才补名字(与开关状态后缀)。
-            if (active) {
+            // 未聚焦只留图标; 聚焦才补名字(与开关状态后缀)。labelAlways 的常驻填充位保留文字。
+            if (active || labelAlways) {
                 BasicText(label, style = Type.Callout.copy(color = fg))
                 if (trailing != null) {
                     BasicText(trailing, style = Type.Callout.copy(color = fg.copy(alpha = 0.6f)))
