@@ -121,8 +121,9 @@ fun ChannelFocusPreview(
     var pendingAspect by remember { mutableStateOf(0f) }
     // 本次播放是否已经渲染出首帧(切源时重置)。
     var frameShown by remember { mutableStateOf(false) }
-    // 切源间隙临时走 TextureView: 新建 TV 空纹理透明, 透出下层旧台垫图, 避免 SurfaceView
-    // 独立层在旧帧释放到新首帧之间空窗填黑、把垫图盖住。新流首帧出画后翻回 SurfaceView 直出。
+    // 切源间隙临时走 TextureView: 新建 TV 空纹理透明, 透出下层壁纸, 避免 SurfaceView
+    // 独立层在旧帧释放到新首帧之间空窗填黑; 间隙垫图层一并隐藏, 旧台垫图不跳帧。
+    // 新流首帧出画后翻回 SurfaceView 直出。
     var transientTexture by remember { mutableStateOf(false) }
 
     var restartSignal by remember { mutableStateOf(0) }
@@ -1505,9 +1506,9 @@ fun ChannelFocusPreview(
             }
             old?.release()
             player = exo
-            // 切源间隙翻到 TextureView: 新 TV 空纹理透明, 透出下层旧台垫图, 不让 SurfaceView 独立层
-            // 在旧帧释放到新首帧之间填黑盖住垫图。表面绑定交给下方 player/renderView effect 跟着
-            // 重建后的视图走; 首帧出画后 transientTexture 复位, 视图翻回 SurfaceView 直出。
+            // 切源间隙翻到 TextureView: 新 TV 空纹理透明, 透出下层壁纸, 不让 SurfaceView 独立层
+            // 在旧帧释放到新首帧之间填黑; 间隙垫图层一并隐藏。表面绑定交给下方 player/renderView
+            // effect 跟着重建后的视图走; 首帧出画后 transientTexture 复位, 视图翻回 SurfaceView 直出。
             transientTexture = true
             // 新的一路从零开始算首帧; TextureView 通路此时仍挂着上一路末帧(不隐藏视频层)。
             frameShown = false
@@ -1860,8 +1861,9 @@ fun ChannelFocusPreview(
             Image(
                 bitmap = it,
                 contentDescription = null,
-                // 待机态与视频层一并透明, 透出下层壁纸; 否则模糊垫图整片盖在壁纸之上(问题1)。
-                modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper) 0f else 1f),
+                // 待机态与切源间隙一并透明, 透出下层壁纸; 否则模糊垫图整片盖在壁纸之上(问题1)。
+                // 垫图资源保留不卸载(不垫图被否), 只是临时 TV 间隙不显示这层, 避免旧台垫图跳帧。
+                modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper || transientTexture) 0f else 1f),
                 contentScale = ContentScale.Crop,
             )
         }
