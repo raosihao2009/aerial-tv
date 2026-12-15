@@ -1897,6 +1897,18 @@ fun HomeScreen(
             if (liveIdx >= 0) runCatching { requester(apps[liveIdx].key).requestFocus() }
             pendingReturnLive = false
         }
+        // 主线程心跳: 延迟回调排在主线程队列, 若主线程被重组/布局/回调占住, 回调就晚到,
+        // 间隔随之放大; 只在超阈值时打点, 正常静默不淹诊断缓冲, 用来定位首次退场 329ms 卡顿落在哪一段。
+        LaunchedEffect(channelPreviewVisible) {
+            var lastTick = System.currentTimeMillis()
+            while (true) {
+                kotlinx.coroutines.delay(80)
+                val now = System.currentTimeMillis()
+                val gap = now - lastTick
+                if (gap > 150) DiagLog.i("主线程心跳: 间隔=${gap}ms uiHidden=${vm.uiHidden} overlay=$overlay focusKey=$focusedKey")
+                lastTick = now
+            }
+        }
         LaunchedEffect(pillVisible, dmVisible, channelPreviewVisible, vm.uiHidden, focusedRow, overlay) {
             val hideDelay = if (backHideAt > 0 && !pillVisible) System.currentTimeMillis() - backHideAt else -1L
             DiagLog.i("一级胶囊时序: pillVisible=$pillVisible dmVisible=$dmVisible pillAlpha=${"%.2f".format(pillAlpha)} uiAlpha=${"%.2f".format(uiAlpha)} preview=$channelPreviewVisible uiHidden=${vm.uiHidden} row=$focusedRow inLive=${focusedPkg in AerialSettings.liveAppPackages} overlay=$overlay hideDelay=${hideDelay}ms")

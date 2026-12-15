@@ -1440,6 +1440,9 @@ class PhoneServer private constructor(private val context: Context, private val 
         // 轮询比对不一致即可自行 reload 拉新包这份; prefs/saver 此前不带号, 前端比对被跳过。
         if (!o.has("ver")) o.put("ver", app.orchard.tv.BuildConfig.VERSION_CODE)
         if (!o.has("code")) o.put("code", app.orchard.tv.BuildConfig.VERSION_CODE)
+        // 打点: 记录这次往返实际下发的版本号, 下份日志可对照手机标签 PAGE_VER, 判断旧标签
+        // 是拿到了新号(应触发 reload)还是浏览器命中缓存旧号(比对相等被跳过)。
+        app.orchard.tv.system.DiagLog.i("手机往返: ver=${o.opt("ver")} code=${o.opt("code")}")
         return newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", o.toString()).apply {
             addHeader("Cache-Control", "no-store, no-cache, must-revalidate")
             addHeader("Pragma", "no-cache")

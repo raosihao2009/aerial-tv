@@ -209,7 +209,10 @@ fun ChannelFocusPreview(
                     mime.contains("av1") -> "av1"
                     else -> "avc"
                 }
-                val ci = f.colorInfo
+                // 色彩信息优先取解码器当前视频格式(容器/FLV 常不在轨声明里带色彩元数据,
+                // 轨格式读出来是 -1); videoFormat 由解码器协商后填充, 更接近实际输出。
+                val vf = p.videoFormat
+                val ci = vf?.colorInfo?.takeIf { it.colorSpace != -1 } ?: f.colorInfo
                 DiagLog.i("直播预览: 视频轨 id=${source?.id} 编码=$codec mime=$mime codecs=${f.codecs ?: "-"} 码率=${f.bitrate} 尺寸=${f.width}x${f.height} 色域=${ci?.colorSpace ?: -1} 传输=${ci?.colorTransfer ?: -1} 范围=${ci?.colorRange ?: -1}")
             }
         }
@@ -1166,6 +1169,9 @@ fun ChannelFocusPreview(
         try {
         lastFirstFrameAt = 0L
         loadBytes.set(0L)
+        // 重置字节基线: 否则下一拍拿旧累计值当基准, 新流从 0 起算会算出负增量码率。
+        hbLastBytes = -1L
+        hbLastBytesAt = 0L
         val hls = buildLiveMediaSource(streamUrl, source.isBilibiliStream, context, loadBytes)
 
         // 等待新流READY且缓冲足够(至少3秒)再切换，避免开播后卡缓冲
@@ -1830,11 +1836,12 @@ fun ChannelFocusPreview(
                     val rendered = try {
                         (p.videoDecoderCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0L).toLong()
                     } catch (t: Throwable) { 0L }
-                    // 累计字节按本轮间隔折算吞吐码率(kbps): 首轮/间隔异常记 -1, 不参与判死。
+                    // 累计字节按本轮间隔折算吞吐码率(kbps): 首轮/间隔异常/回退重置记 -1, 不参与判死。
                     val nowMs = System.currentTimeMillis()
                     val curBytes = loadBytes.get()
-                    val kbps = if (hbLastBytes >= 0 && nowMs - hbLastBytesAt > 0)
-                        ((curBytes - hbLastBytes) * 8000.0 / (nowMs - hbLastBytesAt)).toLong() else -1L
+                    val delta = curBytes - hbLastBytes
+                    val kbps = if (hbLastBytes < 0 || nowMs - hbLastBytesAt <= 0 || delta < 0) -1L
+                        else ((delta * 8000.0 / (nowMs - hbLastBytesAt)).toLong())
                     hbLastBytes = curBytes
                     hbLastBytesAt = nowMs
                     DiagLog.i("直播预览: 心跳快照 id=${s.id} liveOffset=$loText span=${span}ms live=${p.isCurrentMediaItemLive} proto=$proto file=$shortUri rendered=$rendered bytes=$curBytes netKbps=$kbps " +
