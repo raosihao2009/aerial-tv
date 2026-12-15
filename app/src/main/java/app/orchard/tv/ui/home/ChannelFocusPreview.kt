@@ -165,8 +165,27 @@ fun ChannelFocusPreview(
     // 两条各自 launch 会互相取消(Animatable 的 mutatorMutex), 后到的那个会抢在"等垫图"之前
     // 直接开淡出, 于是又露出上一路的模糊图标。这里用一个一次性闸门串起来。
     val veilDismissStarted = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    // 白幕卡死兜底: 万一一直不出帧, 2.5s 后也要把白幕落下去, 不能永远一屏白。
+    var veilForceJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     // holdMs: 先让白幕再按这么久再开始淡出(等垫图换稳); 0 表示立刻淡出。
     fun dismissVeil(holdMs: Long) {
+        // 没出首帧就不许退白幕 —— 这是"淡出还看得见上一路模糊图"的真正原因:
+        // setLoading(false) 的兜底会比首帧早几百毫秒来(实测 -312ms), 那会儿画面上还是旧帧/垫图,
+        // 白幕一退就是旧台图标。这里把退白幕的权利收归到"首帧已到"之后。
+        if (!frameShown) {
+            if (veilForceJob == null) {
+                DiagLog.i("直播预览: 白幕暂不退 未出帧 hold=${holdMs}ms")
+                veilForceJob = veilScope.launch {
+                    kotlinx.coroutines.delay(2500)
+                    DiagLog.i("直播预览: 白幕强制落 2.5s 未出帧 alpha=${"%.2f".format(veil.value)}")
+                    veilDismissStarted.set(true)
+                    veil.snapTo(0f)
+                    veilForceJob = null
+                }
+            }
+            return
+        }
+        veilForceJob?.cancel(); veilForceJob = null
         if (!veilDismissStarted.compareAndSet(false, true)) return
         veilScope.launch {
             if (holdMs > 0L) kotlinx.coroutines.delay(holdMs)

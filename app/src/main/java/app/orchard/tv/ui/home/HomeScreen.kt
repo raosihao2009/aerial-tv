@@ -490,7 +490,11 @@ fun HomeScreen(
     // 往下翻的时候它压在卡片区上方很碍眼, 和弹幕三按钮(只在 focusedRow == 0 时露出)取同一个口径。
     // 焦点回到第一排 / 落在胶囊自己身上(pillFocused 时 focusedRow 恒 0) / 焦点不在任何卡上(focusedIndex<0
     // 也当 0), 都会重新淡入, 不会出现"胶囊隐了但焦点还挂在它身上"的状态。
-    val pillVisible = focusedRow == 0 &&
+    // 卡片布局单排时"第一排之外"就该收(单排时第二排已经是翻页后的内容);
+    // 双排时屏幕上本来就有两排, 焦点停在第二排还压在卡片区里不算越界, 从第三排起才收。
+    // 口径按用户给的: 双排 -> 第三排开始隐藏; 单排 -> 第二排开始隐藏。
+    val pillRowLimit = if (AerialSettings.oneRowHome) 1 else 2
+    val pillVisible = focusedRow < pillRowLimit &&
         !(channelPreviewVisible && vm.uiHidden && focusedPkg in AerialSettings.liveAppPackages)
     val homeDmSource = remember(vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
         vm.liveSources.firstOrNull { it.id == (vm.pendingLiveSourceId ?: vm.currentLiveSourceId) }
