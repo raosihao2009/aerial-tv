@@ -156,6 +156,11 @@ fun ChannelFocusPreview(
     // 首帧到"垫图换稳"之间留的余量: 白幕先按住这么久再开始淡出, 否则淡出前段会露出
     // 上一路的模糊图标(垫图是 posterId 变了之后才异步解码 + 模糊出来的, 不是同帧到位)。
     val veilHoldMs = 100L
+    // Animatable.animateTo 要靠 withFrameNanos 推进, 必须在带 MonotonicFrameClock 的上下文里跑。
+    // 下面那个 scope 是手搓的 CoroutineScope(Dispatchers.Main), 没有 clock —— 6.7 拿它去淡出,
+    // 首帧回调里直接抛 "A MonotonicFrameClock is not available", 主线程崩掉, 桌面闪退。
+    // rememberCoroutineScope 继承的是 composition 的上下文, 自带 clock, 用它跑这两个动画。
+    val veilScope = androidx.compose.runtime.rememberCoroutineScope()
     // 淡出只允许发起一次: setLoading(false) 的兜底和 onRenderedFirstFrame 都会来退白幕,
     // 两条各自 launch 会互相取消(Animatable 的 mutatorMutex), 后到的那个会抢在"等垫图"之前
     // 直接开淡出, 于是又露出上一路的模糊图标。这里用一个一次性闸门串起来。
@@ -169,11 +174,6 @@ fun ChannelFocusPreview(
             runCatching { veil.animateTo(0f, tween(veilOutMs)) }.onFailure { veil.snapTo(0f) }
         }
     }
-    // Animatable.animateTo 要靠 withFrameNanos 推进, 必须在带 MonotonicFrameClock 的上下文里跑。
-    // 下面那个 scope 是手搓的 CoroutineScope(Dispatchers.Main), 没有 clock —— 6.7 拿它去淡出,
-    // 首帧回调里直接抛 "A MonotonicFrameClock is not available", 主线程崩掉, 桌面闪退。
-    // rememberCoroutineScope 继承的是 composition 的上下文, 自带 clock, 用它跑这两个动画。
-    val veilScope = androidx.compose.runtime.rememberCoroutineScope()
     // toast 时序：每次 showToast 都自增, 即使文案相同也重置 4s 倒计时
     var toastTick by remember { mutableStateOf(0) }
     fun showToast(msg: String) {
