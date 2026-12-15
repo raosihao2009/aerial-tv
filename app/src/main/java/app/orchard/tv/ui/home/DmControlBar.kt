@@ -10,7 +10,6 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,8 +44,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.text.TextStyle
@@ -56,7 +53,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import app.orchard.tv.apps.danmaku.DanmakuApi
 import app.orchard.tv.settings.AerialSettings
@@ -576,11 +572,17 @@ private fun DmPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         ) {
-            // 主图标右下角叠开关徽章: 仅开关类按钮(switchOn != null)绘制。
+            // 开关类按钮: 迷你开关线条内嵌进主图标矢量, 右下角再叠一枚状态色小点(开绿/关红)。
             Box {
-                GlyphIcon(glyph, fg, 17.dp)
+                GlyphIcon(glyph, fg, 17.dp, switchOn = switchOn)
                 if (switchOn != null) {
-                    SwitchBadge(open = switchOn, Modifier.align(Alignment.BottomEnd))
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(if (switchOn) Palette.Green else Palette.Red),
+                    )
                 }
             }
             // 未聚焦只留图标; 聚焦才补名字(与开关状态后缀)。labelAlways 的常驻填充位保留文字。
@@ -598,36 +600,5 @@ private fun DmPill(
                 BasicText(annotated, style = Type.Callout, softWrap = false, maxLines = 1)
             }
         }
-    }
-}
-
-/**
- * 开关状态迷你徽章: 叠在开关类按钮主图标右下角。左关右开, 关=O 红, 开=I 绿。
- * 轨道按状态着色, 滑块随态靠左/右, 字母落在滑块对侧槽位。
- */
-@Composable
-private fun SwitchBadge(open: Boolean, modifier: Modifier = Modifier) {
-    val color = if (open) Palette.Green else Palette.Red
-    Box(modifier.size(20.dp, 11.dp)) {
-        Canvas(Modifier.fillMaxSize()) {
-            val r = CornerRadius(5.5.dp.toPx())
-            drawRoundRect(color = color.copy(alpha = 0.18f), cornerRadius = r)
-            drawRoundRect(color = color, cornerRadius = r, style = Stroke(1.dp.toPx()))
-        }
-        Box(
-            Modifier
-                .align(if (open) Alignment.CenterEnd else Alignment.CenterStart)
-                .padding(horizontal = 1.5.dp)
-                .size(8.5.dp)
-                .clip(CircleShape)
-                .background(Color.White),
-        )
-        BasicText(
-            if (open) "I" else "O",
-            style = Type.Callout.copy(color = color, fontSize = 8.sp),
-            modifier = Modifier
-                .align(if (open) Alignment.CenterStart else Alignment.CenterEnd)
-                .padding(horizontal = 3.dp),
-        )
     }
 }

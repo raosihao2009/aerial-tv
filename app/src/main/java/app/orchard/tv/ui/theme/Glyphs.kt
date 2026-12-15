@@ -38,8 +38,12 @@ import kotlin.math.roundToInt
 enum class Glyph { Folder, Pencil, Wifi, Ethernet, Offline, Gear, Input, Speaker, SpeakerMuted, Switches, EyeSlash, Move, Info, Trash, ChevronRight, ChevronLeft, Check, Hdmi, Antenna, Av, Sun, Photo, Play, Bag, CloudSun, Calendar, Cast, Shield, Globe, Moon, Cloud, CloudRain, CloudLightRain, CloudHeavyRain, CloudStorm, CloudSnow, CloudFog, CloudBolt, Download, Power, Usb, Home, Kids, Sliders, Speed, Area, Opacity, FontSize, DanmuToggle, DanmuSend, AutoImmersive }
 
 @Composable
-fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier, level: Float = 1f) {
-    val data = glyphPath(glyph, level)
+fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier, level: Float = 1f, switchOn: Boolean? = null) {
+    val data = when {
+        switchOn != null && glyph == Glyph.DanmuToggle -> if (switchOn) SPECIAL_DANMU_ON else SPECIAL_DANMU_OFF
+        switchOn != null && glyph == Glyph.AutoImmersive -> if (switchOn) SPECIAL_IMMERSIVE_ON else SPECIAL_IMMERSIVE_OFF
+        else -> glyphPath(glyph, level)
+    }
     Box(modifier.size(size).drawWithCache {
         val w = this.size.width.roundToInt().coerceAtLeast(1)
         val h = this.size.height.roundToInt().coerceAtLeast(1)
@@ -124,7 +128,11 @@ private const val SPECIAL_AREA = "@area"
 private const val SPECIAL_OPACITY = "@opacity"
 private const val SPECIAL_FONT = "@font"
 private const val SPECIAL_DANMU_TOGGLE = "@danmu-toggle"
+private const val SPECIAL_DANMU_ON = "@danmu-on"
+private const val SPECIAL_DANMU_OFF = "@danmu-off"
 private const val SPECIAL_IMMERSIVE = "@immersive"
+private const val SPECIAL_IMMERSIVE_ON = "@immersive-on"
+private const val SPECIAL_IMMERSIVE_OFF = "@immersive-off"
 
 private fun DrawScope.drawGlyph(data: String?, color: Color) {
     val s = size.minDimension
@@ -154,11 +162,27 @@ private fun DrawScope.drawGlyph(data: String?, color: Color) {
             return
         }
         SPECIAL_DANMU_TOGGLE -> {
-            drawDanmuToggle(s, color)
+            drawDanmuToggle(s, color, null)
+            return
+        }
+        SPECIAL_DANMU_ON -> {
+            drawDanmuToggle(s, color, true)
+            return
+        }
+        SPECIAL_DANMU_OFF -> {
+            drawDanmuToggle(s, color, false)
             return
         }
         SPECIAL_IMMERSIVE -> {
-            drawImmersive(s, color)
+            drawImmersive(s, color, null)
+            return
+        }
+        SPECIAL_IMMERSIVE_ON -> {
+            drawImmersive(s, color, true)
+            return
+        }
+        SPECIAL_IMMERSIVE_OFF -> {
+            drawImmersive(s, color, false)
             return
         }
         null -> return
@@ -369,10 +393,33 @@ private fun DrawScope.drawFont(s: Float, color: Color) {
 }
 
 /**
+ * 内嵌迷你开关: 贴在主图标右下角外缘, 轨道描边 + 滑块实心, 与主图标同色; 开态滑块靠右、
+ * 关态靠左。本身不带填充底色, 作为主图标的线条元素存在, 不形成独立浮层角标。
+ */
+private fun DrawScope.drawEmbeddedSwitch(s: Float, color: Color, open: Boolean) {
+    val w = kotlin.math.max(1f, kotlin.math.round(s * 0.055f))
+    val tw = kotlin.math.round(s * 0.36f)
+    val th = kotlin.math.round(s * 0.16f)
+    val x0 = kotlin.math.round(s * 0.56f)
+    val y0 = kotlin.math.round(s * 0.66f)
+    val r = th * 0.30f
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(x0, y0),
+        size = Size(tw, th),
+        cornerRadius = CornerRadius(th / 2f),
+        style = Stroke(w),
+    )
+    val kx = if (open) x0 + tw - r else x0 + r
+    drawCircle(color = color, radius = r, center = Offset(kx, y0 + th / 2f))
+}
+
+/**
  * 弹幕开关: 实心圆角对话气泡(左下尖尾), 气泡内两条镂空文字横条。整体实心填充, 与桌面其他
  * Material 实心图标同量级; 不再用细描边空心, 避免远看单薄、和实心块摆在一起风格脱节。
+ * switchOn 非空时在右下角内嵌一枚迷你开关线条。
  */
-private fun DrawScope.drawDanmuToggle(s: Float, color: Color) {
+private fun DrawScope.drawDanmuToggle(s: Float, color: Color, switchOn: Boolean? = null) {
     val line = kotlin.math.max(1f, kotlin.math.round(s * 0.08f))
     val l = kotlin.math.round(s * 0.14f)
     val t = kotlin.math.round(s * 0.16f)
@@ -400,10 +447,11 @@ private fun DrawScope.drawDanmuToggle(s: Float, color: Color) {
         bar(kotlin.math.round(s * 0.56f), kotlin.math.round(s * 0.36f), kotlin.math.round(s * 0.64f)),
     )
     drawPath(Path.combine(PathOperation.Difference, bubble, digits), color)
+    if (switchOn != null) drawEmbeddedSwitch(s, color, switchOn)
 }
 
 /** 自沉浸: 正方形画面框, 框内居中一个实心元素, 表示退入纯画面观看。 */
-private fun DrawScope.drawImmersive(s: Float, color: Color) {
+private fun DrawScope.drawImmersive(s: Float, color: Color, switchOn: Boolean? = null) {
     val stroke = kotlin.math.max(1f, kotlin.math.round(s * 0.08f))
     val l = s * 0.16f
     val t = s * 0.16f
@@ -421,4 +469,5 @@ private fun DrawScope.drawImmersive(s: Float, color: Color) {
         radius = s * 0.115f,
         center = Offset(s / 2f, s / 2f),
     )
+    if (switchOn != null) drawEmbeddedSwitch(s, color, switchOn)
 }
