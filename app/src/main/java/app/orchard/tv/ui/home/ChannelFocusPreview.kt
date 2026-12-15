@@ -7,6 +7,7 @@ import android.widget.FrameLayout
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -26,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.ui.AspectRatioFrameLayout
 import app.orchard.tv.ui.components.GlassToast
@@ -140,6 +142,19 @@ fun ChannelFocusPreview(
     var suppressSwitchToast by remember { mutableStateOf(false) }
     // 状态聚合：disposed/paused 是纯守卫旗标(不驱动重组, @Volatile), loading/toastMessage 是 UI 状态
     val st = remember { PreviewState() }
+    // 切源白幕: 盖在播放器之上、加载图之下的一张全屏白。
+    // 原来的过渡靠"切源间隙临时翻 TextureView 留住旧末帧", 但旧帧绑的是旧表面, 松手那一刻仍有一段
+    // 黑/透壁纸的窗口(#896 三段空窗), 而且保 SV 锐度和消空窗本来就打架。改成一整块不透明的白:
+    // 换源前快速推到全白, 新首帧落地后再淡回去 —— 中间那段无论黑屏、双层还是壁纸, 用户都看不到。
+    // 与加载图的层次: 白幕在下, 加载图(HomeScreen 的 LiveLoadingOverlay)在上, 所以白底上浮着那张卡片。
+    var veilOn by remember { mutableStateOf(false) }
+    // 淡入给 90ms: 必须远快于一次取流/解码的耗时, 保证真正换源那一刻白幕早已完全不透明;
+    // 淡出给 240ms, 新画面直接显形会显得生硬。
+    val veilAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (veilOn) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(if (veilOn) 90 else 240),
+        label = "veilAlpha",
+    )
     // toast 时序：每次 showToast 都自增, 即使文案相同也重置 4s 倒计时
     var toastTick by remember { mutableStateOf(0) }
     fun showToast(msg: String) {
@@ -289,6 +304,9 @@ fun ChannelFocusPreview(
     fun setLoading(on: Boolean, reason: String) {
         if (st.loading == on) return
         st.loading = on
+        // 任何一条撤下遮罩的路径都把白幕一起收掉: 遮罩和白幕是同一次过渡的两半,
+        // 漏关会留一整屏白, 比原来的黑屏更难看。
+        if (!on) veilOn = false
         val p = player
         DiagLog.i(
             "直播预览: 遮罩${if (on) "挂上" else "撤下"} id=${source?.id ?: playingSourceId} 原因=$reason " +
@@ -649,6 +667,8 @@ fun ChannelFocusPreview(
             // 从卡住这一刻起就挂上直播加载图(那张转圈图), 一路换 URL 期间不撤,
             // 只有真出画面才撤; 期间任何播放器报错都不弹"地址可能失效"。
             setLoading(true, "原地重载")
+            // 原地重载等于把画面清空重来, 同一套白幕盖住中间那段黑。
+            if (!idleWallpaper) veilOn = true
             recovering.set(true)
             // 正常情况提示已由看门狗在"疑似卡住"时弹过; 只有播放器先报错、看门狗还没判定时
             // 才由这里补一次, 保证一次恢复只提示一条。
@@ -1038,6 +1058,9 @@ fun ChannelFocusPreview(
 
         // 加载遮罩：始终显示加载图, 直到新流就绪
         setLoading(true, "起流/切源")
+        // 切源开始就把白幕推上去: 淡入只用 90ms, 远快于取流+解码, 真正换表面那一刻必然已经全白。
+        // 待机(透壁纸)不铺白, 否则会把壁纸整个盖掉。
+        if (!idleWallpaper) veilOn = true
         // 新流起播期先置未就绪: 心跳兜底这段时间不判死, 交给起流超时与首帧观察, 避免起播慢被抢重载。
         st.ready = false
         // 首起播(冷启动/回到预览卡第一次, 还没有旧 player)与运行中切换分开计时:
@@ -1240,6 +1263,9 @@ fun ChannelFocusPreview(
                 }
                 DiagLog.i("直播预览: 首帧 id=${source.id} player=${if (player === exo) "已绑定" else "未绑定"}")
                 frameShown = true
+                // 新画面已经在屏幕上了, 白幕可以退: 这里不等 setLoading, 因为遮罩可能因
+                // recovering/reloadBusy 被有意保留, 而白幕留着就是一整屏白, 比黑屏更糟。
+                veilOn = false
                 // 新流首帧已在 TV 上出画: 复位临时通路, 视图翻回 SurfaceView 直出。
                 transientTexture = false
                 // 挂起的比例此刻才上: 新画面已经在, 换成正确比例不会让旧画面被拉伸。
@@ -2013,6 +2039,16 @@ fun ChannelFocusPreview(
                 // 切源落定段已同步接过表面并记过时刻, 这里不覆盖; 首起播 renderView 后建才由本 effect 记。
                 if (bindSurfaceAt == 0L) bindSurfaceAt = System.currentTimeMillis()
             }
+        }
+        // 切源白幕: 播放器之上、加载图之下(加载图在 HomeScreen 的 LiveLoadingOverlay, 层次比整个组件都高)。
+        // 全屏一块纯白, 只靠 alpha 淡入淡出, 不含任何图像/模糊, 弱 GPU 上就是一次纯色填充。
+        if (veilAlpha > 0.001f) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = veilAlpha }
+                    .background(androidx.compose.ui.graphics.Color.White),
+            )
         }
         // 弹幕叠加层: 接 B 站直播弹幕, 叠在视频层之上; 开关/档位/屏蔽走 AerialSettings。
         DanmakuOverlay(source?.url)
