@@ -1587,10 +1587,16 @@ fun StatusPill(
                 NetKind.Ethernet -> Glyph.Ethernet
                 NetKind.Offline -> Glyph.Offline
             }
-            // 胶囊只留图标(网络状态 + VPN + 控制中心入口), 任何状态都不展开“控制中心”文字。
+            // 未选中只留网络图标; 选中(持焦/面板高亮/退场冻结)时旁补“控制中心”文字。
             GlyphIcon(glyph, fg, 17.dp, level = net.level)
-            if (net.vpn) VpnBadge(fg)
-            GlyphIcon(Glyph.Switches, fg, 17.dp)
+            if (focused) {
+                BasicText(
+                    stringResource(R.string.cc_title),
+                    style = Type.Callout.copy(color = fg),
+                    softWrap = false,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

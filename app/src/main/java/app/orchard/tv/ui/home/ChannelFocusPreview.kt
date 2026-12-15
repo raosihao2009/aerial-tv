@@ -115,12 +115,7 @@ fun ChannelFocusPreview(
     // 否则用户还看着旧源, 留边却露着新源的图标, 观感很怪。
     var blurFrame by remember { mutableStateOf<ImageBitmap?>(null) }
     var posterId by remember { mutableStateOf<String?>(null) }
-    // 切源间隙垫底用的新源清晰图标(不模糊): 出画留边仍走上面的模糊垫片; 首帧出画后清掉。
-    var clearIcon by remember { mutableStateOf<ImageBitmap?>(null) }
-    // 清晰图标预解码缓冲: source 一变就先在 IO 解码备好, 落定段直接取用, 省掉间隙现解码的等待。
-    var clearIconPreload by remember { mutableStateOf<ImageBitmap?>(null) }
-    var clearIconPreloadId by remember { mutableStateOf<String?>(null) }
-    // 新源模糊垫片预解码缓冲: 间隙提前解码, 首帧后再提交给 blurFrame, 翻回 SV 时下层已有垫图不透壁纸。
+    // 新源模糊垫片预解码缓冲: 间隙提前解码垫底, 首帧后再提交给 blurFrame; 回退旧源不提交, 不露新台图标。
     var pendingPoster by remember { mutableStateOf<ImageBitmap?>(null) }
     var pendingPosterId by remember { mutableStateOf<String?>(null) }
     // 当前视频宽高比(宽/高), 0 表示尺寸未知; 视频层按它在容器内 contain 居中, 不把画面拽满整个 surface。
@@ -408,9 +403,7 @@ fun ChannelFocusPreview(
         // 唤醒起流前由 source 变更 effect 重新铺新源垫图, 不会留边露旧台图标。
         blurFrame = null
         posterId = null
-        clearIcon = null
         pendingPoster = null; pendingPosterId = null
-        clearIconPreload = null; clearIconPreloadId = null
         if (!idleWallpaper) {
             idleWallpaper = true
             onIdleChange(true)
@@ -1228,8 +1221,6 @@ fun ChannelFocusPreview(
                 frameShown = true
                 // 新流首帧已在 TV 上出画: 复位临时通路, 视图翻回 SurfaceView 直出。
                 transientTexture = false
-                // 同步清间隙清晰图标: 若留给异步协程清, 这一帧旧模糊垫片已恢复、新图标还在, 两层叠加。
-                clearIcon = null
                 // 挂起的比例此刻才上: 新画面已经在, 换成正确比例不会让旧画面被拉伸。
                 if (pendingAspect > 0f) {
                     videoAspect = pendingAspect
@@ -1675,30 +1666,16 @@ fun ChannelFocusPreview(
         posterId?.let { loadPoster(it) }
     }
 
-    // 预解码新源清晰图标: source 一变就先在 IO 备好, 落定段直接取用, 省掉间隙现解码等待。
-    LaunchedEffect(source?.id) {
-        val id = source?.id ?: return@LaunchedEffect
-        val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { app.orchard.tv.apps.LiveAvatar.clearBitmap(context, id) }.getOrNull()
-        }
-        if (!st.disposed) {
-            clearIconPreload = bmp?.asImageBitmap()
-            clearIconPreloadId = id
-        }
-    }
-
-    // 切源间隙: 取新源清晰图标垫底(不模糊); 首起播/回退/出画(transientTexture 复位)后清空。
+    // 切源间隙: 新源模糊垫片垫底。落定段 preloadPoster 已提前解码到 pendingPoster;
+    // 还没备好时这里现解码兜底; 首起播/回退/出画后垫片不显示(透出壁纸)。
     LaunchedEffect(source?.id, transientTexture) {
         val id = source?.id
-        if (transientTexture && id != null) {
-            // 优先用预解码好的图标; 还没备好才现解码兜底。
-            val pre = if (clearIconPreloadId == id) clearIconPreload else null
-            val bmp = pre ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { app.orchard.tv.apps.LiveAvatar.clearBitmap(context, id) }.getOrNull()
-            }?.asImageBitmap()
-            if (!st.disposed) clearIcon = bmp
-        } else {
-            clearIcon = null
+        if (transientTexture && id != null && pendingPosterId != id) {
+            val soft = decodePoster(id)
+            if (!st.disposed) {
+                pendingPoster = soft?.asImageBitmap()
+                pendingPosterId = id
+            }
         }
     }
 
@@ -1912,31 +1889,19 @@ fun ChannelFocusPreview(
             p?.release()
             blurFrame = null
             posterId = null
-            clearIcon = null
             pendingPoster = null; pendingPosterId = null
-            clearIconPreload = null; clearIconPreloadId = null
         }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // 模糊首帧背景: 裁剪铺满设备比例, 垫在 contain 留边的直播视频下方。
-        // 注意: 这里不铺整屏黑底——起流/切源加载期间要继续透出下层壁纸, 铺满黑底会把壁纸盖成黑屏。
-        blurFrame?.let {
+        // 模糊垫片: 裁剪铺满设备比例, 垫在 contain 留边的直播视频下方。
+        // 间隙垫底用新源模糊垫片(pendingPoster), 出画后用当前源垫片(blurFrame); 待机态透明透壁纸。
+        val backPoster = if (transientTexture) pendingPoster else blurFrame
+        backPoster?.let {
             Image(
                 bitmap = it,
                 contentDescription = null,
-                // 待机态与切源间隙一并透明; 否则模糊垫图整片盖在壁纸之上(问题1)。
-                // 间隙改由下面的新源清晰图标垫底, 模糊垫片只用于出画后的留边。
-                modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper || transientTexture) 0f else 1f),
-                contentScale = ContentScale.Crop,
-            )
-        }
-        // 切源间隙的新源清晰图标(不模糊): 间隙垫底; 首帧出画后 clearIcon 清空, 留边回模糊垫片。
-        clearIcon?.let {
-            Image(
-                bitmap = it,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper || !transientTexture) 0f else 1f),
+                modifier = Modifier.fillMaxSize().alpha(if (idleWallpaper) 0f else 1f),
                 contentScale = ContentScale.Crop,
             )
         }
