@@ -153,6 +153,22 @@ fun ChannelFocusPreview(
     // 淡入 90ms / 淡出 240ms。淡入短是为了让"等白幕到位"这件事本身不至于让切换明显变慢。
     val veilInMs = 90
     val veilOutMs = 240
+    // 首帧到"垫图换稳"之间留的余量: 白幕先按住这么久再开始淡出, 否则淡出前段会露出
+    // 上一路的模糊图标(垫图是 posterId 变了之后才异步解码 + 模糊出来的, 不是同帧到位)。
+    val veilHoldMs = 100L
+    // 淡出只允许发起一次: setLoading(false) 的兜底和 onRenderedFirstFrame 都会来退白幕,
+    // 两条各自 launch 会互相取消(Animatable 的 mutatorMutex), 后到的那个会抢在"等垫图"之前
+    // 直接开淡出, 于是又露出上一路的模糊图标。这里用一个一次性闸门串起来。
+    val veilDismissStarted = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    // holdMs: 先让白幕再按这么久再开始淡出(等垫图换稳); 0 表示立刻淡出。
+    fun dismissVeil(holdMs: Long) {
+        if (!veilDismissStarted.compareAndSet(false, true)) return
+        veilScope.launch {
+            if (holdMs > 0L) kotlinx.coroutines.delay(holdMs)
+            DiagLog.i("直播预览: 白幕退 hold=${holdMs}ms 退前alpha=${"%.2f".format(veil.value)} 垫图=${if (blurFrame != null) "有" else "无"}")
+            runCatching { veil.animateTo(0f, tween(veilOutMs)) }.onFailure { veil.snapTo(0f) }
+        }
+    }
     // Animatable.animateTo 要靠 withFrameNanos 推进, 必须在带 MonotonicFrameClock 的上下文里跑。
     // 下面那个 scope 是手搓的 CoroutineScope(Dispatchers.Main), 没有 clock —— 6.7 拿它去淡出,
     // 首帧回调里直接抛 "A MonotonicFrameClock is not available", 主线程崩掉, 桌面闪退。
@@ -309,10 +325,7 @@ fun ChannelFocusPreview(
         st.loading = on
         // 任何一条撤下遮罩的路径都把白幕一起收掉: 遮罩和白幕是同一次过渡的两半,
         // 漏关会留一整屏白, 比原来的黑屏更难看。
-        if (!on && veil.targetValue != 0f) veilScope.launch {
-            // 兜底: 动画推不动(上下文缺帧时钟之类)就直接落到 0, 但绝不能留一整屏白、更不能崩。
-            runCatching { veil.animateTo(0f, tween(veilOutMs)) }.onFailure { veil.snapTo(0f) }
-        }
+        if (!on) dismissVeil(veilHoldMs)
         val p = player
         DiagLog.i(
             "直播预览: 遮罩${if (on) "挂上" else "撤下"} id=${source?.id ?: playingSourceId} 原因=$reason " +
@@ -1264,11 +1277,6 @@ fun ChannelFocusPreview(
                 }
                 DiagLog.i("直播预览: 首帧 id=${source.id} player=${if (player === exo) "已绑定" else "未绑定"}")
                 frameShown = true
-                // 新画面已经在屏幕上了, 白幕可以退: 这里不等 setLoading, 因为遮罩可能因
-                // recovering/reloadBusy 被有意保留, 而白幕留着就是一整屏白, 比黑屏更糟。
-                veilScope.launch {
-                    runCatching { veil.animateTo(0f, tween(veilOutMs)) }.onFailure { veil.snapTo(0f) }
-                }
                 // 新流首帧已在 TV 上出画: 复位临时通路, 视图翻回 SurfaceView 直出。
                 transientTexture = false
                 // 挂起的比例此刻才上: 新画面已经在, 换成正确比例不会让旧画面被拉伸。
@@ -1282,6 +1290,14 @@ fun ChannelFocusPreview(
                 if (pendingPosterId == source.id && pendingPoster != null) {
                     blurFrame = pendingPoster
                 }
+                // 新画面已经在屏幕上了, 白幕可以退。但要等垫图落位再退 —— 顺序反了就会
+                // "白幕一淡露出上一路的模糊图标": posterId 虽然同帧就换了, 真正的模糊图还得
+                // 走 loadPoster 解码 + frost, 实测慢盒子上首帧到垫图落位差 20~40ms, 而白幕
+                // 240ms 淡出前段正好压在这段窗口上。这里先让白幕多按 veilHoldMs, 等垫图换稳,
+                // 再开始淡出, 用户感知不到(白幕只是多留几十毫秒), 但不会露旧台的图。
+                // 这里不等 setLoading, 因为遮罩可能因 recovering/reloadBusy 被有意保留,
+                // 而白幕留着就是一整屏白, 比黑屏更糟。
+                dismissVeil(veilHoldMs)
                 logDeviceDecoders()
                 logTrackCodecs(exo)
                 // 出帧兜底: 真出画面后遮罩若仍残留, 主动撤下。重载/恢复真忙态保留; 嫌疑持有在出帧后解除。
@@ -1588,6 +1604,8 @@ fun ChannelFocusPreview(
             // 首次起流(old == null)不铺: 那时屏幕上没有"要被替换的画面", 白幕纯属多余。
             // await 到全白再往下走, 保证真正切换的瞬间一定是不透明的。
             if (old != null && !idleWallpaper) {
+                // 每轮切源重新开闸: 上一轮的淡出已经结束, 这一轮的白幕要能再次退。
+                veilDismissStarted.set(false)
                 runCatching { veil.animateTo(1f, tween(veilInMs)) }.onFailure { veil.snapTo(1f) }
             }
             old?.release()

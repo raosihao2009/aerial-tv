@@ -486,7 +486,12 @@ fun HomeScreen(
         animationSpec = androidx.compose.animation.core.tween(UI_FADE_MS, easing = Motion.EaseInOut), label = "uiAlpha")
     // 一级菜单弹幕三按钮: 与控制中心胶囊同属一级焦点体系, 排在胶囊左侧; 浮层/弹窗随此组件。
     // 胶囊显隐(沉浸隐藏)走淡入淡出, 与弹幕按钮动画节奏对齐, 不再一闪即现。
-    val pillVisible = !(channelPreviewVisible && vm.uiHidden && focusedPkg in AerialSettings.liveAppPackages)
+    // 焦点一旦离开第一排(下到第二排及以下), 右上角控制中心胶囊就淡出收起:
+    // 往下翻的时候它压在卡片区上方很碍眼, 和弹幕三按钮(只在 focusedRow == 0 时露出)取同一个口径。
+    // 焦点回到第一排 / 落在胶囊自己身上(pillFocused 时 focusedRow 恒 0) / 焦点不在任何卡上(focusedIndex<0
+    // 也当 0), 都会重新淡入, 不会出现"胶囊隐了但焦点还挂在它身上"的状态。
+    val pillVisible = focusedRow == 0 &&
+        !(channelPreviewVisible && vm.uiHidden && focusedPkg in AerialSettings.liveAppPackages)
     val homeDmSource = remember(vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
         vm.liveSources.firstOrNull { it.id == (vm.pendingLiveSourceId ?: vm.currentLiveSourceId) }
     }
@@ -1992,7 +1997,10 @@ fun HomeScreen(
                         !(restoreHold && lastOverlay is Overlay.LiveSourceMenu) &&
                         // 沉浸隐藏退场段: 弹幕按钮已先失焦, 焦点重搜不能再落到胶囊上亮一下,
                         // 透明淡出期间胶囊一并退出焦点体系, 候选只剩背景卡片。
-                        !homeRetiring,
+                        !homeRetiring &&
+                        // 淡出收起期间同样退出焦点体系: 否则焦点重搜会落到一颗全透明的胶囊上,
+                        // 用户按方向键半天没反应(看着像卡死)。
+                        pillVisible,
                     focusRequester = pillRequester,
                     modifier = Modifier
                         .diagLayer("pill")
