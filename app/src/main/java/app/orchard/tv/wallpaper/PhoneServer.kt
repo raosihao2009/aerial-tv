@@ -1434,7 +1434,13 @@ class PhoneServer private constructor(private val context: Context, private val 
     private fun backupFileName(): String =
         "aerial-backup-" + java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date()) + ".zip"
 
-    private fun json(o: JSONObject) = newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", o.toString())
+    private fun json(o: JSONObject): Response {
+        // 版本握手: 所有接口往返都带本机版本号, 旧页面(还开着上一版 index.html)任意一次
+        // 轮询比对不一致即可自行 reload 拉新包这份; prefs/saver 此前不带号, 前端比对被跳过。
+        if (!o.has("ver")) o.put("ver", app.orchard.tv.BuildConfig.VERSION_CODE)
+        if (!o.has("code")) o.put("code", app.orchard.tv.BuildConfig.VERSION_CODE)
+        return newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", o.toString())
+    }
 
     private fun text(status: Response.Status, msg: String) = newFixedLengthResponse(status, "text/plain; charset=utf-8", msg)
 

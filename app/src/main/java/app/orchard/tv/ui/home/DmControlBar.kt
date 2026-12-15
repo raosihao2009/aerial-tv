@@ -519,7 +519,7 @@ private fun DmPill(
     retainOnLose: Boolean = false,
     // 未选中也保留文字(图标+名字+后缀), 仅底色/高亮不抬; 用于常驻填充位(弹幕开关)。
     labelAlways: Boolean = false,
-    // 开关类按钮当前状态: null=普通按钮; true=开, false=关。用于右下角开关徽章着色/滑块位。
+    // 开关类按钮当前状态: null=普通按钮; true=开(绿点), false=关(红点)。仅用于右下角状态色圆点。
     switchOn: Boolean? = null,
     onFocusState: (Boolean) -> Unit = {},
     onClick: () -> Unit,
@@ -572,9 +572,9 @@ private fun DmPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         ) {
-            // 开关类按钮: 迷你开关线条内嵌进主图标矢量, 右下角再叠一枚状态色小点(开绿/关红)。
+            // 开关类按钮: 主图标不变, 右下角一枚状态色小点(开绿/关红)。
             Box {
-                GlyphIcon(glyph, fg, 17.dp, switchOn = switchOn)
+                GlyphIcon(glyph, fg, 17.dp)
                 if (switchOn != null) {
                     Box(
                         Modifier

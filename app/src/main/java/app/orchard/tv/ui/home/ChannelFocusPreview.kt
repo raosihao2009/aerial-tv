@@ -108,6 +108,8 @@ fun ChannelFocusPreview(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
+    // 累计下载字节(DataSource 包装统计), 用于心跳快照估算实际吞吐码率, 对照 BT 同房档位。
+    val loadBytes = java.util.concurrent.atomic.AtomicLong(0)
     // 渲染视图: SurfaceView(默认, 硬件直出更锐) 或 TextureView(兜底回退)。类型用 Any? 容纳两种。
     var renderView by remember { mutableStateOf<Any?>(null) }
     // 垫图: 垫在视频层下方, 供 contain 留边与首帧前垫底。
@@ -245,6 +247,8 @@ fun ChannelFocusPreview(
     var hbLastPos by remember { mutableStateOf(-1L) }
     var hbLastRendered by remember { mutableStateOf(-1L) }
     var hbLastBuf by remember { mutableStateOf(-1L) }
+    var hbLastBytes by remember { mutableStateOf(-1L) }
+    var hbLastBytesAt by remember { mutableStateOf(0L) }
     var hbDeadTicks by remember { mutableStateOf(0) }
     // 心跳连续零出帧 tick 数: 位置半速假走骗过位置口径时, 用渲染帧独立兜底。
     var hbNoFrameTicks by remember { mutableStateOf(0) }
@@ -535,7 +539,7 @@ fun ChannelFocusPreview(
             try {
                 val nextUrl = streamCache[cur?.url ?: ""]?.cycleNext()
                 DiagLog.event("直播预览: 短窗口反复缓冲, 主动换下一路候选 id=$sid")
-                val nextHls = nextUrl?.let { buildLiveMediaSource(it, cur?.isBilibiliStream ?: false, context) }
+                val nextHls = nextUrl?.let { buildLiveMediaSource(it, cur?.isBilibiliStream ?: false, context, loadBytes) }
                 if (nextHls != null) {
                     currentExpiresAt = parseExpires(nextUrl ?: "")
                     runCatching { p.setMediaSource(nextHls); p.prepare() }
@@ -705,7 +709,7 @@ fun ChannelFocusPreview(
                         url = cands.pollNext()!!
                     }
                     DiagLog.event("直播预览: ${stalled.id} 原地重载, 第 $rounds 轮 ${cands?.index ?: 0}/${cands?.urls?.size ?: 0} 路候选")
-                    val hls = buildLiveMediaSource(url, stalled.isBilibiliStream, context)
+                    val hls = buildLiveMediaSource(url, stalled.isBilibiliStream, context, loadBytes)
                     // 不 release、不暂停: 上一轮最后一帧留在转圈图下面, 新流就绪后直接续播
                     val prepareAt = System.currentTimeMillis()
                     lastFirstFrameAt = 0L
@@ -847,7 +851,7 @@ fun ChannelFocusPreview(
                 val next = fresh.firstOrNull() ?: return@launch
                 // 新签名候选入缓存, 供后续原地重载轮换, 不消耗旧的那批快过期地址。
                 streamCache[s.url ?: ""] = StreamCandidates(fresh)
-                val hls = buildLiveMediaSource(next, s.isBilibiliStream, context)
+                val hls = buildLiveMediaSource(next, s.isBilibiliStream, context, loadBytes)
                 val prepareAt = System.currentTimeMillis()
                 lastFirstFrameAt = 0L
                 val renderBase = try {
@@ -1160,7 +1164,8 @@ fun ChannelFocusPreview(
         var readyListener: Player.Listener? = null
         try {
         lastFirstFrameAt = 0L
-        val hls = buildLiveMediaSource(streamUrl, source.isBilibiliStream, context)
+        loadBytes.set(0L)
+        val hls = buildLiveMediaSource(streamUrl, source.isBilibiliStream, context, loadBytes)
 
         // 等待新流READY且缓冲足够(至少3秒)再切换，避免开播后卡缓冲
         var ready = false
@@ -1454,7 +1459,7 @@ fun ChannelFocusPreview(
                         streamDeadline.set(
                             minOf(System.currentTimeMillis() + ROUTE_TIMEOUT_MS, startMs + TOTAL_CAP_MS)
                         )
-                        val nextHls = buildLiveMediaSource(nextUrl, source.isBilibiliStream, context)
+                        val nextHls = buildLiveMediaSource(nextUrl, source.isBilibiliStream, context, loadBytes)
                         currentExpiresAt = parseExpires(nextUrl)
                         runCatching {
                             p.setMediaSource(nextHls)
@@ -1824,7 +1829,14 @@ fun ChannelFocusPreview(
                     val rendered = try {
                         (p.videoDecoderCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0L).toLong()
                     } catch (t: Throwable) { 0L }
-                    DiagLog.i("直播预览: 心跳快照 id=${s.id} liveOffset=$loText span=${span}ms live=${p.isCurrentMediaItemLive} proto=$proto file=$shortUri rendered=$rendered " +
+                    // 累计字节按本轮间隔折算吞吐码率(kbps): 首轮/间隔异常记 -1, 不参与判死。
+                    val nowMs = System.currentTimeMillis()
+                    val curBytes = loadBytes.get()
+                    val kbps = if (hbLastBytes >= 0 && nowMs - hbLastBytesAt > 0)
+                        ((curBytes - hbLastBytes) * 8000.0 / (nowMs - hbLastBytesAt)).toLong() else -1L
+                    hbLastBytes = curBytes
+                    hbLastBytesAt = nowMs
+                    DiagLog.i("直播预览: 心跳快照 id=${s.id} liveOffset=$loText span=${span}ms live=${p.isCurrentMediaItemLive} proto=$proto file=$shortUri rendered=$rendered netKbps=$kbps " +
                         "loading=${st.loading} suspect=${suspectHeld.get()} reload=${reloadBusy.get()} recovering=${recovering.get()} " +
                         "stall=${stallBusy.get()} netWait=${netWaitBusy.get()} isLoading=${p.isLoading}")
                 } catch (t: Throwable) { }
@@ -2497,7 +2509,12 @@ private fun playerStateName(state: Int): String = when (state) {
 }
 
 /** 共用的直播媒体源构造: 初始起播和原地重载走同一套请求头/超时, 避免两处各写一份漂移。 */
-private fun buildLiveMediaSource(url: String, isBili: Boolean, context: android.content.Context): MediaSource {
+private fun buildLiveMediaSource(
+    url: String,
+    isBili: Boolean,
+    context: android.content.Context,
+    bytes: java.util.concurrent.atomic.AtomicLong,
+): MediaSource {
     val factory = DefaultHttpDataSource.Factory()
         .setUserAgent("Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36")
         // 单片连接/读取超时 10s->5s: 某片卡住时别把缓冲拖空, 快速失败交给换路/重试。
@@ -2523,7 +2540,34 @@ private fun buildLiveMediaSource(url: String, isBili: Boolean, context: android.
             )
         }
     }.build()
-    return DefaultMediaSourceFactory(factory).createMediaSource(item)
+    // 包一层 DataSource 统计累计下载字节, 供心跳快照估算实际吞吐码率(media3 Format 不带 bitrate)。
+    return DefaultMediaSourceFactory(CountingDataSourceFactory(factory, bytes)).createMediaSource(item)
+}
+
+/** 委托给 [DefaultHttpDataSource], 仅在 read 成功返回时累加字节到共享计数器。 */
+private class CountingDataSource(
+    private val delegate: androidx.media3.datasource.DefaultHttpDataSource,
+    private val bytes: java.util.concurrent.atomic.AtomicLong,
+) : androidx.media3.datasource.DataSource {
+    override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) =
+        delegate.addTransferListener(transferListener)
+    override fun open(dataSpec: androidx.media3.datasource.DataSpec): Long = delegate.open(dataSpec)
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        val n = delegate.read(buffer, offset, length)
+        if (n > 0) bytes.addAndGet(n.toLong())
+        return n
+    }
+    override fun getUri(): android.net.Uri? = delegate.getUri()
+    override fun close() = delegate.close()
+}
+
+/** [CountingDataSource] 的工厂: 每次加载产出一个委托数据源。 */
+private class CountingDataSourceFactory(
+    private val delegate: androidx.media3.datasource.DefaultHttpDataSource.Factory,
+    private val bytes: java.util.concurrent.atomic.AtomicLong,
+) : androidx.media3.datasource.DataSource.Factory {
+    override fun createDataSource(): androidx.media3.datasource.DataSource =
+        CountingDataSource(delegate.createDataSource() as androidx.media3.datasource.DefaultHttpDataSource, bytes)
 }
 
 /**
