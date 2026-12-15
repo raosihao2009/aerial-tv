@@ -1,2 +1,2 @@
-standard=https://aka.doubaocdn.com/s/LsgfccAZPG
-guard=https://aka.doubaocdn.com/s/nigbB5N3Dk
+standard=https://aka.doubaocdn.com/s/KAorgj1zEm
+guard=https://aka.doubaocdn.com/s/Sk6JOQhMBi
