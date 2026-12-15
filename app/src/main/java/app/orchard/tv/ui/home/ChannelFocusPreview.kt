@@ -2040,9 +2040,11 @@ fun ChannelFocusPreview(
                 if (bindSurfaceAt == 0L) bindSurfaceAt = System.currentTimeMillis()
             }
         }
-        // 切源白幕: 播放器之上、加载图之下(加载图在 HomeScreen 的 LiveLoadingOverlay, 层次比整个组件都高)。
-        // 全屏一块纯白, 只靠 alpha 淡入淡出, 不含任何图像/模糊, 弱 GPU 上就是一次纯色填充。
-        if (veilAlpha > 0.001f) {
+        // 切源白幕: 只服务 SurfaceView 通路。SV 是独立硬件层, 换表面那一刻旧帧必然丢, 中间那段
+        // 黑屏/透壁纸只能靠一层不透明的白盖住; TextureView 在同一层里软件合成, 旧末帧一直留到新帧,
+        // 过渡本身是连的, 再盖一块白就是多余的一闪。所以按用户选的渲染通路判断, 不看间隙临时通路。
+        // 位置在播放器之上、加载图之下(加载图在 HomeScreen 的 LiveLoadingOverlay, 层次比整个组件都高)。
+        if (AerialSettings.surfaceViewRender && veilAlpha > 0.001f) {
             Box(
                 Modifier
                     .fillMaxSize()
