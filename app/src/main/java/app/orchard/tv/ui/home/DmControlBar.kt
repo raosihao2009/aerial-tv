@@ -10,7 +10,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,11 +20,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicText
@@ -43,6 +45,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.text.TextStyle
@@ -519,7 +523,7 @@ private fun DmPill(
     retainOnLose: Boolean = false,
     // 未选中也保留文字(图标+名字+后缀), 仅底色/高亮不抬; 用于常驻填充位(弹幕开关)。
     labelAlways: Boolean = false,
-    // 开关类按钮当前状态: null=普通按钮(未选白描边); true=开(绿描边); false=关(红描边)。仅未选态生效。
+    // 开关类按钮当前状态: null=普通按钮; true=开, false=关。用于右下角开关徽章着色/滑块位。
     switchOn: Boolean? = null,
     onFocusState: (Boolean) -> Unit = {},
     onClick: () -> Unit,
@@ -561,18 +565,10 @@ private fun DmPill(
             if (active) Palette.Focus else Palette.FillStronger,
             tween(160, easing = Motion.EaseOut), label = "dm-pill-bg",
         )
-        // 描边: 选中统一黑; 未选中普通按钮白, 开关按钮开=绿/关=红。
-        val borderColor = when {
-            active -> Color.Black
-            switchOn == true -> Palette.Green
-            switchOn == false -> Palette.Red
-            else -> Color.White.copy(alpha = 0.55f)
-        }
         val fg = if (active) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
         Row(
             Modifier
                 .clip(RoundedCornerShape(999.dp))
-                .border(1.dp, borderColor, RoundedCornerShape(999.dp))
                 .background(bg, RoundedCornerShape(999.dp))
                 .height(34.dp)
                 .width(if (wide) DmPillSelectedWidth else DmPillIconWidth)
@@ -580,7 +576,13 @@ private fun DmPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         ) {
-            GlyphIcon(glyph, fg, 17.dp)
+            // 主图标右下角叠开关徽章: 仅开关类按钮(switchOn != null)绘制。
+            Box {
+                GlyphIcon(glyph, fg, 17.dp)
+                if (switchOn != null) {
+                    SwitchBadge(open = switchOn, Modifier.align(Alignment.BottomEnd))
+                }
+            }
             // 未聚焦只留图标; 聚焦才补名字(与开关状态后缀)。labelAlways 的常驻填充位保留文字。
             // 名字与后缀合进同一文本节点, 同一段落内基线绝对一致, 避免两个 Text 分别居中造成错位。
             if (active || labelAlways) {
@@ -596,5 +598,36 @@ private fun DmPill(
                 BasicText(annotated, style = Type.Callout, softWrap = false, maxLines = 1)
             }
         }
+    }
+}
+
+/**
+ * 开关状态迷你徽章: 叠在开关类按钮主图标右下角。左关右开, 关=O 红, 开=I 绿。
+ * 轨道按状态着色, 滑块随态靠左/右, 字母落在滑块对侧槽位。
+ */
+@Composable
+private fun SwitchBadge(open: Boolean, modifier: Modifier = Modifier) {
+    val color = if (open) Palette.Green else Palette.Red
+    Box(modifier.size(20.dp, 11.dp)) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = CornerRadius(5.5.dp.toPx())
+            drawRoundRect(color = color.copy(alpha = 0.18f), cornerRadius = r)
+            drawRoundRect(color = color, cornerRadius = r, style = Stroke(1.dp.toPx()))
+        }
+        Box(
+            Modifier
+                .align(if (open) Alignment.CenterEnd else Alignment.CenterStart)
+                .padding(horizontal = 1.5.dp)
+                .size(8.5.dp)
+                .clip(CircleShape)
+                .background(Color.White),
+        )
+        BasicText(
+            if (open) "I" else "O",
+            style = Type.Callout.copy(color = color, fontSize = 8.sp),
+            modifier = Modifier
+                .align(if (open) Alignment.CenterStart else Alignment.CenterEnd)
+                .padding(horizontal = 3.dp),
+        )
     }
 }

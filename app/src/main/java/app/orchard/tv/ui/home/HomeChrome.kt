@@ -34,7 +34,6 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -1578,11 +1577,9 @@ fun StatusPill(
             tween(160, easing = Motion.EaseOut), label = "pill-bg",
         )
         val fg = if (focused) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
-        val borderColor = if (focused) Color.Black else Color.White.copy(alpha = 0.55f)
         Row(
             Modifier
                 .clip(RoundedCornerShape(999.dp))
-                .border(1.dp, borderColor, RoundedCornerShape(999.dp))
                 .background(bg, RoundedCornerShape(999.dp))
                 .height(34.dp)
                 .width(if (focused) StatusPillSelectedWidth else StatusPillIconWidth)
