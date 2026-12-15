@@ -246,6 +246,8 @@ fun ChannelFocusPreview(
     var hbLastRendered by remember { mutableStateOf(-1L) }
     var hbLastBuf by remember { mutableStateOf(-1L) }
     var hbDeadTicks by remember { mutableStateOf(0) }
+    // 心跳连续零出帧 tick 数: 位置半速假走骗过位置口径时, 用渲染帧独立兜底。
+    var hbNoFrameTicks by remember { mutableStateOf(0) }
     // 最近一次首帧回调的时刻: 与解码器渲染计数交叉验证"真出帧", 防止旧 player 计数残留导致增量判据失效。
     var lastFirstFrameAt by remember { mutableStateOf(0L) }
     // 最近一次把 player 绑到可见 surface 的时刻: 与首帧时刻相减量化切源黑段(表面清空到新画面落地)。
@@ -1327,10 +1329,12 @@ fun ChannelFocusPreview(
                 // 瞬时抖动, 仍按普通重试/换候选处理, 不把它整路判成坏 HTTP、不清候选重取签名。
                 val httpProbe = extractHttpError(error)
                 val segment404 = httpProbe != null && httpProbe.responseCode == 404 && !httpProbe.isManifest
+                val failedUrl = httpProbe?.url
                 lastErrorIsBadHttp = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && !segment404
-                // 坏 HTTP 状态(403/4xx, 非切片 404): 这条 URL 记入冷却, 后续轮换/重载直接跳过,
-                // 不在同一被拒节点上反复重试耗满起流超时。签名过期整批被拒另有清缓存重拉兜底。
-                if (lastErrorIsBadHttp) StreamHealth.markBad(httpProbe?.url)
+                // 坏 HTTP(403/4xx)与切片 404 都把该 URL 记坏冷却一轮: 404 虽是单片瞬时抖动, 但同
+                // URL 再撞仍是 404, 轮换时跳过它, 不在死节点上反复重试耗满起流超时。整路是否下播
+                // 另由 checkIfOffline 判定, 这里不清候选池、不重取签名。
+                StreamHealth.markBad(failedUrl)
                 val cause = error.cause?.let { " cause=${it.javaClass.simpleName}: ${it.message}" } ?: ""
                 DiagLog.i("播放器错误: ${error.errorCodeName}(${error.errorCode}) ${error.message ?: ""}$cause, 第 $retryCount 次重试 url=${uriTail(httpProbe?.url)}")
                 if (segment404) DiagLog.i("播放器错误: 切片 404(清单仍在), 按瞬时抖动换候选, 不判整路失效 url=${httpProbe?.url}")
@@ -1434,7 +1438,7 @@ fun ChannelFocusPreview(
                     retryCount++
                     val attempt = retryCount
                     kotlinx.coroutines.delay(1500L * attempt)
-                    val nextUrl = streamCache[source.url ?: ""]?.cycleNext()
+                    val nextUrl = streamCache[source.url ?: ""]?.cycleNext(exclude = failedUrl)
                     if (nextUrl == null) {
                         DiagLog.i("直播预览: 错误重试无健康候选, 交回重载/兜底 id=${source.id}")
                     } else {
@@ -1730,7 +1734,7 @@ fun ChannelFocusPreview(
     // 发现播放器无进展并交给同一条救场链路。节奏比看门狗慢(5s 一 tick), 连续 3 个 tick 无新帧
     // 且位置不动(或一直 IDLE)才判死, 避开缓冲抖动。重载/恢复/等待网络期间全部跳过, 不抢流程。
     LaunchedEffect(source?.id) {
-        hbLastPos = -1L; hbLastRendered = -1L; hbLastBuf = -1L; hbDeadTicks = 0
+        hbLastPos = -1L; hbLastRendered = -1L; hbLastBuf = -1L; hbDeadTicks = 0; hbNoFrameTicks = 0
         while (true) {
             kotlinx.coroutines.delay(HEARTBEAT_INTERVAL_MS)
             val s = source ?: continue
@@ -1773,21 +1777,26 @@ fun ChannelFocusPreview(
             // 位置/缓冲回退(换流对齐跳变)不是卡死。伴随新帧的回跳才算健康, 重置死计数;
             // 零出帧却持续负漂是挂死形态, 不清零死计数, 也不跳过, 继续落到下方 dead 判定累计。
             val hbFallback = posDelta < 0L || bufDelta < 0L
-            if (hbFallback && rendDelta > 0L) hbDeadTicks = 0
+            if (hbFallback && rendDelta > 0L) { hbDeadTicks = 0; hbNoFrameTicks = 0 }
+            hbNoFrameTicks = if (rendDelta > 0L) 0 else hbNoFrameTicks + 1
             // 一直缓冲(isLoading)但位置不走、不出帧, 是"空缓冲干等"的静默挂死; 回 READY 吐的
             // 残留帧位置并没走, 不能用来解锁判死(与看门狗/累计兜底同口径)。位置在挂住时会半速假走,
             // 必须同时看到零出帧才算停滞。缓冲微涨不豁免: 拉得到切片不等于画面在播。
-            val dead = idle || (posDelta < HEARTBEAT_POS_MIN_MS && rendDelta == 0L)
+            // 零出帧通道不要求位置完全不动: 渲染帧连续多轮不涨, 即解码器挂住, 位置假走不算活着。
+            val dead = idle || (posDelta < HEARTBEAT_POS_MIN_MS && rendDelta == 0L) ||
+                hbNoFrameTicks >= HEARTBEAT_NOFRAME_TICKS
             if (dead) {
                 hbDeadTicks++
-                DiagLog.i("直播预览: 心跳无进展 tick=$hbDeadTicks state=${p.playbackState} pos=$posDelta buf=$bufDelta rendered=$rendDelta")
-                if (hbDeadTicks >= HEARTBEAT_DEAD_TICKS) {
+                DiagLog.i("直播预览: 心跳无进展 tick=$hbDeadTicks noFrame=$hbNoFrameTicks state=${p.playbackState} pos=$posDelta buf=$bufDelta rendered=$rendDelta")
+                if (hbDeadTicks >= HEARTBEAT_DEAD_TICKS || hbNoFrameTicks >= HEARTBEAT_NOFRAME_TICKS) {
                     hbDeadTicks = 0
+                    hbNoFrameTicks = 0
                     DiagLog.i("直播预览: 心跳兜底判定静默挂死 id=${playingSourceId ?: s.id}, 触发救场")
                     onJankHandler(playingSourceId ?: s.id)
                 }
             } else {
                 hbDeadTicks = 0
+                hbNoFrameTicks = 0
                 // 健康轮周期性快照: 距直播边缘偏移/缓冲余量/协议, 供离线量化端到端滞后构成(只打点, 不参与判死)。
                 try {
                     val lo = p.currentLiveOffset
@@ -2317,16 +2326,17 @@ private class StreamCandidates(raw: List<String>) {
     }
 
     /**
-     * 错误重试换节点: 跳过冷却/过期候选, 轮到健康那路; 整池不可用返回 null,
-     * 不再在旧签名候选里打转, 交回耗尽分支走回退/顺延。
+     * 错误重试换节点: 跳过冷却/过期候选与当前已报错的 [exclude], 轮到健康那路; 整池不可用
+     * 返回 null, 不再在旧签名候选里打转, 交回耗尽分支走回退/顺延。
      */
-    fun cycleNext(): String? {
+    fun cycleNext(exclude: String? = null): String? {
         val nowSec = System.currentTimeMillis() / 1000L
         var guard = 0
         while (guard < items.size) {
             val it = items[cycleIndex % items.size]
             cycleIndex++
             guard++
+            if (it.url == exclude) continue
             if (!StreamHealth.cooling(it.url) && !it.expired(nowSec)) return it.url
         }
         return null
@@ -2588,6 +2598,9 @@ private const val HEARTBEAT_INTERVAL_MS = 5_000L
 
 /** 连续这么多个心跳 tick 无新帧且位置不动才判死(3×5s=15s)。 */
 private const val HEARTBEAT_DEAD_TICKS = 3
+
+/** 连续这么多个心跳 tick 零出帧即判死(位置假走不算存活; 3×5s=15s, 慢于看门狗兜底)。 */
+private const val HEARTBEAT_NOFRAME_TICKS = 3
 
 /** 跨横跳累计兜底的轮询间隔, 与看门狗采样节奏一致。 */
 private const val STALL_POLL_MS = 2_000L

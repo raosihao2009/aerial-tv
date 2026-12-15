@@ -51,6 +51,9 @@ class PlaybackWatchdog(
             var stuckStreak = 0
             // 静默挂死兜底计数: 和上面的卡顿 streak 分开累计, 不被间歇回退/读数抖动清零。
             var deadStreak = 0
+            // 连续零出帧计数: 坏流会 currentPosition 半速假走但解码器吐不出帧, 位置口径
+            // 被骗过时, 用渲染帧是否上涨独立兜底。
+            var noFrameStreak = 0
             // 最近一次有实质播放进展(位置推进)的时刻; 超过 DEAD_WINDOW_MS
             // 没有任何进展即判静默挂死。用时间窗口而不是单轮 delta 累计, 避免间歇微帧把计数打断。
             // 缓冲增长/残留帧不计进展: 拉得到切片不代表画面在播。
@@ -113,7 +116,10 @@ class PlaybackWatchdog(
                 val posAdvance = posDelta >= FROZEN_POS_DELTA_MS
                 val frameAdvance = renderedDelta > 0L
                 val alive = posAdvance || frameAdvance
-                if (lastAliveAt == 0L || alive) lastAliveAt = now
+                // 零出帧期间位置半速假走不算存活: 进展时刻只由真实出帧刷新, 避免坏流位置跟着
+                // 墙钟走、看门狗一直判活挂死。
+                if (lastAliveAt == 0L || frameAdvance) lastAliveAt = now
+                noFrameStreak = if (frameAdvance) 0 else noFrameStreak + 1
 
                 // 对 10-20fps 低帧率直播(B站/央视常见)：renderedDelta 自然就低，
                 // 不能再用"2s 渲染 <renderedThreshold 帧"直接判 bad。
@@ -146,7 +152,9 @@ class PlaybackWatchdog(
                 // 不按单轮 noFrames&&frozen 判 —— 间歇微帧/缓冲微跳会打断单轮累计, 时间窗口不会。
                 // 缓冲微涨不豁免静默挂死: 坏流仍能拉到一点切片但零帧、位置不走, 说明解码器已挂;
                 // 存活只认位置推进/出帧(alive 与 lastAliveAt 口径), 缓冲拉取不计进展。
-                val dead = countersOk && (idle || (lastAliveAt > 0L && now - lastAliveAt > DEAD_WINDOW_MS))
+                val dead = countersOk && (idle ||
+                    noFrameStreak >= NOFRAME_STREAK_NEED ||
+                    (lastAliveAt > 0L && now - lastAliveAt > DEAD_WINDOW_MS))
                 // 计数做衰减而不是一票清零: 一轮读数抖动(缓冲微涨/位置微跳)不至于打断连续判定,
                 // 但持续正常播放时计数仍会自己退到 0, 不会长期挂着加载图。
                 deadStreak = if (dead) deadStreak + 1 else (deadStreak - 1).coerceAtLeast(0)
@@ -170,28 +178,36 @@ class PlaybackWatchdog(
                 }
 
                 // 静默挂死兜底: 连续 DEAD_FALLBACK_SAMPLES 个窗口没动静, 复核位置仍不走就直接救场。
-                if (deadStreak >= DEAD_FALLBACK_SAMPLES) {
+                // 零出帧通道单独复核渲染帧: 位置半速假走不算解除, 必须复核窗口内真吐新帧。
+                val noFrameHit = noFrameStreak >= NOFRAME_STREAK_NEED
+                if (deadStreak >= DEAD_FALLBACK_SAMPLES || noFrameHit) {
                     val posBefore = pos
+                    val renderedBefore = renderedNow
                     delay(RECHECK_MS)
                     if (!isActive()) {
                         DiagLog.i("直播预览: 看门狗退出 $sourceId(${isActiveReason?.invoke() ?: "inactive"})")
                         break
                     }
                     val posAfter = try { exo.currentPosition } catch (t: Throwable) { posBefore }
+                    val renderedAfter = try {
+                        (exo.videoDecoderCounters?.renderedOutputBufferCount ?: 0L).toLong()
+                    } catch (t: Throwable) { renderedBefore }
                     val recheckAdvance = posAfter - posBefore
-                    if (recheckAdvance >= RECHECK_ADVANCE_MS) {
+                    val resumed = renderedAfter > renderedBefore || (!noFrameHit && recheckAdvance >= RECHECK_ADVANCE_MS)
+                    if (resumed) {
                         onSuspect(false)
-                        DiagLog.i("直播预览: 源 $sourceId 静默挂死解除(复核 ${RECHECK_MS}ms 内推进 ${recheckAdvance}ms), 继续播放")
+                        DiagLog.i("直播预览: 源 $sourceId 静默挂死解除(复核 ${RECHECK_MS}ms 内出帧 ${renderedAfter - renderedBefore} 帧/推进 ${recheckAdvance}ms), 继续播放")
                         deadStreak = 0
+                        noFrameStreak = 0
                         stuckStreak = 0
                         lastAliveAt = System.currentTimeMillis()
                         lastPos = posAfter
                         lastBuffered = try { exo.bufferedPosition } catch (t: Throwable) { lastBuffered }
                         lastDropped = try { (exo.videoDecoderCounters?.also { it.ensureUpdated() }?.droppedBufferCount ?: 0).toLong() } catch (t: Throwable) { lastDropped }
-                        lastRendered = try { (exo.videoDecoderCounters?.renderedOutputBufferCount ?: 0).toLong() } catch (t: Throwable) { lastRendered }
+                        lastRendered = renderedAfter
                         continue
                     }
-                    DiagLog.i("直播预览: 源 $sourceId 静默挂死连续 $deadStreak 窗口(state=$playerState idle=$idle playWhenReady=$playWhenReady countersOk=$countersOk pos=$posDelta buf=$bufDelta rendered=$renderedDelta), 触发救场")
+                    DiagLog.i("直播预览: 源 $sourceId 静默挂死连续 $deadStreak 窗口(noFrame=$noFrameStreak state=$playerState idle=$idle playWhenReady=$playWhenReady countersOk=$countersOk pos=$posDelta buf=$bufDelta rendered=$renderedDelta), 触发救场")
                     onJank(sourceId)
                     break
                 }
@@ -244,5 +260,7 @@ class PlaybackWatchdog(
         const val DEAD_WINDOW_MS = 8000L
         // 判死后再连续这么多个(每 2s)窗口确认一次, 复核位置仍不动才救场(2×2s=4s)。
         const val DEAD_FALLBACK_SAMPLES = 2
+        // 连续这么多(每 2s)窗口零出帧即判死: 位置半速假走不算存活, 6s 吐不出帧说明解码器已挂。
+        const val NOFRAME_STREAK_NEED = 3
     }
 }

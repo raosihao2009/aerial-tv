@@ -31,6 +31,8 @@ object Palette {
     val Glass = Color(0xE6202022)
     val Fill = Color(0x2E787880)
     val FillStrong = Color(0x52787880)
+    // 顶部胶囊未选中态: 比 FillStrong 更深更实的深灰底, 在壁纸上轮廓更沉、对比度更强。
+    val FillStronger = Color(0x8C2C2C2E)
     val Hairline = Color(0x1AFFFFFF)
     val Green = Color(0xFF30D158)
     val Orange = Color(0xFFFF9F0A)

@@ -194,7 +194,7 @@ internal fun DmControlBar(
                         label = "弹幕",
                         trailing = if (AerialSettings.danmakuOn) "开" else "关",
                         focusRequester = dmToggle,
-                        left = downTo,
+                        left = FocusRequester.Cancel,
                         right = dmSend,
                         down = downTo,
                         enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
@@ -213,6 +213,7 @@ internal fun DmControlBar(
                         enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
                         // 弹幕墙打开期间焦点在输入框, 按钮自身不持有焦点, 用 lit 保持白底高亮。
                         lit = showSend,
+                        retainOnLose = showSend,
                         retiring = retiring,
                         onFocusState = { focused -> dmFocused = focused },
                         onClick = { if (dmRoomId != null) showSend = true },
@@ -234,6 +235,7 @@ internal fun DmControlBar(
                             down = downTo,
                             enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
                             lit = dmPanelOpen,
+                            retainOnLose = dmPanelOpen,
                             retiring = retiring,
                             onFocusState = { focused -> dmFocused = focused },
                             onClick = { dmPanelOpen = true },
@@ -510,6 +512,8 @@ private fun DmPill(
     enabled: Boolean = true,
     lit: Boolean = false,
     retiring: Boolean = false,
+    // 浮层/弹窗接管焦点期间不清持焦态: 关窗归还焦点的那一帧仍保持高亮, 避免文字/底色先闪一下。
+    retainOnLose: Boolean = false,
     // 未选中也保留文字(图标+名字+后缀), 仅底色/高亮不抬; 用于常驻填充位(弹幕开关)。
     labelAlways: Boolean = false,
     onFocusState: (Boolean) -> Unit = {},
@@ -520,6 +524,7 @@ private fun DmPill(
     // 参与焦点重搜把卡片焦点抢走(悬空)。
     var heldFocused by remember { mutableStateOf(false) }
     val retiringState by rememberUpdatedState(retiring)
+    val retainLoseState by rememberUpdatedState(retainOnLose)
     LaunchedEffect(retiring) {
         if (!retiring) heldFocused = false
     }
@@ -533,8 +538,8 @@ private fun DmPill(
         heldFocused = heldFocused,
         onFocusState = { focused ->
             DiagLog.i("弹幕按钮焦点: $label focused=$focused")
-            // 持焦即记; 失焦时只有退场结束(!retiring)才清, 退场段保留退场前持焦态。
-            heldFocused = if (focused) true else if (!retiringState) false else heldFocused
+            // 持焦即记; 失焦时退场结束或浮层接管结束后才清, 过渡帧保留退场/接管前持焦态。
+            heldFocused = if (focused) true else if (!retiringState && !retainLoseState) false else heldFocused
             onFocusState(focused)
         },
         modifier = Modifier.focusProperties {
@@ -548,7 +553,7 @@ private fun DmPill(
         // 宽槽: 选中态或常驻文字的弹幕开关; 窄槽: 其余未选中只留图标。
         val wide = active || labelAlways
         val bg by animateColorAsState(
-            if (active) Palette.Focus else Palette.FillStrong,
+            if (active) Palette.Focus else Palette.FillStronger,
             tween(160, easing = Motion.EaseOut), label = "dm-pill-bg",
         )
         val fg = if (active) Palette.OnFocus else Color.White.copy(alpha = 0.9f)

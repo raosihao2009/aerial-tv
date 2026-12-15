@@ -1569,7 +1569,7 @@ fun StatusPill(
         // 高亮: 真实焦点 / 面板 lit / 退场段冻结的退场前持焦态。
         val focused = state.focused || lit || heldFocused
         val bg by animateColorAsState(
-            if (focused) Palette.Focus else Palette.FillStrong,
+            if (focused) Palette.Focus else Palette.FillStronger,
             tween(160, easing = Motion.EaseOut), label = "pill-bg",
         )
         val fg = if (focused) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
