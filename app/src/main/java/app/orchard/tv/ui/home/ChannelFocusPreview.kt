@@ -153,6 +153,11 @@ fun ChannelFocusPreview(
     // 淡入 90ms / 淡出 240ms。淡入短是为了让"等白幕到位"这件事本身不至于让切换明显变慢。
     val veilInMs = 90
     val veilOutMs = 240
+    // Animatable.animateTo 要靠 withFrameNanos 推进, 必须在带 MonotonicFrameClock 的上下文里跑。
+    // 下面那个 scope 是手搓的 CoroutineScope(Dispatchers.Main), 没有 clock —— 6.7 拿它去淡出,
+    // 首帧回调里直接抛 "A MonotonicFrameClock is not available", 主线程崩掉, 桌面闪退。
+    // rememberCoroutineScope 继承的是 composition 的上下文, 自带 clock, 用它跑这两个动画。
+    val veilScope = androidx.compose.runtime.rememberCoroutineScope()
     // toast 时序：每次 showToast 都自增, 即使文案相同也重置 4s 倒计时
     var toastTick by remember { mutableStateOf(0) }
     fun showToast(msg: String) {
@@ -304,7 +309,10 @@ fun ChannelFocusPreview(
         st.loading = on
         // 任何一条撤下遮罩的路径都把白幕一起收掉: 遮罩和白幕是同一次过渡的两半,
         // 漏关会留一整屏白, 比原来的黑屏更难看。
-        if (!on && veil.targetValue != 0f) scope.launch { veil.animateTo(0f, tween(veilOutMs)) }
+        if (!on && veil.targetValue != 0f) veilScope.launch {
+            // 兜底: 动画推不动(上下文缺帧时钟之类)就直接落到 0, 但绝不能留一整屏白、更不能崩。
+            runCatching { veil.animateTo(0f, tween(veilOutMs)) }.onFailure { veil.snapTo(0f) }
+        }
         val p = player
         DiagLog.i(
             "直播预览: 遮罩${if (on) "挂上" else "撤下"} id=${source?.id ?: playingSourceId} 原因=$reason " +
@@ -1258,7 +1266,9 @@ fun ChannelFocusPreview(
                 frameShown = true
                 // 新画面已经在屏幕上了, 白幕可以退: 这里不等 setLoading, 因为遮罩可能因
                 // recovering/reloadBusy 被有意保留, 而白幕留着就是一整屏白, 比黑屏更糟。
-                scope.launch { veil.animateTo(0f, tween(veilOutMs)) }
+                veilScope.launch {
+                    runCatching { veil.animateTo(0f, tween(veilOutMs)) }.onFailure { veil.snapTo(0f) }
+                }
                 // 新流首帧已在 TV 上出画: 复位临时通路, 视图翻回 SurfaceView 直出。
                 transientTexture = false
                 // 挂起的比例此刻才上: 新画面已经在, 换成正确比例不会让旧画面被拉伸。
@@ -1577,7 +1587,9 @@ fun ChannelFocusPreview(
             // 提前白只会让人干等一块白; 再晚就来不及盖住换表面那一下。
             // 首次起流(old == null)不铺: 那时屏幕上没有"要被替换的画面", 白幕纯属多余。
             // await 到全白再往下走, 保证真正切换的瞬间一定是不透明的。
-            if (old != null && !idleWallpaper) veil.animateTo(1f, tween(veilInMs))
+            if (old != null && !idleWallpaper) {
+                runCatching { veil.animateTo(1f, tween(veilInMs)) }.onFailure { veil.snapTo(1f) }
+            }
             old?.release()
             player = exo
             // 切源间隙翻到 TextureView: 新 TV 空纹理透明, 透出下层壁纸, 不让 SurfaceView 独立层
