@@ -317,6 +317,10 @@ fun LiveSourceMenu(
     // "正常打开菜单"那条分支, 焦点又被当前直播卡片接走 —— 这正是
     // "从控制中心回来, 焦点直接落到正在播放的卡片上"的来源。
     var ccWasOpen by remember { mutableStateOf(false) }
+    // 顶部条首个焦点: 弹幕开关可聚焦时落最左弹幕开关; 弹幕组不可用(非B站/浮层/退场/回胶囊/
+    // 控制中心盖上来)兜底控制中心胶囊。
+    val dmToggleFocusable = danmakuLive && visible && !aboveOpen && !dmPanelOpen && !returnToPill && !controlCenterOpen
+    val topBarReq: FocusRequester = if (dmToggleFocusable) dmToggleReq else pillFocus
     // 本次"打开"那一套演出做过没有。只认 visible 由假变真的第一次, 之后重新组合不再重跑。
     var openDone by remember { mutableStateOf(false) }
     LaunchedEffect(controlCenterOpen) { if (controlCenterOpen) ccWasOpen = true }
@@ -436,7 +440,7 @@ fun LiveSourceMenu(
                         val fi = sources.indexOfFirst { it.id == focusedId }
                         val isTopRow = fi >= 0 && fi < columns
                         if (isTopRow && menuForId == null && movingId == null && !dmPanelOpen) {
-                            runCatching { pillFocus.requestFocus() }
+                            runCatching { topBarReq.requestFocus() }
                             return@onPreviewKeyEvent true
                         }
                     }
@@ -687,7 +691,7 @@ fun LiveSourceMenu(
                         width = tileW,
                         height = tileH,
                         focusRequester = requester(source.id),
-                        focusUp = if (rowFromTop == 0) pillFocus else requester(sources[index - columns].id),
+                        focusUp = if (rowFromTop == 0) topBarReq else requester(sources[index - columns].id),
                         // justOpened期间只有当前直播卡片可聚焦, 其他卡片disabled, 让Compose自动聚焦到它
                         // 淡出期间(visible 已经变 false 但还看得见)必须保持可聚焦,
                         // 否则焦点在这一刻被放掉, 淡出的同时也看得见卡片缩小

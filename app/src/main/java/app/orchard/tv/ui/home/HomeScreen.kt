@@ -485,6 +485,14 @@ fun HomeScreen(
     // 一级菜单弹幕三按钮: 与控制中心胶囊同属一级焦点体系, 排在胶囊左侧; 浮层/弹窗随此组件。
     // 胶囊显隐(沉浸隐藏)走淡入淡出, 与弹幕按钮动画节奏对齐, 不再一闪即现。
     val pillVisible = !(channelPreviewVisible && vm.uiHidden && focusedPkg in AerialSettings.liveAppPackages)
+    val homeDmSource = remember(vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
+        vm.liveSources.firstOrNull { it.id == (vm.pendingLiveSourceId ?: vm.currentLiveSourceId) }
+    }
+    val dmVisible = overlay == Overlay.None && channelPreviewVisible &&
+        focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden
+    // 顶部条首个焦点: 弹幕开关可聚焦时落最左弹幕开关; 弹幕组不可用(非B站/浮层/沉浸隐藏)兜底控制中心胶囊。
+    val dmToggleFocusable = dmVisible && homeDmSource?.isBilibiliStream == true
+    val topBarReq: FocusRequester = if (dmToggleFocusable) dmToggleReq else pillRequester
     // 渐显渐隐四方向对齐: 开/关同一条 EaseInOut 对称曲线, 时长给足, 不再 EaseOut 前冲导致
     // 打开一帧跳变、淡入看不出; 弹幕三按钮与控制中心胶囊都吃这一条 barAlpha 节奏。
     val pillAlpha by androidx.compose.animation.core.animateFloatAsState(
@@ -1527,7 +1535,7 @@ fun HomeScreen(
                             height = metrics.tileH,
                             focusRequester = requester(app.key),
                             focusUp = if (app.packageName in AerialSettings.liveAppPackages) {
-                                if (index / columns == 0) pillRequester else requester(apps[index - columns].key)
+                                if (index / columns == 0) topBarReq else requester(apps[index - columns].key)
                             } else null,
                             // 恢复窗口里只有"要回去的那张卡"可聚焦: 面板节点撤掉的那一帧,
                             // Compose 的焦点搜索只能落到它, 不会先落到首卡再被拉回来。
@@ -1886,8 +1894,6 @@ fun HomeScreen(
             if (liveIdx >= 0) runCatching { requester(apps[liveIdx].key).requestFocus() }
             pendingReturnLive = false
         }
-        val dmVisible = overlay == Overlay.None && channelPreviewVisible &&
-            focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden
         LaunchedEffect(pillVisible, dmVisible, channelPreviewVisible, vm.uiHidden, focusedRow, overlay) {
             DiagLog.i("一级胶囊时序: pillVisible=$pillVisible dmVisible=$dmVisible pillAlpha=${"%.2f".format(pillAlpha)} uiAlpha=${"%.2f".format(uiAlpha)} preview=$channelPreviewVisible uiHidden=${vm.uiHidden} row=$focusedRow inLive=${focusedPkg in AerialSettings.liveAppPackages} overlay=$overlay")
             // 帧级采样: 抓 pillAlpha 在翻转后 8 帧的走势, 对照弹幕按钮(内层瞬时 alpha)与胶囊
@@ -1896,9 +1902,6 @@ fun HomeScreen(
                 withFrameNanos { }
                 DiagLog.i("一级胶囊帧: 第$f 帧 pillAlpha=${"%.2f".format(pillAlpha)} uiAlpha=${"%.2f".format(uiAlpha)} pillVisible=$pillVisible dmVisible=$dmVisible overlay=$overlay")
             }
-        }
-        val homeDmSource = remember(vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
-            vm.liveSources.firstOrNull { it.id == (vm.pendingLiveSourceId ?: vm.currentLiveSourceId) }
         }
         DmControlBar(
             visible = dmVisible,

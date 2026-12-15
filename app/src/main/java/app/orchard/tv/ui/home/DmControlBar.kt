@@ -10,6 +10,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -76,7 +77,7 @@ import kotlinx.coroutines.withContext
  *  - 窄槽 DmPillIconWidth: 其余未选中按钮, 只留图标居中。
  * 控制中心胶囊不在此规则内, 保持自身宽度。
  */
-private val DmPillSelectedWidth = 108.dp
+private val DmPillSelectedWidth = 112.dp
 private val DmPillIconWidth = 46.dp
 
 /**
@@ -193,6 +194,7 @@ internal fun DmControlBar(
                         glyph = Glyph.DanmuToggle,
                         label = "弹幕",
                         trailing = if (AerialSettings.danmakuOn) "开" else "关",
+                        switchOn = AerialSettings.danmakuOn,
                         focusRequester = dmToggle,
                         left = FocusRequester.Cancel,
                         right = dmSend,
@@ -245,6 +247,7 @@ internal fun DmControlBar(
                         glyph = Glyph.AutoImmersive,
                         label = "自沉浸",
                         trailing = if (AerialSettings.autoImmersiveOn) "开" else "关",
+                        switchOn = AerialSettings.autoImmersiveOn,
                         focusRequester = dmAutoImmersive,
                         left = dmSettings,
                         right = rightNeighbor,
@@ -516,6 +519,8 @@ private fun DmPill(
     retainOnLose: Boolean = false,
     // 未选中也保留文字(图标+名字+后缀), 仅底色/高亮不抬; 用于常驻填充位(弹幕开关)。
     labelAlways: Boolean = false,
+    // 开关类按钮当前状态: null=普通按钮(未选白描边); true=开(绿描边); false=关(红描边)。仅未选态生效。
+    switchOn: Boolean? = null,
     onFocusState: (Boolean) -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -556,10 +561,18 @@ private fun DmPill(
             if (active) Palette.Focus else Palette.FillStronger,
             tween(160, easing = Motion.EaseOut), label = "dm-pill-bg",
         )
+        // 描边: 选中统一黑; 未选中普通按钮白, 开关按钮开=绿/关=红。
+        val borderColor = when {
+            active -> Color.Black
+            switchOn == true -> Palette.Green
+            switchOn == false -> Palette.Red
+            else -> Color.White.copy(alpha = 0.55f)
+        }
         val fg = if (active) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
         Row(
             Modifier
                 .clip(RoundedCornerShape(999.dp))
+                .border(1.dp, borderColor, RoundedCornerShape(999.dp))
                 .background(bg, RoundedCornerShape(999.dp))
                 .height(34.dp)
                 .width(if (wide) DmPillSelectedWidth else DmPillIconWidth)

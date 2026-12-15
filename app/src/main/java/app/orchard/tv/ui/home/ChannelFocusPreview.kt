@@ -1037,6 +1037,9 @@ fun ChannelFocusPreview(
         // 15s 窗口容易把"起播慢"误判成坏源。首起播放宽到 25s, 切换仍保持 15s。
         val firstRun = player == null
         val loadTimeoutMs = if (firstRun) 25_000L else 15_000L
+        // 起流超时截止点: 换候选后顺延一个单路预算, 总时长封顶; 独立兜底协程与起流等待循环共读。
+        val startMs = System.currentTimeMillis()
+        val streamDeadline = java.util.concurrent.atomic.AtomicLong(startMs + loadTimeoutMs)
 
         // 冷启动首起播错峰: 等首屏稳定(网格/贴图落定、壁纸解码器先热起来)再建播放器, 避免
         // 两路硬解同一秒冷启动把刚拉起的直播拖到卡住、触发看门狗重载。运行中切换不等。
@@ -1161,9 +1164,13 @@ fun ChannelFocusPreview(
 
         // 等待新流READY且缓冲足够(至少3秒)再切换，避免开播后卡缓冲
         var ready = false
-        // 超时兜底, 避免永远卡住; 窗口按首起播/切换分开(见 loadTimeoutMs)
+        // 超时兜底, 避免永远卡住; 窗口按首起播/切换分开(见 loadTimeoutMs)。截止点随换候选顺延。
         scope.launch {
-            kotlinx.coroutines.delay(loadTimeoutMs)
+            while (!ready && !st.disposed && !recovering.get() &&
+                System.currentTimeMillis() < streamDeadline.get()
+            ) {
+                kotlinx.coroutines.delay(500)
+            }
             if (st.disposed) return@launch
             // 恢复中: 原地重载自己在管换地址与超时, 这里的独立兜底不要再触发一次切备用源/弹失效提示。
             if (recovering.get()) return@launch
@@ -1443,6 +1450,10 @@ fun ChannelFocusPreview(
                         DiagLog.i("直播预览: 错误重试无健康候选, 交回重载/兜底 id=${source.id}")
                     } else {
                         DiagLog.i("直播预览: 错误重试换候选 id=${source.id} file=${uriTail(nextUrl)}")
+                        // 换到健康候选: 给新一路独立冷启动预算, 总时长封顶; 首路死路不再吃光窗口。
+                        streamDeadline.set(
+                            minOf(System.currentTimeMillis() + ROUTE_TIMEOUT_MS, startMs + TOTAL_CAP_MS)
+                        )
                         val nextHls = buildLiveMediaSource(nextUrl, source.isBilibiliStream, context)
                         currentExpiresAt = parseExpires(nextUrl)
                         runCatching {
@@ -1464,8 +1475,7 @@ fun ChannelFocusPreview(
         val waitStart = System.currentTimeMillis()
         var lastProbe = 0L
         withContext(Dispatchers.Main) {
-            val deadline = System.currentTimeMillis() + loadTimeoutMs
-            while (!ready && System.currentTimeMillis() < deadline) {
+            while (!ready && System.currentTimeMillis() < streamDeadline.get()) {
                 kotlinx.coroutines.delay(200)
                 val nowP = System.currentTimeMillis()
                 // 每 2s 记一行起流等待读数: 区分一直 BUFFERING(网络拉不到)、IDLE(源/解码)、READY 但没出帧
@@ -2074,19 +2084,16 @@ private suspend fun probeAndOrder(urls: List<String>, isBili: Boolean): List<Str
     }
 }
 
-/** 单次探测: HEAD 请求读响应码; 不可达/被拒返回不可达 [Probe]。 */
+/** 单次探测: HLS 清单走 GET 读分片行(判 404/空清单); 直连流 HEAD 读响应码, 被拒回退 TCP 握手。 */
 private fun connectProbe(url: String, isBili: Boolean): Probe {
+    if (urlProto(url) == "hls") return hlsProbe(url, isBili)
     val c = (java.net.URL(url).openConnection() as java.net.HttpURLConnection)
     return try {
         c.instanceFollowRedirects = false
         c.connectTimeout = PROBE_CONNECT_MS
         c.readTimeout = PROBE_CONNECT_MS
         c.requestMethod = "HEAD"
-        if (isBili) {
-            c.setRequestProperty("User-Agent", PROBE_UA)
-            c.setRequestProperty("Referer", "https://live.bilibili.com/")
-            c.setRequestProperty("Cookie", BiliLiveApi.cookieHeader())
-        }
+        attachProbeHeaders(c, isBili)
         val t0 = System.nanoTime()
         val code = c.responseCode
         val dt = (System.nanoTime() - t0) / 1_000_000L
@@ -2096,6 +2103,42 @@ private fun connectProbe(url: String, isBili: Boolean): Probe {
         fallbackConnect(url)
     } finally {
         runCatching { c.disconnect() }
+    }
+}
+
+/**
+ * HLS 清单探测: GET .m3u8 读分片行; 403/404/5xx 或空清单判不可达。HEAD 不读 body,
+ * 清单 404 在 HEAD 阶段探不出来, 死 HLS 会被当可达留在池里, 错误重试轮到照样起不来。
+ */
+private fun hlsProbe(url: String, isBili: Boolean): Probe {
+    val c = (java.net.URL(url).openConnection() as java.net.HttpURLConnection)
+    return try {
+        c.instanceFollowRedirects = false
+        c.connectTimeout = PROBE_CONNECT_MS
+        c.readTimeout = PROBE_CONNECT_MS
+        c.requestMethod = "GET"
+        attachProbeHeaders(c, isBili)
+        val t0 = System.nanoTime()
+        val code = c.responseCode
+        val body = runCatching { c.inputStream.bufferedReader().readText() }.getOrElse {
+            c.errorStream?.bufferedReader()?.readText() ?: ""
+        }
+        val dt = (System.nanoTime() - t0) / 1_000_000L
+        val segs = body.lines().filter { it.isNotBlank() && !it.startsWith("#") }
+        if (code in 200..399 && segs.isNotEmpty()) Probe(true, dt, code)
+        else Probe(false, Long.MAX_VALUE, code)
+    } catch (e: Exception) {
+        fallbackConnect(url)
+    } finally {
+        runCatching { c.disconnect() }
+    }
+}
+
+private fun attachProbeHeaders(c: java.net.HttpURLConnection, isBili: Boolean) {
+    if (isBili) {
+        c.setRequestProperty("User-Agent", PROBE_UA)
+        c.setRequestProperty("Referer", "https://live.bilibili.com/")
+        c.setRequestProperty("Cookie", BiliLiveApi.cookieHeader())
     }
 }
 
@@ -2565,6 +2608,12 @@ private const val STALL_TOTAL_MS = 12_000L
 /** 短窗口频繁 rebuffer: 这么短时间内反复进缓冲达到次数, 就主动换下一路候选节点。 */
 private const val REBUFFER_WINDOW_MS = 2_000L
 private const val REBUFFER_SWITCH_COUNT = 3
+
+/** 换下一路候选后, 给新一路的独立冷启动预算: 避免首路死路吃光窗口、健康路来不及出帧。 */
+private const val ROUTE_TIMEOUT_MS = 8_000L
+
+/** 切换起流总封顶: 多次换路累计不超过这个时长, 防止死路无限顺延拖慢切换。 */
+private const val TOTAL_CAP_MS = 20_000L
 
 /** 一次"转圈"恢复最多持续多久: 到点才撤加载图并提示一次失败。 */
 private const val RECOVER_MAX_MS = 60_000L

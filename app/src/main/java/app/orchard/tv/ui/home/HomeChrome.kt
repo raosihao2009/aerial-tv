@@ -34,6 +34,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -1532,6 +1533,10 @@ fun VpnBadge(color: Color, modifier: Modifier = Modifier, fontSize: TextUnit = 1
  * Top right: network and, once the shelf clock has scrolled away, the time. Focusable: it is
  * where Up from the top row leads, and it opens Control Center.
  */
+/** 顶部胶囊两档固定槽宽, 与弹幕胶囊一致: 未选窄槽只留图标, 选中宽槽图标+文字。 */
+private val StatusPillSelectedWidth = 112.dp
+private val StatusPillIconWidth = 46.dp
+
 @Composable
 fun StatusPill(
     now: LocalDateTime,
@@ -1573,14 +1578,17 @@ fun StatusPill(
             tween(160, easing = Motion.EaseOut), label = "pill-bg",
         )
         val fg = if (focused) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
+        val borderColor = if (focused) Color.Black else Color.White.copy(alpha = 0.55f)
         Row(
             Modifier
                 .clip(RoundedCornerShape(999.dp))
+                .border(1.dp, borderColor, RoundedCornerShape(999.dp))
                 .background(bg, RoundedCornerShape(999.dp))
                 .height(34.dp)
+                .width(if (focused) StatusPillSelectedWidth else StatusPillIconWidth)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         ) {
             val glyph = when (net.kind) {
                 NetKind.Wifi -> Glyph.Wifi
