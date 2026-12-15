@@ -1909,6 +1909,35 @@ fun HomeScreen(
                 lastTick = now
             }
         }
+        // 退场卡顿栈采样: 心跳只能证明"主线程被占", 证明不了"被谁占"。进沉浸隐藏后 700ms 内
+        // 由 IO 线程反复抓主线程调用栈, 把非空闲栈顶的出现次数聚起来打点 —— 反复出现的那几帧
+        // 就是吞掉 220ms 退场动画的那段代码, 直接指到函数行, 不用再靠猜。
+        LaunchedEffect(homeRetiring) {
+            if (!homeRetiring) return@LaunchedEffect
+            val hiddenAt = System.currentTimeMillis()
+            withContext(Dispatchers.IO) {
+                val main = android.os.Looper.getMainLooper().thread
+                val hits = HashMap<String, Int>()
+                var samples = 0
+                var idle = 0
+                while (System.currentTimeMillis() - hiddenAt < 700) {
+                    val st = runCatching { main.stackTrace }.getOrNull()
+                    samples++
+                    if (st == null || st.isEmpty()) { idle++ } else if (st.any { it.methodName == "nativePollOnce" || it.methodName == "epollWait" }) {
+                        // 空闲: 主线程停在消息队列等待, 不是卡顿, 不计入热点。
+                        idle++
+                    } else {
+                        val top = st.take(5).joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+                        hits[top] = (hits[top] ?: 0) + 1
+                    }
+                    // 必须留间隔: 抓栈要让主线程走到安全点, 采集本身就会拖慢它, 每 12ms 一次已经够密。
+                    Thread.sleep(12)
+                }
+                val busy = hits.entries.filter { it.value >= 3 }.sortedByDescending { it.value }
+                DiagLog.i("退场卡顿采样: 样本=$samples 空闲=$idle 热点数=${busy.size} 热点=" +
+                    busy.take(3).joinToString(" | ") { "${it.value}x ${it.key}" })
+            }
+        }
         LaunchedEffect(pillVisible, dmVisible, channelPreviewVisible, vm.uiHidden, focusedRow, overlay) {
             val hideDelay = if (backHideAt > 0 && !pillVisible) System.currentTimeMillis() - backHideAt else -1L
             DiagLog.i("一级胶囊时序: pillVisible=$pillVisible dmVisible=$dmVisible pillAlpha=${"%.2f".format(pillAlpha)} uiAlpha=${"%.2f".format(uiAlpha)} preview=$channelPreviewVisible uiHidden=${vm.uiHidden} row=$focusedRow inLive=${focusedPkg in AerialSettings.liveAppPackages} overlay=$overlay hideDelay=${hideDelay}ms")

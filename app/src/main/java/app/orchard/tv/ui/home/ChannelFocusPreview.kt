@@ -1836,15 +1836,18 @@ fun ChannelFocusPreview(
                     val rendered = try {
                         (p.videoDecoderCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0L).toLong()
                     } catch (t: Throwable) { 0L }
-                    // 累计字节按本轮间隔折算吞吐码率(kbps): 首轮/间隔异常/回退重置记 -1, 不参与判死。
+                    // 累计字节按本轮间隔折算瞬时下载速率(kbps): 首轮/间隔异常/回退重置记 -1, 不参与判死。
+                    // 注意这是"这一拍实际拉了多少字节", 不是视频编码码率 —— HLS 会预取分片, 5 秒里
+                    // 拖回 700KB 很常见, 折算出来会明显高于 origin_bitrate。判断画质要看 origin_bitrate
+                    // 与 qn, 不要拿这个数当码率; 它只用来判断"这一路到底有没有在数据流通"。
                     val nowMs = System.currentTimeMillis()
                     val curBytes = loadBytes.get()
                     val delta = curBytes - hbLastBytes
-                    val kbps = if (hbLastBytes < 0 || nowMs - hbLastBytesAt <= 0 || delta < 0) -1L
+                    val downKbps = if (hbLastBytes < 0 || nowMs - hbLastBytesAt <= 0 || delta < 0) -1L
                         else ((delta * 8000.0 / (nowMs - hbLastBytesAt)).toLong())
                     hbLastBytes = curBytes
                     hbLastBytesAt = nowMs
-                    DiagLog.i("直播预览: 心跳快照 id=${s.id} liveOffset=$loText span=${span}ms live=${p.isCurrentMediaItemLive} proto=$proto file=$shortUri rendered=$rendered bytes=$curBytes netKbps=$kbps " +
+                    DiagLog.i("直播预览: 心跳快照 id=${s.id} liveOffset=$loText span=${span}ms live=${p.isCurrentMediaItemLive} proto=$proto file=$shortUri rendered=$rendered bytes=$curBytes 下载速率Kbps=$downKbps " +
                         "loading=${st.loading} suspect=${suspectHeld.get()} reload=${reloadBusy.get()} recovering=${recovering.get()} " +
                         "stall=${stallBusy.get()} netWait=${netWaitBusy.get()} isLoading=${p.isLoading}")
                 } catch (t: Throwable) { }

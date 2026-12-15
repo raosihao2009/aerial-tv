@@ -966,19 +966,70 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1506;
+const PAGE_VER = 1507;
+
+/* 换到本机这一版页面。用 location.replace 带版本参数跳转, 而不是 location.reload():
+   手机上实测 reload() 会被后台标签页静默吞掉(日志里叫了 reload 却没有一次页面请求),
+   URL 一变浏览器就没有理由复用缓存/bfcache 里那份旧页面, 必然重新走一次网络。
+   t 再带个时间戳, 防止个别浏览器把"同一个 URL 的导航"合并掉。 */
+function goVersion(v) {
+  try {
+    const u = new URL(location.href);
+    u.searchParams.set('v', v);
+    u.searchParams.set('t', String(Date.now()));
+    location.replace(u.toString());
+    return true;
+  } catch (e) {
+    try { location.replace(location.pathname + '?v=' + v + '&t=' + Date.now()); return true; } catch (e2) {}
+  }
+  return false;
+}
+
+/* 自动跳转失败时的兜底: 顶上挂一条常驻提示, 由用户点一下自己换版本。
+   自动跳转本身也可能被拦(某些浏览器/省电模式会禁止后台页面自行导航), 这条不依赖浏览器配合。 */
+function showNewVersionBar(v) {
+  try {
+    if (document.getElementById('verBar')) return;
+    const bar = document.createElement('div');
+    bar.id = 'verBar';
+    bar.setAttribute('style', 'position:fixed;left:0;right:0;top:0;z-index:99999;display:flex;align-items:center;' +
+      'justify-content:center;gap:10px;padding:10px 14px;background:#1a73e8;color:#fff;font-size:15px;' +
+      'font-family:inherit;box-shadow:0 2px 8px rgba(0,0,0,.25)');
+    const txt = document.createElement('span');
+    txt.textContent = '页面有新版本 ' + v + ', 当前页面是旧版';
+    const btn = document.createElement('button');
+    btn.textContent = '立即刷新';
+    btn.setAttribute('style', 'padding:6px 14px;border:0;border-radius:16px;background:#fff;color:#1a73e8;' +
+      'font-size:15px;font-weight:600;font-family:inherit');
+    btn.onclick = () => { if (!goVersion(v)) location.reload(); };
+    bar.appendChild(txt);
+    bar.appendChild(btn);
+    (document.body || document.documentElement).appendChild(bar);
+  } catch (e) {}
+}
+
 const pageVerCheck = (r) => {
   if (!r) return;
   const v = r.ver ?? r.code;
   if (!v || String(v) === String(PAGE_VER)) return;
+  // 防抖改成"按目标版本 + 短冷却": 原来是全局 60s, 一次跳转被吞就整整压住一分钟,
+  // 手机上体感就是"升级完一分钟内怎么都不刷"。同一个目标版本 15s 内只试一次, 目标变了立刻放行。
+  let tries = 0;
   try {
-    const k = 'pvReload', last = +sessionStorage.getItem(k) || 0;
-    if (Date.now() - last < 60000) return;
-    sessionStorage.setItem(k, String(Date.now()));
-    // 命中版本不一致先回传一条 mismatch, 下份诊断可对照服务端号与本页号, 定位是缓存旧 H5 还是旧 JS。
-    try { reportFeDiag('pagever', 'mismatch server=' + v + ' page=' + PAGE_VER); } catch (e2) {}
+    const k = 'pvTryFor', at = 'pvTryAt', n = 'pvTryCount';
+    const lastFor = sessionStorage.getItem(k) || '';
+    const lastAt = +sessionStorage.getItem(at) || 0;
+    if (lastFor === String(v) && Date.now() - lastAt < 15000) return;
+    sessionStorage.setItem(k, String(v));
+    sessionStorage.setItem(at, String(Date.now()));
+    // 同一目标版本连续试多次仍换不过来, 说明自动导航被浏览器拒了, 交给提示条让用户点。
+    tries = lastFor === String(v) ? (+sessionStorage.getItem(n) || 0) + 1 : 1;
+    sessionStorage.setItem(n, String(tries));
   } catch (e) {}
-  location.reload();
+  // 命中版本不一致先回传一条 mismatch, 下份诊断可对照服务端号与本页号, 定位是缓存旧 H5 还是旧 JS。
+  try { reportFeDiag('pagever', 'mismatch server=' + v + ' page=' + PAGE_VER + ' try=' + tries); } catch (e2) {}
+  if (tries >= 2) showNewVersionBar(v);
+  if (!goVersion(v)) location.reload();
 };
 // 启动即把本页版本号回传后端诊断, 对照服务端号判断手机跑的是新 H5 还是缓存旧 H5。
 try { fetch(base + 'api/diag-hook', { method: 'POST', body: 'pv=' + PAGE_VER }); } catch (e0) {}
