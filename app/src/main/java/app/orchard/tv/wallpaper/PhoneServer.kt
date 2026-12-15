@@ -79,7 +79,12 @@ class PhoneServer private constructor(private val context: Context, private val 
         // /<token>/ form is still accepted, for bookmarks made before this change.
         val prefix = "/$token"
         val uri = session.uri
-        val path = uri.removePrefix(prefix).ifEmpty { "/" }
+        // 页面路径里带版本号(/v<versionCode>/), 地址一升级就变。
+        // 6.2~6.5 连着四版都栽在同一件事上: 手机浏览器把 index.html 当文档缓存住, 电视换了版本,
+        // 旧页面的 location.reload() 在后台标签页被浏览器挂起(日志里 mismatch 打了, 却一次 GET / 都没有),
+        // 于是永远停在上一版的 HTML 上 —— 连"修这个毛病"的代码本身都加载不到。缓存是按 URL 存的,
+        // 换 URL 是唯一不依赖浏览器配合的破法。这里把版本前缀剥掉再路由, 页面和 API 共用一套处理。
+        val path = uri.removePrefix(prefix).replaceFirst(Regex("""^/v\d+(?=/|$)"""), "").ifEmpty { "/" }
         return runCatching {
             if (session.method == Method.GET && (path == "/" || path == "/api/state" || path == "/api/prefs" || path == "/api/saver")) {
                 app.orchard.tv.system.DiagLog.i("手机首屏请求: GET $path")
@@ -1757,7 +1762,8 @@ const val HTTPS_PORT = 8791
         fun start(context: Context): String? {
             val ip = lanAddress(context) ?: return null
             val server = listen(context) ?: return null
-return "http://$ip:$PORT/"
+            // 地址带上本版 versionCode: 升级后二维码里的地址就变了, 手机那头不会命中旧文档缓存。
+            return "http://$ip:$PORT/v${app.orchard.tv.BuildConfig.VERSION_CODE}/"
         }
 
         /**

@@ -966,21 +966,22 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1507;
+const PAGE_VER = 1508;
 
-/* 换到本机这一版页面。用 location.replace 带版本参数跳转, 而不是 location.reload():
-   手机上实测 reload() 会被后台标签页静默吞掉(日志里叫了 reload 却没有一次页面请求),
-   URL 一变浏览器就没有理由复用缓存/bfcache 里那份旧页面, 必然重新走一次网络。
-   t 再带个时间戳, 防止个别浏览器把"同一个 URL 的导航"合并掉。 */
+/* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
+   手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
+   在后台标签页被浏览器挂起, 日志里 mismatch 打了一堆却一次 GET / 都没有。路径一变就是
+   另一个文档, 浏览器没有理由再把旧那份拿出来。t 再带个时间戳, 防个别浏览器合并导航。 */
 function goVersion(v) {
   try {
-    const u = new URL(location.href);
-    u.searchParams.set('v', v);
+    const origin = location.origin;
+    const dir = location.pathname.replace(/\/v\d+\/?.*$/, '/');
+    const u = new URL(dir + 'v' + v + '/', origin);
     u.searchParams.set('t', String(Date.now()));
     location.replace(u.toString());
     return true;
   } catch (e) {
-    try { location.replace(location.pathname + '?v=' + v + '&t=' + Date.now()); return true; } catch (e2) {}
+    try { location.replace('/v' + v + '/?t=' + Date.now()); return true; } catch (e2) {}
   }
   return false;
 }
