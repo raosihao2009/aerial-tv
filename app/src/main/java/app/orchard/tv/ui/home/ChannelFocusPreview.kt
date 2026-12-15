@@ -142,12 +142,12 @@ fun ChannelFocusPreview(
     var suppressSwitchToast by remember { mutableStateOf(false) }
     // 状态聚合：disposed/paused 是纯守卫旗标(不驱动重组, @Volatile), loading/toastMessage 是 UI 状态
     val st = remember { PreviewState() }
-    // 切源白幕: 盖在播放器之上、加载图之下的一张全屏白。
+    // 切源黑幕: 盖在播放器之上、加载图之下的一张全屏黑。
     // 原来的过渡靠"切源间隙临时翻 TextureView 留住旧末帧", 但旧帧绑的是旧表面, 松手那一刻仍有一段
     // 黑/透壁纸的窗口(#896 三段空窗), 而且保 SV 锐度和消空窗本来就打架。改成一整块不透明的白:
     // 换源前快速推到全白, 新首帧落地后再淡回去 —— 中间那段无论黑屏、双层还是壁纸, 用户都看不到。
-    // 与加载图的层次: 白幕在下, 加载图(HomeScreen 的 LiveLoadingOverlay)在上, 所以白底上浮着那张卡片。
-    // 用 Animatable 而不是 animateFloatAsState: "准备切换"那一刻要先把白幕推到全白再动表面,
+    // 与加载图的层次: 黑幕在下, 加载图(HomeScreen 的 LiveLoadingOverlay)在上, 所以黑底上浮着那张卡片。
+    // 用 Animatable 而不是 animateFloatAsState: "准备切换"那一刻要先把幕推到全黑再动表面,
     // 这个 await 只有 Animatable 给得了。换成状态驱动就没法保证切换瞬间一定不透明。
     val veil = remember { androidx.compose.animation.core.Animatable(0f) }
     // 淡入 90ms / 淡出 240ms。淡入短是为了让"等白幕到位"这件事本身不至于让切换明显变慢。
@@ -2100,7 +2100,9 @@ fun ChannelFocusPreview(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = veil.value }
-                    .background(androidx.compose.ui.graphics.Color.White),
+                    // 黑幕: 切源过渡用近黑(和 Palette.Background 一致), 像电视切台/电影转场的黑场;
+                    // 不用纯白, 大屏上每次切台闪一屏白太刺眼。遮盖旧帧/垫图靠的是不透明, 与颜色无关。
+                    .background(androidx.compose.ui.graphics.Color(0xFF000000)),
             )
         }
         // 弹幕叠加层: 接 B 站直播弹幕, 叠在视频层之上; 开关/档位/屏蔽走 AerialSettings。
