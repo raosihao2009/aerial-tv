@@ -461,6 +461,8 @@ fun HomeScreen(
     var previewHold by remember { mutableStateOf(previewWanted) }
     // 按下键离开直播卡是"明确的下一步", 不必等动画: 置一次标记, 让下面这次收尾直接生效。
     var previewLeaveNow by remember { mutableStateOf(false) }
+    // 进沉浸隐藏(BACK)的时间戳, 供首帧打点算状态翻转到重组生效的延迟, 定位退场动画被卡顿积压的那一段。
+    var backHideAt by remember { mutableStateOf(0L) }
     LaunchedEffect(previewWanted) {
         if (previewWanted) {
             previewHold = true
@@ -994,6 +996,7 @@ fun HomeScreen(
         // 退场前焦点在顶部条(胶囊/弹幕)还是卡片, 决定退场段卡片要不要禁用挡重搜。
         retireFromBar = pillFocused || dmFocused
         vm.uiHidden = true
+        backHideAt = System.currentTimeMillis()
         // 焦点在胶囊或弹幕按钮上: 都不立刻钉回直播载体卡, 等顶部条淡出到透明后再转焦,
         // 避免按钮还在隐、卡片已经先点亮; 下次恢复 UI 焦点直接落在卡片, 不先跳回顶部按钮。
         pendingReturnLive = true
@@ -1895,7 +1898,8 @@ fun HomeScreen(
             pendingReturnLive = false
         }
         LaunchedEffect(pillVisible, dmVisible, channelPreviewVisible, vm.uiHidden, focusedRow, overlay) {
-            DiagLog.i("一级胶囊时序: pillVisible=$pillVisible dmVisible=$dmVisible pillAlpha=${"%.2f".format(pillAlpha)} uiAlpha=${"%.2f".format(uiAlpha)} preview=$channelPreviewVisible uiHidden=${vm.uiHidden} row=$focusedRow inLive=${focusedPkg in AerialSettings.liveAppPackages} overlay=$overlay")
+            val hideDelay = if (backHideAt > 0 && !pillVisible) System.currentTimeMillis() - backHideAt else -1L
+            DiagLog.i("一级胶囊时序: pillVisible=$pillVisible dmVisible=$dmVisible pillAlpha=${"%.2f".format(pillAlpha)} uiAlpha=${"%.2f".format(uiAlpha)} preview=$channelPreviewVisible uiHidden=${vm.uiHidden} row=$focusedRow inLive=${focusedPkg in AerialSettings.liveAppPackages} overlay=$overlay hideDelay=${hideDelay}ms")
             // 帧级采样: 抓 pillAlpha 在翻转后 8 帧的走势, 对照弹幕按钮(内层瞬时 alpha)与胶囊
             // 谁先显帧; 若两者 alpha 曲线一致仍观感滞后, 根因在节点挂载/焦点树晚一帧, 不在动画。
             repeat(8) { f ->

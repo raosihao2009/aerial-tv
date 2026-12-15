@@ -966,7 +966,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1504;
+const PAGE_VER = 1505;
 const pageVerCheck = (r) => {
   if (!r) return;
   const v = r.ver ?? r.code;
@@ -975,9 +975,13 @@ const pageVerCheck = (r) => {
     const k = 'pvReload', last = +sessionStorage.getItem(k) || 0;
     if (Date.now() - last < 60000) return;
     sessionStorage.setItem(k, String(Date.now()));
+    // 命中版本不一致先回传一条 mismatch, 下份诊断可对照服务端号与本页号, 定位是缓存旧 H5 还是旧 JS。
+    try { reportFeDiag('pagever', 'mismatch server=' + v + ' page=' + PAGE_VER); } catch (e2) {}
   } catch (e) {}
   location.reload();
 };
+// 启动即把本页版本号回传后端诊断, 对照服务端号判断手机跑的是新 H5 还是缓存旧 H5。
+try { fetch(base + 'api/diag-hook', { method: 'POST', body: 'pv=' + PAGE_VER }); } catch (e0) {}
 const $ = s => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 /* 字节数自适应单位: 1024 进制, 小文件不再显示成 0.0 MB。 */
@@ -2092,7 +2096,7 @@ function toast(msg) {
 }
 
 async function api(path, body) {
-  const opts = body ? { method: 'POST', body: new URLSearchParams(body) } : {};
+  const opts = body ? { method: 'POST', body: new URLSearchParams(body) } : { cache: 'no-store' };
   // 守护开启后闸门校验家长密码头; 本次会话核对通过过就一直带上。
   if (body && sessionPin) opts.headers = { 'X-Aerial-Pin': sessionPin };
   const r = await fetch(base + path, opts);
@@ -4183,7 +4187,7 @@ async function sendPhotos(files) {
 let saver = null, saverJson = '';
 async function loadSaver() {
   try {
-    const r = await fetch(base + 'api/saver?lang=' + LANG);
+    const r = await fetch(base + 'api/saver?lang=' + LANG, { cache: 'no-store' });
     if (!r.ok) return;
     const text = await r.text();
     // 和上次一样就不重画, 免得轮询把刚点的按钮打断。
@@ -4295,7 +4299,7 @@ let moreRestorePending = false;
 async function loadPrefs() {
   bootPrefsReady = true; maybeLiftBootVeil();
   try {
-    const r = await fetch(base + 'api/prefs?lang=' + LANG);
+    const r = await fetch(base + 'api/prefs?lang=' + LANG, { cache: 'no-store' });
     if (!r.ok) return;
     const text = await r.text();
     // 和上次一模一样就不重画: 电视那边改了设置才换, 免得轮询把正在拖的滑块打断。
@@ -4450,7 +4454,7 @@ function biliCard(card) {
   };
   async function load() {
     try {
-      const r = await (await fetch(base + 'api/bili?pv=' + PAGE_VER)).json();
+      const r = await (await fetch(base + 'api/bili?pv=' + PAGE_VER, { cache: 'no-store' })).json();
       pageVerCheck(r);
       apply(r);
     } catch (e) {}

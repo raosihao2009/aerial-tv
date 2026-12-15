@@ -137,8 +137,9 @@ class PhoneServer private constructor(private val context: Context, private val 
                     val len = session.headers["content-length"]?.toLongOrNull() ?: 0L
                     val body = if (len in 1..16384) readBody(session, len.toInt()) else ""
                     if (body.isNotEmpty()) {
-                        // FE-ERR 开头是逐条打点, 进环形缓冲; 其余是整段自检快照, 覆盖保存。
-                        if (body.startsWith("FE-ERR ")) app.orchard.tv.system.Diagnostics.appendHookLine(body)
+                        // pv= 开头是手机页启动回传的自身版本号; FE-ERR 是逐条打点进环形缓冲; 其余是整段自检快照。
+                        if (body.startsWith("pv=")) app.orchard.tv.system.DiagLog.i("手机页版本: $body")
+                        else if (body.startsWith("FE-ERR ")) app.orchard.tv.system.Diagnostics.appendHookLine(body)
                         else app.orchard.tv.system.Diagnostics.hookSnapshot = body
                     }
                     json(JSONObject().put("ok", true))
@@ -1439,7 +1440,10 @@ class PhoneServer private constructor(private val context: Context, private val 
         // 轮询比对不一致即可自行 reload 拉新包这份; prefs/saver 此前不带号, 前端比对被跳过。
         if (!o.has("ver")) o.put("ver", app.orchard.tv.BuildConfig.VERSION_CODE)
         if (!o.has("code")) o.put("code", app.orchard.tv.BuildConfig.VERSION_CODE)
-        return newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", o.toString())
+        return newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", o.toString()).apply {
+            addHeader("Cache-Control", "no-store, no-cache, must-revalidate")
+            addHeader("Pragma", "no-cache")
+        }
     }
 
     private fun text(status: Response.Status, msg: String) = newFixedLengthResponse(status, "text/plain; charset=utf-8", msg)

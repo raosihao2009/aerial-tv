@@ -209,7 +209,8 @@ fun ChannelFocusPreview(
                     mime.contains("av1") -> "av1"
                     else -> "avc"
                 }
-                DiagLog.i("直播预览: 视频轨 id=${source?.id} 编码=$codec mime=$mime codecs=${f.codecs ?: "-"} 码率=${f.bitrate} 尺寸=${f.width}x${f.height}")
+                val ci = f.colorInfo
+                DiagLog.i("直播预览: 视频轨 id=${source?.id} 编码=$codec mime=$mime codecs=${f.codecs ?: "-"} 码率=${f.bitrate} 尺寸=${f.width}x${f.height} 色域=${ci?.colorSpace ?: -1} 传输=${ci?.colorTransfer ?: -1} 范围=${ci?.colorRange ?: -1}")
             }
         }
     }
@@ -1836,7 +1837,7 @@ fun ChannelFocusPreview(
                         ((curBytes - hbLastBytes) * 8000.0 / (nowMs - hbLastBytesAt)).toLong() else -1L
                     hbLastBytes = curBytes
                     hbLastBytesAt = nowMs
-                    DiagLog.i("直播预览: 心跳快照 id=${s.id} liveOffset=$loText span=${span}ms live=${p.isCurrentMediaItemLive} proto=$proto file=$shortUri rendered=$rendered netKbps=$kbps " +
+                    DiagLog.i("直播预览: 心跳快照 id=${s.id} liveOffset=$loText span=${span}ms live=${p.isCurrentMediaItemLive} proto=$proto file=$shortUri rendered=$rendered bytes=$curBytes netKbps=$kbps " +
                         "loading=${st.loading} suspect=${suspectHeld.get()} reload=${reloadBusy.get()} recovering=${recovering.get()} " +
                         "stall=${stallBusy.get()} netWait=${netWaitBusy.get()} isLoading=${p.isLoading}")
                 } catch (t: Throwable) { }
@@ -2544,9 +2545,9 @@ private fun buildLiveMediaSource(
     return DefaultMediaSourceFactory(CountingDataSourceFactory(factory, bytes)).createMediaSource(item)
 }
 
-/** 委托给 [DefaultHttpDataSource], 仅在 read 成功返回时累加字节到共享计数器。 */
+/** 委托给底层数据源, 仅在 read 成功返回时累加字节到共享计数器。 */
 private class CountingDataSource(
-    private val delegate: androidx.media3.datasource.DefaultHttpDataSource,
+    private val delegate: androidx.media3.datasource.DataSource,
     private val bytes: java.util.concurrent.atomic.AtomicLong,
 ) : androidx.media3.datasource.DataSource {
     override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) =
@@ -2567,7 +2568,7 @@ private class CountingDataSourceFactory(
     private val bytes: java.util.concurrent.atomic.AtomicLong,
 ) : androidx.media3.datasource.DataSource.Factory {
     override fun createDataSource(): androidx.media3.datasource.DataSource =
-        CountingDataSource(delegate.createDataSource() as androidx.media3.datasource.DefaultHttpDataSource, bytes)
+        CountingDataSource(delegate.createDataSource(), bytes)
 }
 
 /**
