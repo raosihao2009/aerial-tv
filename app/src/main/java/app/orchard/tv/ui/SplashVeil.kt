@@ -690,6 +690,27 @@ class SplashVeil(context: Context, withVideo: Boolean = true) : FrameLayout(cont
     }
 }
 
+/**
+ * 把开屏那套静态视觉(渐变背景 + 品牌图标 + "Aerial" 字 + 底部提示)烤成一张位图,
+ * 供直播切源过渡幕复用: 烤图只做一次, 切换时零解码、零滞后。
+ * 开屏自己的提示仍是"桌面正在准备中"; 直播场景由调用方传"直播正在准备中"。
+ */
+internal fun bakeSplashBitmap(context: Context, hint: String, phase: Float = 0f): Bitmap? {
+    val dm = context.resources.displayMetrics
+    val w = dm.widthPixels
+    val h = dm.heightPixels
+    if (w <= 0 || h <= 0) return null
+    return runCatching {
+        val art = SplashArt(context)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        art.drawBackdrop(c, w.toFloat(), h.toFloat(), phase)
+        art.drawBrand(c, w.toFloat(), h.toFloat(), 1f)
+        art.drawHint(c, w.toFloat(), h.toFloat(), hint)
+        bmp
+    }.getOrNull()
+}
+
 object BootVeil {
     /** 每挂一次遮罩 +1: HomeScreen 里的揭罩轮询按它重启, 热启动也会重新跑一遍。 */
     var generation by mutableStateOf(0)

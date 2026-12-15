@@ -150,6 +150,12 @@ fun ChannelFocusPreview(
     // 用 Animatable 而不是 animateFloatAsState: "准备切换"那一刻要先把幕推到全黑再动表面,
     // 这个 await 只有 Animatable 给得了。换成状态驱动就没法保证切换瞬间一定不透明。
     val veil = remember { androidx.compose.animation.core.Animatable(0f) }
+    // 切源过渡幕复用开屏那套静态视觉: 渐变背景 + 品牌图标 + 字 + 底部"直播正在准备中"。
+    // 烤图只做一次(remember 住), 切换时零解码、零滞后; 烤不出来就回退纯黑幕。
+    val splashBmp = remember(context) {
+        runCatching { app.orchard.tv.ui.bakeSplashBitmap(context, "直播正在准备中") }.getOrNull()
+    }
+    val splashFrame = remember(splashBmp) { splashBmp?.asImageBitmap() }
     // 淡入 90ms / 淡出 240ms。淡入短是为了让"等白幕到位"这件事本身不至于让切换明显变慢。
     val veilInMs = 90
     val veilOutMs = 240
@@ -2099,11 +2105,16 @@ fun ChannelFocusPreview(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = veil.value }
-                    // 黑幕: 切源过渡用近黑(和 Palette.Background 一致), 像电视切台/电影转场的黑场;
-                    // 不用纯白, 大屏上每次切台闪一屏白太刺眼。遮盖旧帧/垫图靠的是不透明, 与颜色无关。
-                    .background(androidx.compose.ui.graphics.Color(0xFF000000)),
-            )
+                    .graphicsLayer { alpha = veil.value },
+            ) {
+                // 复用开屏烤图: 渐变背景 + 品牌图标 + 字 + 底部"直播正在准备中"; 烤不出来回退纯黑。
+                val frame = splashFrame
+                if (frame != null) {
+                    Image(frame, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                } else {
+                    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF000000)))
+                }
+            }
         }
         // 弹幕叠加层: 接 B 站直播弹幕, 叠在视频层之上; 开关/档位/屏蔽走 AerialSettings。
         DanmakuOverlay(source?.url)
