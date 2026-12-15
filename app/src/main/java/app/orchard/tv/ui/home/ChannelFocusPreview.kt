@@ -147,14 +147,12 @@ fun ChannelFocusPreview(
     // 黑/透壁纸的窗口(#896 三段空窗), 而且保 SV 锐度和消空窗本来就打架。改成一整块不透明的白:
     // 换源前快速推到全白, 新首帧落地后再淡回去 —— 中间那段无论黑屏、双层还是壁纸, 用户都看不到。
     // 与加载图的层次: 白幕在下, 加载图(HomeScreen 的 LiveLoadingOverlay)在上, 所以白底上浮着那张卡片。
-    var veilOn by remember { mutableStateOf(false) }
-    // 淡入给 90ms: 必须远快于一次取流/解码的耗时, 保证真正换源那一刻白幕早已完全不透明;
-    // 淡出给 240ms, 新画面直接显形会显得生硬。
-    val veilAlpha by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (veilOn) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(if (veilOn) 90 else 240),
-        label = "veilAlpha",
-    )
+    // 用 Animatable 而不是 animateFloatAsState: "准备切换"那一刻要先把白幕推到全白再动表面,
+    // 这个 await 只有 Animatable 给得了。换成状态驱动就没法保证切换瞬间一定不透明。
+    val veil = remember { androidx.compose.animation.core.Animatable(0f) }
+    // 淡入 90ms / 淡出 240ms。淡入短是为了让"等白幕到位"这件事本身不至于让切换明显变慢。
+    val veilInMs = 90
+    val veilOutMs = 240
     // toast 时序：每次 showToast 都自增, 即使文案相同也重置 4s 倒计时
     var toastTick by remember { mutableStateOf(0) }
     fun showToast(msg: String) {
@@ -306,7 +304,7 @@ fun ChannelFocusPreview(
         st.loading = on
         // 任何一条撤下遮罩的路径都把白幕一起收掉: 遮罩和白幕是同一次过渡的两半,
         // 漏关会留一整屏白, 比原来的黑屏更难看。
-        if (!on) veilOn = false
+        if (!on && veil.targetValue != 0f) scope.launch { veil.animateTo(0f, tween(veilOutMs)) }
         val p = player
         DiagLog.i(
             "直播预览: 遮罩${if (on) "挂上" else "撤下"} id=${source?.id ?: playingSourceId} 原因=$reason " +
@@ -667,8 +665,6 @@ fun ChannelFocusPreview(
             // 从卡住这一刻起就挂上直播加载图(那张转圈图), 一路换 URL 期间不撤,
             // 只有真出画面才撤; 期间任何播放器报错都不弹"地址可能失效"。
             setLoading(true, "原地重载")
-            // 原地重载等于把画面清空重来, 同一套白幕盖住中间那段黑。
-            if (!idleWallpaper) veilOn = true
             recovering.set(true)
             // 正常情况提示已由看门狗在"疑似卡住"时弹过; 只有播放器先报错、看门狗还没判定时
             // 才由这里补一次, 保证一次恢复只提示一条。
@@ -1058,9 +1054,6 @@ fun ChannelFocusPreview(
 
         // 加载遮罩：始终显示加载图, 直到新流就绪
         setLoading(true, "起流/切源")
-        // 切源开始就把白幕推上去: 淡入只用 90ms, 远快于取流+解码, 真正换表面那一刻必然已经全白。
-        // 待机(透壁纸)不铺白, 否则会把壁纸整个盖掉。
-        if (!idleWallpaper) veilOn = true
         // 新流起播期先置未就绪: 心跳兜底这段时间不判死, 交给起流超时与首帧观察, 避免起播慢被抢重载。
         st.ready = false
         // 首起播(冷启动/回到预览卡第一次, 还没有旧 player)与运行中切换分开计时:
@@ -1265,7 +1258,7 @@ fun ChannelFocusPreview(
                 frameShown = true
                 // 新画面已经在屏幕上了, 白幕可以退: 这里不等 setLoading, 因为遮罩可能因
                 // recovering/reloadBusy 被有意保留, 而白幕留着就是一整屏白, 比黑屏更糟。
-                veilOn = false
+                scope.launch { veil.animateTo(0f, tween(veilOutMs)) }
                 // 新流首帧已在 TV 上出画: 复位临时通路, 视图翻回 SurfaceView 直出。
                 transientTexture = false
                 // 挂起的比例此刻才上: 新画面已经在, 换成正确比例不会让旧画面被拉伸。
@@ -1579,12 +1572,21 @@ fun ChannelFocusPreview(
             if (old != null) {
                 DiagLog.i("直播预览: 切源释放旧播放器 并存=${System.currentTimeMillis() - switchEnteredAt}ms 旧=$oldName 新=${source.id}")
             }
+            // 白幕就在这一刻拉: 新流已经 READY, 下一步就要摘旧 player、换表面。
+            // 再早就是用户一点卡就铺白 —— 取流、探速、prepare 那段屏幕上明明还有旧画面,
+            // 提前白只会让人干等一块白; 再晚就来不及盖住换表面那一下。
+            // 首次起流(old == null)不铺: 那时屏幕上没有"要被替换的画面", 白幕纯属多余。
+            // await 到全白再往下走, 保证真正切换的瞬间一定是不透明的。
+            if (old != null && !idleWallpaper) veil.animateTo(1f, tween(veilInMs))
             old?.release()
             player = exo
             // 切源间隙翻到 TextureView: 新 TV 空纹理透明, 透出下层壁纸, 不让 SurfaceView 独立层
             // 在旧帧释放到新首帧之间填黑; 间隙垫图层一并隐藏。表面绑定交给下方 player/renderView
             // effect 跟着重建后的视图走; 首帧出画后 transientTexture 复位, 视图翻回 SurfaceView 直出。
-            transientTexture = true
+            // 白幕在的这条路上(用户选了 SV)不用翻: 中间那段已经被白盖死了, 翻了反而在首帧回调里
+            // 要把视图从 TV 重建回 SV, 新建的 SV 是空的, 白幕淡出那 240ms 恰好把它露出来 ——
+            // 看到的就是"淡出时冒出模糊图标"。同一个 SV 从头用到尾, release 后清空也只是白幕后面的事。
+            transientTexture = !AerialSettings.surfaceViewRender
             // 间隙就提前解码新源垫片(存 pending, 不盖当前), 首帧后提交; 翻回 SV 下层已有垫图。
             preloadPoster(source.id)
             // 新的一路从零开始算首帧; TextureView 通路此时仍挂着上一路末帧(不隐藏视频层)。
@@ -2044,11 +2046,11 @@ fun ChannelFocusPreview(
         // 黑屏/透壁纸只能靠一层不透明的白盖住; TextureView 在同一层里软件合成, 旧末帧一直留到新帧,
         // 过渡本身是连的, 再盖一块白就是多余的一闪。所以按用户选的渲染通路判断, 不看间隙临时通路。
         // 位置在播放器之上、加载图之下(加载图在 HomeScreen 的 LiveLoadingOverlay, 层次比整个组件都高)。
-        if (AerialSettings.surfaceViewRender && veilAlpha > 0.001f) {
+        if (AerialSettings.surfaceViewRender && veil.value > 0.001f) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = veilAlpha }
+                    .graphicsLayer { alpha = veil.value }
                     .background(androidx.compose.ui.graphics.Color.White),
             )
         }

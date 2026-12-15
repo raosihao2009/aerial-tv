@@ -1622,14 +1622,10 @@ fun HomeScreen(
                                 // Into the screensaver, the apps go left to right, sinking a little.
                                 // Opacity lives in the tile's own layers: another layer around it dropped
                                 // the focus zoom and rounded clip on Android 9 (issue #725).
-                                // 用 graphicsLayer 的 translationY 而不是 offset: offset 每帧改都是重新摆位
-                                // (layout + 重绘), 退场那 500ms 里二十张带图的卡片一起重画, AmLogic 的 GPU
-                                // 扛不住, 主线程就堵在 nSyncAndDrawFrame 上等 —— 6.5 的栈采样 24/40 全落在这里,
-                                // 220ms 的 pillAlpha 被整段吞掉(#897)。translationY 只是 layer 矩阵变换, 不重绘内容。
-                                // 而且只有真进屏保才下沉: BACK 隐藏 UI 只该淡出, 位置一律不动。
-                                .graphicsLayer {
-                                    translationY = (if (vm.screensaverVisible) saverFade() else 0f) * 18.dp.toPx()
-                                }
+                                // 6.6 曾把这里换成 graphicsLayer.translationY 想省掉每帧重排的开销,
+                                // 但同时把下沉限定成"只有真进屏保才做" —— BACK 隐藏 UI 于是只剩淡出,
+                                // 逐列错峰那套动作没了, 观感直接退化。动画优先, 原样回退。
+                                .offset { IntOffset(0, (saverFade() * 18.dp.toPx()).roundToInt()) }
                                 .then(
                                     if (index >= hiddenFrom) Modifier.graphicsLayer {
                                         alpha = (scroll.value / collapsePx * 2.5f).coerceIn(0f, 1f)
