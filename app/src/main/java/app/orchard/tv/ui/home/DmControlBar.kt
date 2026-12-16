@@ -322,6 +322,9 @@ internal fun DmControlBar(
                         focusRequester = dmLoading,
                         left = rightNeighbor,
                         down = downTo,
+                        // 与弹幕胶囊同一套可聚焦门控: 二级菜单关闭/浮层接管/退场窗口等隐藏态不进焦点树,
+                        // 否则残留的隐藏加载胶囊会被兜底重搜索中, 持焦却被透明压掉看不到白底, 归还又落空。
+                        enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
                         onFocusState = { focused ->
                             DiagLog.i("加载胶囊焦点: focused=$focused loading=$loading visible=$visible")
                             dmLoadingFocused = focused
@@ -671,6 +674,7 @@ private fun LoadingPill(
     focusRequester: FocusRequester,
     left: FocusRequester? = null,
     down: FocusRequester? = null,
+    enabled: Boolean = true,
     onFocusState: (Boolean) -> Unit = {},
 ) {
     val infinite = rememberInfiniteTransition(label = "load-spin")
@@ -682,6 +686,7 @@ private fun LoadingPill(
     )
     Pressable(
         onClick = {},
+        enabled = enabled,
         focusRequester = focusRequester,
         focusedScale = 1.08f,
         clipShape = RoundedCornerShape(999.dp),
