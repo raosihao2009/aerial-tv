@@ -615,7 +615,7 @@
   .dm-set .psld .sic { flex: none; width: 22px; height: 22px; display: grid; place-items: center; color: var(--secondary); }
   .dm-set .psld .sic svg { width: 18px; height: 18px; }
   .dm-set .prow .pbtn { width: 100%; }
-  /* 按钮排: 第一排(播放器上方)静音/自动播放/刷新; 播放器下方第一排发弹幕输入框, 再下一排弹幕开关/弹幕设置/电视端自沉浸。 */
+  /* 按钮排: 第一排(播放器上方)静音/自动播放/刷新; 播放器下方第一排发弹幕输入框, 再下一排弹幕开关/弹幕设置/自动沉浸（TV）。 */
   .live-stage .stage-row { display: flex; align-items: flex-start; gap: 6px; margin-top: 10px; padding: 0 2px; }
   .live-stage .stage-row.row-top { margin-top: 8px; margin-bottom: 10px; }
   .live-card .phead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 15px 16px 0; }
@@ -643,7 +643,7 @@
   .live-stage .meta-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
   .live-stage .mbtn[disabled] { cursor: default; }
   .live-stage .mbtn[disabled] .meta-btn, .live-stage .mbtn[disabled] .mlabel { opacity: .45; }
-  .live-stage .mlabel { font-size: 11px; line-height: 1; color: var(--secondary); white-space: nowrap; }
+  .live-stage .mlabel { font-size: 11px; line-height: 1; color: var(--secondary); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: center; }
   .live-stage .mbtn.on .meta-btn { background: var(--tint); color: #fff; }
   .live-stage .mbtn.on .mlabel { color: var(--tint); }
   .agrid .shelf { position: absolute; left: 4px; right: 4px; top: 4px; border-radius: 11px; background: var(--fill); pointer-events: none; }
@@ -982,7 +982,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1524;
+const PAGE_VER = 1525;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2037,7 +2037,7 @@ Object.assign(EXTRA.zh, {
   live_preview: '直播预览',
   danmaku: '弹幕显示',
   danmaku_settings: '弹幕设置',
-  auto_immersive: '电视端自沉浸',
+  auto_immersive: '自动沉浸（TV）',
   dm_top: '顶部可见',
   dm_bottom: '底部可见',
   dm_color: '彩色弹幕',
@@ -2104,7 +2104,7 @@ Object.assign(EXTRA.en, {
   live_preview: 'Live preview',
   danmaku: 'Show danmaku',
   danmaku_settings: 'Danmaku settings',
-  auto_immersive: 'Auto hide UI',
+  auto_immersive: 'Auto immersive (TV)',
   dm_top: 'Top visible',
   dm_bottom: 'Bottom visible',
   dm_color: 'Colored danmaku',
@@ -3607,7 +3607,7 @@ function renderLive() {
     refresh.btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v5h-5"/></svg>';
     refresh.wrap.onclick = e => { e.stopPropagation(); startPlayback(true); };
     rowTop.append(mute.wrap, auto.wrap, refresh.wrap);
-    // 第二排(播放器下方): 弹幕开关 / 弹幕设置 / 自沉浸。
+    // 第二排(播放器下方): 弹幕开关 / 弹幕设置 / 自动沉浸。
     const rowBottom = el('div', 'stage-row');
     // 弹幕开关: 接 B 站直播间弹幕; 未登录可看, 发送需登录。
     const dan = mkMetaBtn(t('danmaku'), false);
@@ -3621,7 +3621,7 @@ function renderLive() {
     const danSet = mkMetaBtn(t('danmaku_settings'));
     danSet.btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.3" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2.3" fill="currentColor" stroke="none"/><circle cx="8" cy="17" r="2.3" fill="currentColor" stroke="none"/></svg>';
     danSet.wrap.onclick = e => { e.stopPropagation(); openDmSettings(); };
-    // 自沉浸: 读电视端开关, 点击回写。
+    // 自动沉浸: 读电视端开关, 点击回写。
     let immOn = !!(state && state.autoImmersiveOn);
     const imm = mkMetaBtn(t('auto_immersive'));
     const svgImm = '<svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="3"/></svg>';

@@ -98,7 +98,7 @@ private val DmPillIconWidth = 46.dp
  * @param sourceUrl 当前源地址, 用于解析房间号。
  * @param controlCenterOpen 控制中心盖上来时按钮条一并隐藏。
  * @param downTo 按钮方向键 down 回当前卡片的 requester。
- * @param rightNeighbor 最右「自沉浸」按钮的右邻(一级菜单的控制中心胶囊)。
+ * @param rightNeighbor 最右「自动沉浸」按钮的右邻(一级菜单的控制中心胶囊)。
  */
 @Composable
 internal fun DmControlBar(
@@ -283,7 +283,7 @@ internal fun DmControlBar(
                     }
                     DmPill(
                         glyph = Glyph.AutoImmersive,
-                        label = "自沉浸",
+                        label = "自动沉浸",
                         trailing = if (AerialSettings.autoImmersiveOn) "开" else "关",
                         switchOn = AerialSettings.autoImmersiveOn,
                         focusRequester = dmAutoImmersive,
@@ -631,13 +631,13 @@ private fun DmPill(
                 .background(bg, RoundedCornerShape(999.dp))
                 .height(34.dp)
                 .width(if (wide) DmPillSelectedWidth else DmPillIconWidth)
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         ) {
             // 开关类按钮: 主图标不变, 右下角一枚状态色小点(开绿/关红)。
             Box {
-                GlyphIcon(glyph, fg, 17.dp)
+                GlyphIcon(glyph, fg, 16.dp)
                 if (switchOn != null) {
                     Box(
                         Modifier
