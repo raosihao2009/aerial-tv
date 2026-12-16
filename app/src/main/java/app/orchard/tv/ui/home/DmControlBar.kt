@@ -169,6 +169,8 @@ internal fun DmControlBar(
     val reqSpeed = remember { FocusRequester() }
     val reqBlock = List(4) { remember { FocusRequester() } }
     val dmLoading = remember { FocusRequester() }
+    // 加载胶囊当前是否持焦; 加载结束时据此把焦点归还控制中心胶囊, 避免节点摘除后焦点悬空重搜。
+    var dmLoadingFocused by remember { mutableStateOf(false) }
     // 设置胶囊在根 Box 的中心 x / 底 y(px), 浮层据此把窗口中点对齐胶囊。
     var settingsCenterX by remember { mutableStateOf(0f) }
     var settingsBottom by remember { mutableStateOf(0f) }
@@ -185,6 +187,14 @@ internal fun DmControlBar(
         // 发弹幕墙关闭后焦点归还发弹幕按钮, 与设置浮层关闭回设置按钮同一套;
         // 否则弹窗退场后焦点悬空, Compose 重搜会落到卡片或弹幕开关胶囊上。
         if (!showSend && visible) runCatching { dmSend.requestFocus() }
+    }
+    var prevLoading by remember { mutableStateOf(loading) }
+    LaunchedEffect(loading) {
+        // 加载结束(胶囊即将摘除)且焦点仍在加载胶囊: 显式归还控制中心胶囊, 避免焦点悬空被兜底重搜。
+        if (prevLoading && !loading && dmLoadingFocused) {
+            runCatching { rightNeighbor?.requestFocus() }
+        }
+        prevLoading = loading
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -306,6 +316,7 @@ internal fun DmControlBar(
                         focusRequester = dmLoading,
                         left = rightNeighbor,
                         down = downTo,
+                        onFocusState = { dmLoadingFocused = it },
                     )
                 }
             }
@@ -650,6 +661,7 @@ private fun LoadingPill(
     focusRequester: FocusRequester,
     left: FocusRequester? = null,
     down: FocusRequester? = null,
+    onFocusState: (Boolean) -> Unit = {},
 ) {
     val infinite = rememberInfiniteTransition(label = "load-spin")
     val angle by infinite.animateFloat(
@@ -664,6 +676,7 @@ private fun LoadingPill(
         focusedScale = 1.08f,
         clipShape = RoundedCornerShape(999.dp),
         label = stringResource(R.string.st_live_loading_pill),
+        onFocusState = onFocusState,
         modifier = Modifier.focusProperties {
             up = FocusRequester.Cancel
             this.left = left ?: FocusRequester.Cancel

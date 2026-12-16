@@ -599,10 +599,17 @@
     background: var(--accent, #2e7df6); color: #fff; font-size: 14px; font-weight: 600; }
   .live-stage .dm-send button:disabled { opacity: .45; }
   .live-stage .dm-send input:disabled { opacity: .45; cursor: not-allowed; }
+  .live-stage .dm-send input:focus { outline: none; border-color: var(--tint); }
   .live-stage .dm-err { margin-top: 6px; font-size: 12px; color: #e5484d; min-height: 16px; }
-  /* 按钮排: 第一排(播放器上方)静音/自动播放/刷新; 第二排(播放器下方)弹幕开关/弹幕设置/自沉浸。 */
+  /* 弹幕设置弹层: 滑块行 + 静态弹幕 chip。 */
+  .dm-set .dm-slider { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+  .dm-set .sl-label { flex: 1; min-width: 0; font-size: 15px; color: var(--label); }
+  .dm-set .sl-val { flex: none; width: 52px; text-align: right; font-size: 13px; color: var(--secondary); }
+  .dm-set input[type=range] { flex: 1; min-width: 0; accent-color: var(--tint); }
+  .dm-set .dm-chiprow { display: flex; gap: 8px; padding: 0 12px 12px; }
+  /* 按钮排: 第一排(播放器上方)静音/自动播放/刷新; 播放器下方第一排发弹幕输入框, 再下一排弹幕开关/弹幕设置/电视端自沉浸。 */
   .live-stage .stage-row { display: flex; align-items: flex-start; gap: 6px; margin-top: 10px; padding: 0 2px; }
-  .live-stage .stage-row.row-top { margin-top: 8px; }
+  .live-stage .stage-row.row-top { margin-top: 8px; margin-bottom: 10px; }
   .live-card .phead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 15px 16px 0; }
   .live-card .phead .live-title { font-size: 17px; font-weight: 600; color: var(--label); flex: none; }
   .live-card .phead .live-meta { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
@@ -967,7 +974,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1518;
+const PAGE_VER = 1519;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2022,14 +2029,17 @@ Object.assign(EXTRA.zh, {
   live_preview: '直播预览',
   danmaku: '弹幕',
   danmaku_settings: '弹幕设置',
-  auto_immersive: '自沉浸',
-  dm_top: '顶部弹幕',
-  dm_bottom: '底部弹幕',
+  auto_immersive: '电视端自沉浸',
+  dm_top: '顶部可见',
+  dm_bottom: '底部可见',
   dm_color: '彩色弹幕',
+  dm_area: '显示区域',
+  dm_opacity: '不透明度',
+  dm_font: '字体大小',
   dm_speed: '弹幕速度',
-  dm_s1: '慢', dm_s2: '较慢', dm_s3: '标准', dm_s4: '较快', dm_s5: '快',
+  dm_s1: '极慢', dm_s2: '较慢', dm_s3: '适中', dm_s4: '较快', dm_s5: '极快',
   danmaku_placeholder: '发一条弹幕…',
-  danmaku_login: '请先在电视端扫码登录 B 站账号',
+  danmaku_login: '请先登录 B 站账号',
   live_quality_login: '登录 B 站账号后即可调整直播画质，当前暂不可用。',
   send: '发送',
   sheet_name_h: '卡片名称',
@@ -2086,13 +2096,16 @@ Object.assign(EXTRA.en, {
   danmaku: 'Danmaku',
   danmaku_settings: 'Danmaku settings',
   auto_immersive: 'Auto hide UI',
-  dm_top: 'Top danmaku',
-  dm_bottom: 'Bottom danmaku',
+  dm_top: 'Top visible',
+  dm_bottom: 'Bottom visible',
   dm_color: 'Colored danmaku',
+  dm_area: 'Area',
+  dm_opacity: 'Opacity',
+  dm_font: 'Font size',
   dm_speed: 'Speed',
-  dm_s1: 'Slow', dm_s2: 'Medium slow', dm_s3: 'Normal', dm_s4: 'Medium fast', dm_s5: 'Fast',
+  dm_s1: 'Very slow', dm_s2: 'Slow', dm_s3: 'Normal', dm_s4: 'Fast', dm_s5: 'Very fast',
   danmaku_placeholder: 'Say something…',
-  danmaku_login: 'Log in to Bilibili on the TV first',
+  danmaku_login: 'Log in to your Bilibili account',
   live_quality_login: 'Log in to your Bilibili account to adjust quality.',
   send: 'Send',
   sheet_name_h: 'Card name',
@@ -2531,37 +2544,40 @@ function dmPostSetting(key, value) {
   const fd = new URLSearchParams({ key: key, value: value, on: value === '1' ? '1' : '0' });
   fetch(base + 'api/setting', { method: 'POST', body: fd });
 }
-/* 弹幕设置弹层: 顶部/底部/彩色屏蔽开关 + 速度五档。on 表示该类弹幕可见(未屏蔽)。 */
+/* 弹幕设置弹层: 显示区域/不透明度/字体大小/速度滑块 + 静态弹幕顶部/底部可见 chip, 口径对齐电视端。 */
 function openDmSettings() {
   openSheet(body => {
     body.appendChild(el('h3', '', t('danmaku_settings')));
-    const toggleRow = (label, on, onChange) => {
-      const row = el('div', 'item');
-      row.appendChild(el('span', 'txt', label));
-      const sw = el('input', 'switch'); sw.type = 'checkbox'; sw.checked = on;
-      sw.onchange = () => onChange(sw.checked);
-      row.appendChild(sw);
-      return row;
+    const areas = [10, 25, 50, 75, 100];
+    const speedNames = [t('dm_s1'), t('dm_s2'), t('dm_s3'), t('dm_s4'), t('dm_s5')];
+    const wrap = el('div', 'dm-set');
+    const slider = (label, min, max, step, val, fmt, onInput) => {
+      const row = el('div', 'dm-slider');
+      const lab = el('span', 'sl-label', label);
+      const inp = el('input'); inp.type = 'range'; inp.min = min; inp.max = max; inp.step = step; inp.value = val;
+      const v = el('span', 'sl-val', fmt(Number(inp.value)));
+      inp.oninput = () => { v.textContent = fmt(Number(inp.value)); onInput(Number(inp.value)); };
+      row.appendChild(lab); row.appendChild(inp); row.appendChild(v);
+      wrap.appendChild(row);
     };
-    const rows = el('div', 'list');
-    rows.appendChild(toggleRow(t('dm_top'), !dmPrefBool('danmakuBlockTop', false), v => dmPostSetting('danmakuBlockTop', v ? '0' : '1')));
-    rows.appendChild(toggleRow(t('dm_bottom'), !dmPrefBool('danmakuBlockBottom', false), v => dmPostSetting('danmakuBlockBottom', v ? '0' : '1')));
-    rows.appendChild(toggleRow(t('dm_color'), !dmPrefBool('danmakuBlockColor', false), v => dmPostSetting('danmakuBlockColor', v ? '0' : '1')));
-    body.appendChild(rows);
-    const speedCard = el('div', 'list pcard');
-    speedCard.appendChild(el('div', 'ptitle', t('dm_speed')));
-    const prows = el('div', 'prow cols-3');
-    const speeds = [1, 2, 3, 4, 5];
-    const names = [t('dm_s1'), t('dm_s2'), t('dm_s3'), t('dm_s4'), t('dm_s5')];
-    const cur = dmPrefInt('danmakuSpeed', 3);
-    speeds.forEach((sv, i) => {
-      const b = el('button', 'pbtn', names[i]); b.type = 'button';
-      b.setAttribute('aria-checked', String(cur === sv));
-      b.onclick = () => dmPostSetting('danmakuSpeed', String(sv));
-      prows.appendChild(b);
-    });
-    speedCard.appendChild(prows);
-    body.appendChild(speedCard);
+    const curArea = dmPrefInt('danmakuArea', 25);
+    let areaIdx = Math.max(0, areas.indexOf(curArea));
+    if (areaIdx < 0) areaIdx = 1;
+    slider(t('dm_area'), 0, 4, 1, areaIdx, i => areas[i] + '%', i => dmPostSetting('danmakuArea', String(areas[i])));
+    slider(t('dm_opacity'), 20, 100, 1, dmPrefInt('danmakuOpacity', 80), v => v + '%', v => dmPostSetting('danmakuOpacity', String(v)));
+    slider(t('dm_font'), 50, 200, 1, dmPrefInt('danmakuFont', 100), v => v + '%', v => dmPostSetting('danmakuFont', String(v)));
+    slider(t('dm_speed'), 1, 5, 1, dmPrefInt('danmakuSpeed', 3), v => speedNames[v - 1], v => dmPostSetting('danmakuSpeed', String(v)));
+    const chiprow = el('div', 'dm-chiprow');
+    const chip = (label, visible, onToggle) => {
+      const b = el('button', 'pbtn', label); b.type = 'button';
+      b.setAttribute('aria-checked', String(visible));
+      b.onclick = () => onToggle(!visible);
+      chiprow.appendChild(b);
+    };
+    chip(t('dm_top'), !dmPrefBool('danmakuBlockTop', false), v => dmPostSetting('danmakuBlockTop', v ? '0' : '1'));
+    chip(t('dm_bottom'), !dmPrefBool('danmakuBlockBottom', false), v => dmPostSetting('danmakuBlockBottom', v ? '0' : '1'));
+    wrap.appendChild(chiprow);
+    body.appendChild(wrap);
   });
 }
 /* 壳解析回传的可播候选池与当前试播下标; 起流失败向后换路。 */
@@ -3582,8 +3598,8 @@ function renderLive() {
     dmSend.append(dmInput, dmSendBtn);
     stage.appendChild(rowTop);
     stage.appendChild(stageBox);
-    stage.appendChild(rowBottom);
     stage.appendChild(dmSend);
+    stage.appendChild(rowBottom);
     stage.appendChild(dmErr);
     card.appendChild(stage);
     if (playingSrc.bili !== false && playingSrc.status !== 0) {
