@@ -620,9 +620,12 @@ private fun DmPill(
         val active = state.focused || lit || heldFocused
         // 宽槽: 选中态或常驻文字的弹幕开关; 窄槽: 其余未选中只留图标。
         val wide = active || labelAlways
+        // 失焦方向白底瞬时褪去(tween 0), 与同帧移除的文字一起消失, 不留"白底还在、文字已没"的残留;
+        // 聚焦方向保留 160ms EaseOut 渐显, 亮起仍柔和。
         val bg by animateColorAsState(
             if (active) Palette.Focus else Palette.FillStronger,
-            tween(160, easing = Motion.EaseOut), label = "dm-pill-bg",
+            animationSpec = if (active) tween(160, easing = Motion.EaseOut) else tween(0),
+            label = "dm-pill-bg",
         )
         val fg = if (active) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
         Row(
