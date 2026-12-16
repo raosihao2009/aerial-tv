@@ -101,15 +101,41 @@ object BiliLiveApi {
     fun anchorName(roomId: Long): String? =
         infoNode(roomId)?.optString("uname")?.takeIf { it.isNotBlank() }
 
+    /** 主播 UID: get_anchor_in_room 的 info.uid(匿名可用); 取不到返回 null。 */
+    private fun anchorUid(roomId: Long): Long? = runCatching {
+        val api = "https://api.live.bilibili.com/live_user/v1/UserInfo/get_anchor_in_room?roomid=$roomId"
+        val body = getBody(api) ?: return@runCatching null
+        JSONObject(body).optJSONObject("data")?.optJSONObject("info")
+            ?.optLong("uid").takeIf { it != 0L }
+    }.getOrNull()
+
+    /** getRoomInfoOld(按 mid)返回的 data.cover: 匿名可用, 即主播后台设置的横版封面。 */
+    private fun coverByOld(uid: Long): String? = runCatching {
+        val api = "https://api.live.bilibili.com/room/v1/Room/getRoomInfoOld?mid=$uid"
+        val body = getBody(api) ?: return@runCatching null
+        JSONObject(body).optJSONObject("data")?.optString("cover")
+            ?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+
     /**
-     * 房间封面 URL: getInfoByRoom 的 data.room_info.cover(兼容 cover_url)。
-     * 即主播在直播间后台设置的那张横版封面; 缺字段/风控返回 null。
+     * 房间封面 URL: 优先走匿名可用的 getRoomInfoOld(先 anchor_in_room 换 uid);
+     * 再备 getInfoByRoom 的 room_info.cover(兼容 cover_url)。缺字段/风控返回 null。
      */
-    fun roomCover(roomId: Long): String? =
-        roomInfoNode(roomId)?.let { ri ->
+    fun roomCover(roomId: Long): String? {
+        // 一路: 匿名可用的 getRoomInfoOld(先 anchor_in_room 换 uid)。
+        val uid = anchorUid(roomId)
+        if (uid != null) {
+            coverByOld(uid)?.let { return it }
+            app.orchard.tv.system.DiagLog.i("封面: getRoomInfoOld 无封面 room=$roomId uid=$uid")
+        } else {
+            app.orchard.tv.system.DiagLog.i("封面: anchor_in_room 未取到 uid room=$roomId")
+        }
+        // 备用: getInfoByRoom 的 room_info.cover(兼容 cover_url)。
+        return roomInfoNode(roomId)?.let { ri ->
             ri.optString("cover").takeIf { it.isNotBlank() }
                 ?: ri.optString("cover_url").takeIf { it.isNotBlank() }
         }
+    }
 
     /** getInfoByRoom 的 data.room_info 节点; 风控/缺房返回 null。 */
     private fun roomInfoNode(roomId: Long): JSONObject? = runCatching {
