@@ -165,8 +165,8 @@ fun ChannelFocusPreview(
     val splashFrame = remember(splashBmp) { splashBmp?.asImageBitmap() }
     // 幕布底图优先取新源房间封面(轮询阶段已预热落盘); 没有再退回开屏烤图, 最后黑幕。
     // 封面按当前源 id 归属, 不会露出上一路的封面。仅在"直播封面"过渡模式下解码, 默认模式不解封面。
-    val coverFrame = remember(source?.id, AerialSettings.transitionMode) {
-        if (AerialSettings.transitionMode == AerialSettings.TransitionMode.Cover) {
+    val coverFrame = remember(source?.id, AerialSettings.effectiveTransitionMode) {
+        if (AerialSettings.effectiveTransitionMode == AerialSettings.TransitionMode.Cover) {
             source?.id?.let { sid ->
                 runCatching { app.orchard.tv.apps.LiveAvatar.coverFile(context, sid) }.getOrNull()
                     ?.takeIf { it.exists() }
@@ -2138,7 +2138,7 @@ fun ChannelFocusPreview(
                     .graphicsLayer { alpha = veil.value },
             ) {
                 // 底图优先级: 封面模式取新源房间封面原图(取不到退回烤图), 默认模式直接用烤图; 封面不做压暗/模糊处理, 直接铺满。
-                val frame = when (AerialSettings.transitionMode) {
+                val frame = when (AerialSettings.effectiveTransitionMode) {
                     AerialSettings.TransitionMode.Cover -> coverFrame ?: splashFrame
                     AerialSettings.TransitionMode.Default -> splashFrame
                 }

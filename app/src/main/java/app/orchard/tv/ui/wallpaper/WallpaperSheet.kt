@@ -654,7 +654,8 @@ private fun LiveSection(biliMirror: BiliMirror) {
                             AerialSettings.TransitionMode.Default to R.string.st_live_transition_default,
                             AerialSettings.TransitionMode.Cover to R.string.st_live_transition_cover,
                         ),
-                        AerialSettings.transitionMode, AerialSettings::chooseTransitionMode,
+                        if (loggedIn) AerialSettings.transitionMode else AerialSettings.TransitionMode.Default,
+                        AerialSettings::chooseTransitionMode,
                         enabled = loggedIn,
                     )
                 },

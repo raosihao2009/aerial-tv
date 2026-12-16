@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import android.os.SystemClock
 import app.orchard.tv.apps.IconLibrary
+import app.orchard.tv.apps.BiliAccount
 import app.orchard.tv.guard.GuardSetup
 import app.orchard.tv.system.DeviceClass
 import app.orchard.tv.wallpaper.AerialQuality
@@ -96,6 +97,10 @@ object AerialSettings {
      */
     enum class TransitionMode { Default, Cover }
     var transitionMode by mutableStateOf(TransitionMode.Default); private set
+
+    /** 实际生效的过渡幕: 未登录被锁定时一律回默认烤图幕, 不按旧存的 Cover 去取封面幕。 */
+    val effectiveTransitionMode: TransitionMode
+        get() = if (BiliAccount.loggedIn) transitionMode else TransitionMode.Default
 
     /**
      * 直播预览视频层: true=SurfaceView(独立视频层硬件直出, 画面更锐, 对齐 BT/官方 PlayerView);

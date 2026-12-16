@@ -168,6 +168,7 @@ internal fun DmControlBar(
     val reqFont = remember { FocusRequester() }
     val reqSpeed = remember { FocusRequester() }
     val reqBlock = List(4) { remember { FocusRequester() } }
+    val dmLoading = remember { FocusRequester() }
     // 设置胶囊在根 Box 的中心 x / 底 y(px), 浮层据此把窗口中点对齐胶囊。
     var settingsCenterX by remember { mutableStateOf(0f) }
     var settingsBottom by remember { mutableStateOf(0f) }
@@ -301,7 +302,11 @@ internal fun DmControlBar(
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                     },
                 ) {
-                    LoadingPill()
+                    LoadingPill(
+                        focusRequester = dmLoading,
+                        left = rightNeighbor,
+                        down = downTo,
+                    )
                 }
             }
         }
@@ -637,13 +642,15 @@ private fun DmPill(
 }
 
 /**
- * 直播加载指示胶囊: 与顶部按钮同款宽槽(112dp), 不可聚焦、不可点。
- * 旋转环 + 加载中文案, 常驻宽槽; 沉浸隐藏时其余按钮淡出, 它仍留在右上原位。
- * 底色用绿色, 与其余顶部按钮(FillStronger/Focus)区分开。
+ * 直播加载指示胶囊: 与顶部按钮同款配色, 可聚焦 —— 持焦白底深字, 未持焦半透明深灰底白字。
+ * 旋转环 + 「直播加载中」文案; 沉浸隐藏时其余按钮淡出, 它仍留在右上原位。
  */
 @Composable
-private fun LoadingPill(modifier: Modifier = Modifier) {
-    val fg = Palette.OnFocus
+private fun LoadingPill(
+    focusRequester: FocusRequester,
+    left: FocusRequester? = null,
+    down: FocusRequester? = null,
+) {
     val infinite = rememberInfiniteTransition(label = "load-spin")
     val angle by infinite.animateFloat(
         initialValue = 0f,
@@ -651,34 +658,54 @@ private fun LoadingPill(modifier: Modifier = Modifier) {
         animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
         label = "load-spin-angle",
     )
-    Row(
-        modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(Palette.Green, RoundedCornerShape(999.dp))
-            .height(34.dp)
-            .width(DmPillSelectedWidth)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-    ) {
-        Canvas(Modifier.size(17.dp)) {
-            val stroke = 1.5.dp.toPx()
-            val d = size.minDimension - stroke
-            drawArc(
-                color = fg,
-                startAngle = angle,
-                sweepAngle = 270f,
-                useCenter = false,
-                style = Stroke(stroke),
-                topLeft = Offset(stroke / 2, stroke / 2),
-                size = Size(d, d),
+    Pressable(
+        onClick = {},
+        focusRequester = focusRequester,
+        focusedScale = 1.08f,
+        clipShape = RoundedCornerShape(999.dp),
+        label = stringResource(R.string.st_live_loading_pill),
+        modifier = Modifier.focusProperties {
+            up = FocusRequester.Cancel
+            this.left = left ?: FocusRequester.Cancel
+            right = FocusRequester.Cancel
+            this.down = down ?: FocusRequester.Cancel
+        },
+    ) { state ->
+        val active = state.focused
+        val bg by animateColorAsState(
+            if (active) Palette.Focus else Palette.FillStronger,
+            tween(160, easing = Motion.EaseOut), label = "load-pill-bg",
+        )
+        val fg = if (active) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(bg, RoundedCornerShape(999.dp))
+                .height(34.dp)
+                .width(132.dp)
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        ) {
+            Canvas(Modifier.size(17.dp)) {
+                val stroke = 1.5.dp.toPx()
+                val d = size.minDimension - stroke
+                drawArc(
+                    color = fg,
+                    startAngle = angle,
+                    sweepAngle = 270f,
+                    useCenter = false,
+                    style = Stroke(stroke),
+                    topLeft = Offset(stroke / 2, stroke / 2),
+                    size = Size(d, d),
+                )
+            }
+            BasicText(
+                stringResource(R.string.st_live_loading_pill),
+                style = Type.Callout.copy(color = fg),
+                softWrap = false,
+                maxLines = 1,
             )
         }
-        BasicText(
-            stringResource(R.string.st_live_loading_pill),
-            style = Type.Callout.copy(color = fg),
-            softWrap = false,
-            maxLines = 1,
-        )
     }
 }

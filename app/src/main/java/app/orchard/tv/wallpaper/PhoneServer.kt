@@ -319,6 +319,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                             else { onMain { AerialSettings.choosePhotoMinutes(m); Wallpapers.rotateIfDue() }; true }
                         }
                         "danmakuOn" -> { onMain { AerialSettings.chooseDanmakuOn(on) }; true }
+                        "autoImmersiveOn" -> { onMain { AerialSettings.chooseAutoImmersiveOn(on) }; true }
                         "danmakuBlockTop" -> { onMain { AerialSettings.chooseDanmakuBlockTop(on) }; true }
                         "danmakuBlockBottom" -> { onMain { AerialSettings.chooseDanmakuBlockBottom(on) }; true }
                         "danmakuBlockColor" -> { onMain { AerialSettings.chooseDanmakuBlockColor(on) }; true }
@@ -828,6 +829,7 @@ class PhoneServer private constructor(private val context: Context, private val 
             .put("danmakuBlockBottom", AerialSettings.danmakuBlockBottom)
             .put("danmakuBlockColor", AerialSettings.danmakuBlockColor)
             .put("danmakuBlockWords", JSONArray().apply { AerialSettings.danmakuBlockWords.forEach { put(it) } })
+            .put("autoImmersiveOn", AerialSettings.autoImmersiveOn)
             .put("wallpapers", list)
             .put("apps", JSONArray().apply {
                 // Pinned inputs first, then apps by the name Home shows. [default] is the name a
@@ -1196,11 +1198,13 @@ class PhoneServer private constructor(private val context: Context, private val 
 
     private fun liveFrame(idRaw: String): Response {
         val id = idRaw.substringBefore('?')
-        // 流帧快照只有 TextureView 通路抓得到; 选 SurfaceView 时退回预生成的图标模糊垫图。
+        // 垫图优先房间封面原图; 流帧快照仅 TextureView 通路抓得到, 再退回预生成的模糊垫图。
         runCatching { app.orchard.tv.apps.LiveAvatar.ensureBlur(context, id) }
+        val cover = app.orchard.tv.apps.LiveAvatar.coverFile(context, id).takeIf { it.exists() }
         val snapshot = if (AerialSettings.surfaceViewRender) null
         else app.orchard.tv.apps.LiveAvatar.frameFile(context, id).takeIf { it.exists() }
-        val file = snapshot
+        val file = cover
+            ?: snapshot
             ?: app.orchard.tv.apps.LiveAvatar.blurFile(context, id).takeIf { it.exists() }
             ?: return text(Response.Status.NOT_FOUND, "")
         val bytes = file.readBytes()

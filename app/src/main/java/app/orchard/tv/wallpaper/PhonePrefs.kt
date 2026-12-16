@@ -176,7 +176,7 @@ object PhonePrefs {
                         "liveTransition", "seg", s(R.string.st_live_transition),
                         if (BiliAccount.loggedIn) s(R.string.st_live_transition_hint)
                         else s(R.string.st_live_transition_locked_hint),
-                        AerialSettings.transitionMode.name.lowercase(),
+                        if (BiliAccount.loggedIn) AerialSettings.transitionMode.name.lowercase() else "default",
                         listOf(
                             "default" to s(R.string.st_live_transition_default), "cover" to s(R.string.st_live_transition_cover),
                         ),

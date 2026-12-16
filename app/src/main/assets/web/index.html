@@ -591,8 +591,8 @@
   .live-stage .dm-item { position: absolute; left: 100%; white-space: nowrap; font-weight: 500;
     text-shadow: 0 1px 2px rgba(0,0,0,.8), 0 0 4px rgba(0,0,0,.5); will-change: transform; }
   .live-stage .dm-item.dm-top, .live-stage .dm-item.dm-bottom { left: 8px; }
-  /* 弹幕发送条: 输入框 + 发送钮, 收在 stage-meta 下方。 */
-  .live-stage .dm-send { display: flex; gap: 8px; margin-top: 8px; }
+  /* 弹幕发送条: 输入框 + 发送钮, 第三排(播放器下方)。 */
+  .live-stage .dm-send { display: flex; gap: 8px; margin-top: 10px; }
   .live-stage .dm-send input { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border-radius: 10px;
     border: 1px solid var(--sep); background: var(--fill); color: var(--label); font-size: 14px; }
   .live-stage .dm-send button { flex: none; height: 38px; padding: 0 16px; border-radius: 10px; border: 0;
@@ -600,8 +600,9 @@
   .live-stage .dm-send button:disabled { opacity: .45; }
   .live-stage .dm-send input:disabled { opacity: .45; cursor: not-allowed; }
   .live-stage .dm-err { margin-top: 6px; font-size: 12px; color: #e5484d; min-height: 16px; }
-  /* 播放器下方一行: 居左名称+直播标, 居右声音/弹幕按钮。 */
-  .live-stage .stage-meta { display: flex; align-items: center; margin-top: 10px; padding: 0 2px; }
+  /* 按钮排: 第一排(播放器上方)静音/自动播放/刷新; 第二排(播放器下方)弹幕开关/弹幕设置/自沉浸。 */
+  .live-stage .stage-row { display: flex; align-items: flex-start; gap: 6px; margin-top: 10px; padding: 0 2px; }
+  .live-stage .stage-row.row-top { margin-top: 8px; }
   .live-card .phead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 15px 16px 0; }
   .live-card .phead .live-title { font-size: 17px; font-weight: 600; color: var(--label); flex: none; }
   .live-card .phead .live-meta { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
@@ -622,7 +623,6 @@
   .live-card .phead .stage-name .live-dot.off { background: #FF3B30; }
   /* 标题与说明的间距对齐普通卡片 ptitle+pdesc(上间距 6px), 不用通用 psub 的 14px。 */
   .live-card .psub { padding: 6px 16px 2px; }
-  .live-stage .meta-right { flex: 1; display: flex; align-items: flex-start; }
   .live-stage .mbtn { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 5px; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .live-stage .meta-btn { width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--fill); color: var(--label); display: grid; place-items: center; cursor: pointer; }
   .live-stage .meta-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
@@ -967,7 +967,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1517;
+const PAGE_VER = 1518;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2021,6 +2021,13 @@ Object.assign(EXTRA.zh, {
   live_grid_h: '直播卡片',
   live_preview: '直播预览',
   danmaku: '弹幕',
+  danmaku_settings: '弹幕设置',
+  auto_immersive: '自沉浸',
+  dm_top: '顶部弹幕',
+  dm_bottom: '底部弹幕',
+  dm_color: '彩色弹幕',
+  dm_speed: '弹幕速度',
+  dm_s1: '慢', dm_s2: '较慢', dm_s3: '标准', dm_s4: '较快', dm_s5: '快',
   danmaku_placeholder: '发一条弹幕…',
   danmaku_login: '请先在电视端扫码登录 B 站账号',
   live_quality_login: '登录 B 站账号后即可调整直播画质，当前暂不可用。',
@@ -2077,6 +2084,13 @@ Object.assign(EXTRA.en, {
   live_grid_h: 'Live cards',
   live_preview: 'Live preview',
   danmaku: 'Danmaku',
+  danmaku_settings: 'Danmaku settings',
+  auto_immersive: 'Auto hide UI',
+  dm_top: 'Top danmaku',
+  dm_bottom: 'Bottom danmaku',
+  dm_color: 'Colored danmaku',
+  dm_speed: 'Speed',
+  dm_s1: 'Slow', dm_s2: 'Medium slow', dm_s3: 'Normal', dm_s4: 'Medium fast', dm_s5: 'Fast',
   danmaku_placeholder: 'Say something…',
   danmaku_login: 'Log in to Bilibili on the TV first',
   live_quality_login: 'Log in to your Bilibili account to adjust quality.',
@@ -2516,6 +2530,39 @@ function dmAreaFraction() {
 function dmPostSetting(key, value) {
   const fd = new URLSearchParams({ key: key, value: value, on: value === '1' ? '1' : '0' });
   fetch(base + 'api/setting', { method: 'POST', body: fd });
+}
+/* 弹幕设置弹层: 顶部/底部/彩色屏蔽开关 + 速度五档。on 表示该类弹幕可见(未屏蔽)。 */
+function openDmSettings() {
+  openSheet(body => {
+    body.appendChild(el('h3', '', t('danmaku_settings')));
+    const toggleRow = (label, on, onChange) => {
+      const row = el('div', 'item');
+      row.appendChild(el('span', 'txt', label));
+      const sw = el('input', 'switch'); sw.type = 'checkbox'; sw.checked = on;
+      sw.onchange = () => onChange(sw.checked);
+      row.appendChild(sw);
+      return row;
+    };
+    const rows = el('div', 'list');
+    rows.appendChild(toggleRow(t('dm_top'), !dmPrefBool('danmakuBlockTop', false), v => dmPostSetting('danmakuBlockTop', v ? '0' : '1')));
+    rows.appendChild(toggleRow(t('dm_bottom'), !dmPrefBool('danmakuBlockBottom', false), v => dmPostSetting('danmakuBlockBottom', v ? '0' : '1')));
+    rows.appendChild(toggleRow(t('dm_color'), !dmPrefBool('danmakuBlockColor', false), v => dmPostSetting('danmakuBlockColor', v ? '0' : '1')));
+    body.appendChild(rows);
+    const speedCard = el('div', 'list pcard');
+    speedCard.appendChild(el('div', 'ptitle', t('dm_speed')));
+    const prows = el('div', 'prow cols-3');
+    const speeds = [1, 2, 3, 4, 5];
+    const names = [t('dm_s1'), t('dm_s2'), t('dm_s3'), t('dm_s4'), t('dm_s5')];
+    const cur = dmPrefInt('danmakuSpeed', 3);
+    speeds.forEach((sv, i) => {
+      const b = el('button', 'pbtn', names[i]); b.type = 'button';
+      b.setAttribute('aria-checked', String(cur === sv));
+      b.onclick = () => dmPostSetting('danmakuSpeed', String(sv));
+      prows.appendChild(b);
+    });
+    speedCard.appendChild(prows);
+    body.appendChild(speedCard);
+  });
 }
 /* 壳解析回传的可播候选池与当前试播下标; 起流失败向后换路。 */
 let liveCands = [];
@@ -3379,9 +3426,15 @@ function renderLive() {
         dot.className = 'live-dot ' + (playingSrc.status === 2 ? 'off' : 'onlive');
       }
     }
+    const frameU = liveFrameUrl(playingSrc);
     const iconU = liveIconUrl(playingSrc);
-    const pimg = oldStage.querySelector('.stage-poster img'); if (pimg) pimg.src = iconU;
-    const blur = oldStage.querySelector('.stage-blur'); if (blur) blur.style.backgroundImage = `url("${iconU}")`;
+    const pimg = oldStage.querySelector('.stage-poster img');
+    if (pimg) {
+      pimg.src = frameU;
+      pimg.onerror = () => { if (pimg.getAttribute('src') !== iconU) pimg.src = iconU; };
+    }
+    const blur = oldStage.querySelector('.stage-blur');
+    if (blur) blur.style.backgroundImage = `url("${pimg ? pimg.src : frameU}")`;
     // 复用兜底: 旧卡被系统暂停/尚未出帧, 且非手动暂停、自动播放开着时, 复用分支不能静默卡海报;
     // 候选在就重置下标续挂当前路; 候选丢则移除残留卡重建解析, 不把起流留给下一次切页。
     const autoOnR = localStorage.getItem('liveAutoPlay') !== '0';
@@ -3425,27 +3478,30 @@ function renderLive() {
     video.setAttribute('playsinline', ''); video.setAttribute('webkit-playsinline', '');
     video.setAttribute('disablepictureinpicture', '');
     video.oncontextmenu = e => e.preventDefault();
-    // 待播/暂停遮挡占位层: 成品海报 cover 铺满窗口。
+    // 待播/暂停遮挡占位层: 优先房间封面(帧快照), 取不到再回卡片头像/图标。
+    const posterUrl = liveFrameUrl(playingSrc);
+    const fallbackUrl = liveIconUrl(playingSrc);
     const poster = el('div', 'stage-poster');
     const pimg = el('img'); pimg.alt = ''; pimg.draggable = false;
-    pimg.src = liveIconUrl(playingSrc);
-    pimg.onerror = () => { poster.style.background = 'linear-gradient(135deg,#667eea,#764ba2)'; pimg.remove(); };
+    pimg.src = posterUrl;
+    pimg.onerror = () => {
+      if (pimg.getAttribute('src') !== fallbackUrl) { pimg.src = fallbackUrl; return; }
+      poster.style.background = 'linear-gradient(135deg,#667eea,#764ba2)'; pimg.remove();
+    };
     // 右下角三角播放键: 独立于占位层, 出帧/暂停由 loading 与显隐控制。
     const playBtn = el('div', 'stage-play');
     playBtn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
     const blur = el('div', 'stage-blur');
-    // 垫图先挂海报头像兜底; 电视端抓好的直播帧快照就绪后替换成同一张帧, 取不到再退回海报。
+    // 垫图先挂封面兜底; 帧快照就绪后替换成同一张帧, 取不到再退回头像/图标。
     const blurPoster = () => { blur.style.backgroundImage = `url("${pimg.src}")`; };
     blurPoster();
     const frameImg = el('img'); frameImg.alt = ''; frameImg.draggable = false;
     frameImg.onload = () => { blur.style.backgroundImage = `url("${frameImg.src}")`; };
     frameImg.onerror = blurPoster;
-    frameImg.src = liveFrameUrl(playingSrc);
+    frameImg.src = posterUrl;
     poster.append(pimg);
     const dmLayer = el('div', 'dm-layer');
     stageBox.append(blur, video, poster, playBtn, dmLayer);
-    const stageMeta = el('div', 'stage-meta');
-    const metaRight = el('div', 'meta-right');
     // 带文字标签的圆钮: wrap(button) 内包圆钮 span + 居中标签 span。
     const mkMetaBtn = (label, disabled) => {
       const wrap = el('button', 'mbtn'); wrap.type = 'button';
@@ -3455,22 +3511,13 @@ function renderLive() {
       if (disabled) wrap.disabled = true;
       return { wrap, btn, lab };
     };
+    // 第一排(播放器上方, 说明下方): 静音 / 自动播放 / 刷新。
+    const rowTop = el('div', 'stage-row row-top');
     // 声音: 静音/恢复切换。
     const mute = mkMetaBtn(t('mute'));
     liveMuteWrap = mute.wrap; liveMuteBtn = mute.btn;
     mute.wrap.onclick = e => { e.stopPropagation(); video.muted = !video.muted; liveMuted = video.muted; try { localStorage.setItem('liveMuted', liveMuted ? '1' : '0'); } catch (_) {} syncLiveMuteIcon(); };
     syncLiveMuteIcon();
-    // 弹幕开关: 接 B 站直播间弹幕; 未登录可看, 发送需登录。
-    const dan = mkMetaBtn(t('danmaku'), false);
-    dan.btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg>';
-    const syncDanBtn = () => {
-      dan.wrap.classList.toggle('on', Danmaku.enabled);
-      dan.wrap.setAttribute('aria-checked', String(Danmaku.enabled));
-      if (dmSendWrap) dmSendWrap.style.display = Danmaku.enabled ? '' : 'none';
-      if (dmErrWrap) dmErrWrap.style.display = Danmaku.enabled ? '' : 'none';
-    };
-    let dmSendWrap = null, dmErrWrap = null;
-    dan.wrap.onclick = e => { e.stopPropagation(); Danmaku.toggle(); syncDanBtn(); };
     // 自动播放开关: 选择记本地, 下次进入沿用。
     let autoOn = localStorage.getItem('liveAutoPlay') !== '0';
     const svgAuto = '<svg viewBox="0 0 24 24"><path d="M7 5l10 7-10 7z" fill="currentColor" stroke="none"/></svg>';
@@ -3482,9 +3529,30 @@ function renderLive() {
     const refresh = mkMetaBtn(t('refresh'));
     refresh.btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v5h-5"/></svg>';
     refresh.wrap.onclick = e => { e.stopPropagation(); startPlayback(true); };
-    metaRight.append(mute.wrap, dan.wrap, auto.wrap, refresh.wrap);
-    stageMeta.append(metaRight);
-    // 弹幕发送条: 输入框 + 发送钮; 未登录/被风控由原生代理回原因, 红字回显。
+    rowTop.append(mute.wrap, auto.wrap, refresh.wrap);
+    // 第二排(播放器下方): 弹幕开关 / 弹幕设置 / 自沉浸。
+    const rowBottom = el('div', 'stage-row');
+    // 弹幕开关: 接 B 站直播间弹幕; 未登录可看, 发送需登录。
+    const dan = mkMetaBtn(t('danmaku'), false);
+    dan.btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg>';
+    const syncDanBtn = () => {
+      dan.wrap.classList.toggle('on', Danmaku.enabled);
+      dan.wrap.setAttribute('aria-checked', String(Danmaku.enabled));
+    };
+    dan.wrap.onclick = e => { e.stopPropagation(); Danmaku.toggle(); syncDanBtn(); };
+    // 弹幕设置: 弹层调节可见区域 / 屏蔽 / 速度。
+    const danSet = mkMetaBtn(t('danmaku_settings'));
+    danSet.btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.3" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2.3" fill="currentColor" stroke="none"/><circle cx="8" cy="17" r="2.3" fill="currentColor" stroke="none"/></svg>';
+    danSet.wrap.onclick = e => { e.stopPropagation(); openDmSettings(); };
+    // 自沉浸: 读电视端开关, 点击回写。
+    let immOn = !!(state && state.autoImmersiveOn);
+    const imm = mkMetaBtn(t('auto_immersive'));
+    const svgImm = '<svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const syncImm = () => { imm.btn.innerHTML = svgImm; imm.wrap.classList.toggle('on', immOn); imm.wrap.setAttribute('aria-checked', String(immOn)); };
+    imm.wrap.onclick = e => { e.stopPropagation(); immOn = !immOn; dmPostSetting('autoImmersiveOn', immOn ? '1' : '0'); syncImm(); };
+    syncImm();
+    rowBottom.append(dan.wrap, danSet.wrap, imm.wrap);
+    // 第三排: 发弹幕输入框(常显; 未登录禁用占位)。
     const dmSend = el('div', 'dm-send');
     const dmInput = el('input'); dmInput.maxLength = 30;
     const dmSendBtn = el('button'); dmSendBtn.type = 'button'; dmSendBtn.textContent = t('send') || '发送';
@@ -3512,9 +3580,11 @@ function renderLive() {
     dmSendBtn.onclick = doSend;
     dmInput.addEventListener('keydown', e => { if (e.key === 'Enter') doSend(); });
     dmSend.append(dmInput, dmSendBtn);
-    stage.appendChild(stageBox); stage.appendChild(stageMeta); stage.appendChild(dmSend);
+    stage.appendChild(rowTop);
+    stage.appendChild(stageBox);
+    stage.appendChild(rowBottom);
+    stage.appendChild(dmSend);
     stage.appendChild(dmErr);
-    dmSendWrap = dmSend; dmErrWrap = dmErr;
     card.appendChild(stage);
     if (playingSrc.bili !== false && playingSrc.status !== 0) {
       const dcls = playingSrc.status === 2 ? 'off' : 'onlive';
@@ -4885,8 +4955,8 @@ function renderPrefs() {
     for (const it of g.items) {
       // 守护入口不再是「打开设置」气泡: 细则与勾选网格直接铺在本页。
       if (it.kind === 'open') continue;
-      // 模式中家庭密码项整体置灰, 不可改动。
-      const disabled = active && it.key === 'pin';
+      // 模式中家庭密码项整体置灰, 不可改动; 后端下发的 disabled(如未登录锁定)一并保留。
+      const disabled = !!(it.disabled || (active && it.key === 'pin'));
       if (it.kind === 'bili') {
         // 复用重建前摘出的旧卡: 保留登录态/二维码/轮询, 不重新拉接口; 首建才打标记。
         if (keptBili) { host.appendChild(keptBili); }
