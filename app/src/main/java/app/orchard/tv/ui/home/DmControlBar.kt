@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -189,11 +190,16 @@ internal fun DmControlBar(
         if (!showSend && visible) runCatching { dmSend.requestFocus() }
     }
     var prevLoading by remember { mutableStateOf(loading) }
+    // 加载胶囊在加载期间是否持过焦: 摘除瞬间失焦回调会先把 dmLoadingFocused 清零,
+    // 单靠实时标志门控会跳过归还; latch 跨那一帧保留持焦事实, 结束后再复位。
+    var loadingHadFocus by remember { mutableStateOf(false) }
     LaunchedEffect(loading) {
-        // 加载结束(胶囊即将摘除)且焦点仍在加载胶囊: 显式归还控制中心胶囊, 避免焦点悬空被兜底重搜。
-        if (prevLoading && !loading && dmLoadingFocused) {
+        if (prevLoading && !loading && loadingHadFocus) {
+            // 同帧 requestFocus 会被摘除竞争吞掉; 等本帧退场布局完成, 再把焦点交还控制中心胶囊。
+            withFrameNanos { }
             runCatching { rightNeighbor?.requestFocus() }
         }
+        loadingHadFocus = false
         prevLoading = loading
     }
 
@@ -316,7 +322,11 @@ internal fun DmControlBar(
                         focusRequester = dmLoading,
                         left = rightNeighbor,
                         down = downTo,
-                        onFocusState = { dmLoadingFocused = it },
+                        onFocusState = { focused ->
+                            DiagLog.i("加载胶囊焦点: focused=$focused loading=$loading visible=$visible")
+                            dmLoadingFocused = focused
+                            if (focused) loadingHadFocus = true
+                        },
                     )
                 }
             }
@@ -690,35 +700,40 @@ private fun LoadingPill(
             tween(160, easing = Motion.EaseOut), label = "load-pill-bg",
         )
         val fg = if (active) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
-        Row(
+        // 灰底铺满整个可聚焦节点(横向铺满), 避免内层内容宽小于节点时四周露出下层白胶囊形成白环。
+        Box(
             Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(bg, RoundedCornerShape(999.dp))
+                .fillMaxWidth()
                 .height(34.dp)
-                .width(132.dp)
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                .clip(RoundedCornerShape(999.dp))
+                .background(bg, RoundedCornerShape(999.dp)),
+            contentAlignment = Alignment.Center,
         ) {
-            Canvas(Modifier.size(17.dp)) {
-                val stroke = 1.5.dp.toPx()
-                val d = size.minDimension - stroke
-                drawArc(
-                    color = fg,
-                    startAngle = angle,
-                    sweepAngle = 270f,
-                    useCenter = false,
-                    style = Stroke(stroke),
-                    topLeft = Offset(stroke / 2, stroke / 2),
-                    size = Size(d, d),
+            Row(
+                Modifier.padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            ) {
+                Canvas(Modifier.size(17.dp)) {
+                    val stroke = 1.5.dp.toPx()
+                    val d = size.minDimension - stroke
+                    drawArc(
+                        color = fg,
+                        startAngle = angle,
+                        sweepAngle = 270f,
+                        useCenter = false,
+                        style = Stroke(stroke),
+                        topLeft = Offset(stroke / 2, stroke / 2),
+                        size = Size(d, d),
+                    )
+                }
+                BasicText(
+                    stringResource(R.string.st_live_loading_pill),
+                    style = Type.Callout.copy(color = fg),
+                    softWrap = false,
+                    maxLines = 1,
                 )
             }
-            BasicText(
-                stringResource(R.string.st_live_loading_pill),
-                style = Type.Callout.copy(color = fg),
-                softWrap = false,
-                maxLines = 1,
-            )
         }
     }
 }

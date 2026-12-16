@@ -566,7 +566,7 @@
   .agrid.incard { background: none; border-radius: 0; padding: 6px 0 6px; }
   .agrid.incard .shelf { left: -6px; right: -6px; top: 0; }
   /* 手机端直拉直播: 内嵌 video + hls.js, 画面落在网页 DOM 层, 随布局/滚动/弹窗层级走, 不做原生悬浮叠加。 */
-  .live-card .live-stage { padding: 2px 12px 12px; }
+  .live-card .live-stage { padding: 2px 12px 8px; }
   .live-stage .stage-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #2a2a2e; overflow: hidden; cursor: pointer; }
   /* 垫图: 与海报同源的模糊放大衬底, 填住 video contain 后的留边(帧受 CORS 污染抓不到, 用海报兜底)。 */
   .live-stage .stage-blur { position: absolute; inset: -14%; background-size: cover; background-position: center; background-color: #161618; filter: blur(18px) saturate(1.1); z-index: 0; }
@@ -600,13 +600,13 @@
   .live-stage .dm-send button:disabled { opacity: .45; }
   .live-stage .dm-send input:disabled { opacity: .45; cursor: not-allowed; }
   .live-stage .dm-send input:focus { outline: none; border-color: var(--tint); }
-  .live-stage .dm-err { margin-top: 6px; font-size: 12px; color: #e5484d; min-height: 16px; }
-  /* 弹幕设置弹层: 滑块行 + 静态弹幕 chip。 */
-  .dm-set .dm-slider { display: flex; align-items: center; gap: 10px; min-height: 44px; }
-  .dm-set .sl-label { flex: 1; min-width: 0; font-size: 15px; color: var(--label); }
-  .dm-set .sl-val { flex: none; width: 52px; text-align: right; font-size: 13px; color: var(--secondary); }
-  .dm-set input[type=range] { flex: 1; min-width: 0; accent-color: var(--tint); }
-  .dm-set .dm-chiprow { display: flex; gap: 8px; padding: 0 12px 12px; }
+  .live-stage .dm-err { margin-top: 6px; font-size: 12px; color: #e5484d; min-height: 0; }
+  /* 弹幕设置弹层: 每项一张气泡卡, 标题在上、滑块在下(左图标/中滑块/右参数); 静态弹幕用个性化分段按钮。 */
+  .dm-set { display: flex; flex-direction: column; gap: 10px; }
+  .dm-set .pcard { margin-top: 0; }
+  .dm-set .psld .sic { flex: none; width: 22px; height: 22px; display: grid; place-items: center; color: var(--secondary); }
+  .dm-set .psld .sic svg { width: 18px; height: 18px; }
+  .dm-set .prow .pbtn { width: 100%; }
   /* 按钮排: 第一排(播放器上方)静音/自动播放/刷新; 播放器下方第一排发弹幕输入框, 再下一排弹幕开关/弹幕设置/电视端自沉浸。 */
   .live-stage .stage-row { display: flex; align-items: flex-start; gap: 6px; margin-top: 10px; padding: 0 2px; }
   .live-stage .stage-row.row-top { margin-top: 8px; margin-bottom: 10px; }
@@ -974,7 +974,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1519;
+const PAGE_VER = 1520;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2036,6 +2036,7 @@ Object.assign(EXTRA.zh, {
   dm_area: '显示区域',
   dm_opacity: '不透明度',
   dm_font: '字体大小',
+  dm_static: '静态弹幕',
   dm_speed: '弹幕速度',
   dm_s1: '极慢', dm_s2: '较慢', dm_s3: '适中', dm_s4: '较快', dm_s5: '极快',
   danmaku_placeholder: '发一条弹幕…',
@@ -2102,6 +2103,7 @@ Object.assign(EXTRA.en, {
   dm_area: 'Area',
   dm_opacity: 'Opacity',
   dm_font: 'Font size',
+  dm_static: 'Static danmaku',
   dm_speed: 'Speed',
   dm_s1: 'Very slow', dm_s2: 'Slow', dm_s3: 'Normal', dm_s4: 'Fast', dm_s5: 'Very fast',
   danmaku_placeholder: 'Say something…',
@@ -2544,39 +2546,77 @@ function dmPostSetting(key, value) {
   const fd = new URLSearchParams({ key: key, value: value, on: value === '1' ? '1' : '0' });
   fetch(base + 'api/setting', { method: 'POST', body: fd });
 }
-/* 弹幕设置弹层: 显示区域/不透明度/字体大小/速度滑块 + 静态弹幕顶部/底部可见 chip, 口径对齐电视端。 */
+/* 弹幕设置弹层: 每项一张气泡卡(标题在上、滑块在下, 左图标/中滑块/右参数), 静态弹幕用个性化分段按钮, 口径对齐电视端。 */
 function openDmSettings() {
   openSheet(body => {
     body.appendChild(el('h3', '', t('danmaku_settings')));
     const areas = [10, 25, 50, 75, 100];
     const speedNames = [t('dm_s1'), t('dm_s2'), t('dm_s3'), t('dm_s4'), t('dm_s5')];
+    const icons = {
+      area: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M4 12h16"/></svg>',
+      opacity: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/></svg>',
+      font: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20L12 4l7 16M8.5 13h7"/></svg>',
+      speed: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg>'
+    };
     const wrap = el('div', 'dm-set');
-    const slider = (label, min, max, step, val, fmt, onInput) => {
-      const row = el('div', 'dm-slider');
-      const lab = el('span', 'sl-label', label);
-      const inp = el('input'); inp.type = 'range'; inp.min = min; inp.max = max; inp.step = step; inp.value = val;
-      const v = el('span', 'sl-val', fmt(Number(inp.value)));
-      inp.oninput = () => { v.textContent = fmt(Number(inp.value)); onInput(Number(inp.value)); };
-      row.appendChild(lab); row.appendChild(inp); row.appendChild(v);
-      wrap.appendChild(row);
+    // 一张气泡卡: 标题头 + 滑块行(左图标/中轨道/右参数), 滑块复刻按键音量的白圆 knob。
+    const sliderCard = (icon, label, min, max, step, val, fmt, onInput) => {
+      const card = el('div', 'list pcard');
+      const head = el('div', 'item phead');
+      const txt = el('span', 'txt');
+      txt.appendChild(el('span', '', label));
+      head.appendChild(txt);
+      card.appendChild(head);
+      const row = el('div', 'item psld');
+      const sic = el('span', 'sic'); sic.innerHTML = icon;
+      const rg = el('div', 'rg');
+      const track = el('span', 'track');
+      const fill = el('span', 'fill');
+      const knob = el('span', 'knob');
+      const input = el('input'); input.type = 'range'; input.min = min; input.max = max; input.step = step; input.value = val;
+      input.setAttribute('aria-label', label);
+      const valEl = el('span', 'val', fmt(Number(val)));
+      const paint = () => {
+        const p = Math.max(0, Math.min(1, (Number(input.value) - min) / (max - min)));
+        const travel = Math.max(0, rg.clientWidth - 24);
+        knob.style.left = (p * travel) + 'px';
+        fill.style.width = (p * travel + 12) + 'px';
+      };
+      input.oninput = () => { valEl.textContent = fmt(Number(input.value)); paint(); onInput(Number(input.value)); };
+      rg.append(track, fill, knob, input);
+      row.append(sic, rg, valEl);
+      card.appendChild(row);
+      wrap.appendChild(card);
+      paint(); requestAnimationFrame(paint);
+      if (window.ResizeObserver) new ResizeObserver(paint).observe(rg);
     };
     const curArea = dmPrefInt('danmakuArea', 25);
     let areaIdx = Math.max(0, areas.indexOf(curArea));
     if (areaIdx < 0) areaIdx = 1;
-    slider(t('dm_area'), 0, 4, 1, areaIdx, i => areas[i] + '%', i => dmPostSetting('danmakuArea', String(areas[i])));
-    slider(t('dm_opacity'), 20, 100, 1, dmPrefInt('danmakuOpacity', 80), v => v + '%', v => dmPostSetting('danmakuOpacity', String(v)));
-    slider(t('dm_font'), 50, 200, 1, dmPrefInt('danmakuFont', 100), v => v + '%', v => dmPostSetting('danmakuFont', String(v)));
-    slider(t('dm_speed'), 1, 5, 1, dmPrefInt('danmakuSpeed', 3), v => speedNames[v - 1], v => dmPostSetting('danmakuSpeed', String(v)));
-    const chiprow = el('div', 'dm-chiprow');
+    sliderCard(icons.area, t('dm_area'), 0, 4, 1, areaIdx, i => areas[i] + '%', i => dmPostSetting('danmakuArea', String(areas[i])));
+    sliderCard(icons.opacity, t('dm_opacity'), 20, 100, 1, dmPrefInt('danmakuOpacity', 80), v => v + '%', v => dmPostSetting('danmakuOpacity', String(v)));
+    sliderCard(icons.font, t('dm_font'), 50, 200, 1, dmPrefInt('danmakuFont', 100), v => v + '%', v => dmPostSetting('danmakuFont', String(v)));
+    sliderCard(icons.speed, t('dm_speed'), 1, 5, 1, dmPrefInt('danmakuSpeed', 3), v => speedNames[v - 1], v => dmPostSetting('danmakuSpeed', String(v)));
+    // 静态弹幕: 顶部可见 / 底部可见, 个性化分段按钮样式。
+    const staticCard = el('div', 'list pcard');
+    const sHead = el('div', 'item phead');
+    const sTxt = el('span', 'txt');
+    sTxt.appendChild(el('span', '', t('dm_static')));
+    sHead.appendChild(sTxt);
+    staticCard.appendChild(sHead);
+    const prows = el('div', 'prows');
+    const prow = el('div', 'prow cols-2');
     const chip = (label, visible, onToggle) => {
       const b = el('button', 'pbtn', label); b.type = 'button';
       b.setAttribute('aria-checked', String(visible));
       b.onclick = () => onToggle(!visible);
-      chiprow.appendChild(b);
+      prow.appendChild(b);
     };
     chip(t('dm_top'), !dmPrefBool('danmakuBlockTop', false), v => dmPostSetting('danmakuBlockTop', v ? '0' : '1'));
     chip(t('dm_bottom'), !dmPrefBool('danmakuBlockBottom', false), v => dmPostSetting('danmakuBlockBottom', v ? '0' : '1'));
-    wrap.appendChild(chiprow);
+    prows.appendChild(prow);
+    staticCard.appendChild(prows);
+    wrap.appendChild(staticCard);
     body.appendChild(wrap);
   });
 }
