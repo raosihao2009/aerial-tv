@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
@@ -21,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -154,14 +156,22 @@ private fun RollingDm(entry: DmEntry, containerW: Float, trackHpx: Float) {
         anim.animateTo(1f, infiniteRepeatable(tween(dur, easing = LinearEasing), RepeatMode.Restart))
     }
     val x = lerp(containerW, -textW, anim.value)
-    Box(Modifier.alpha(alpha).offset { IntOffset(x.roundToInt(), trackYPx.roundToInt()) }.padding(horizontal = 8.dp)) {
+    Box(
+        Modifier
+            .alpha(alpha)
+            .offset { IntOffset(x.roundToInt(), trackYPx.roundToInt()) }
+            .height(with(density) { trackHpx.toDp() })
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
         BasicText(
             entry.text,
             style = TextStyle(
                 color = dmColor(entry.color),
                 fontSize = fontSize.sp,
                 fontWeight = FontWeight.Medium,
-                lineHeight = fontSize.sp,
+                // 行盒必须高于字号: 中文 descent 占约 0.2em, 行高压到 1.0 倍字号会把下半截裁掉。
+                lineHeight = dmLineHeightSp(fontSize).sp,
             ),
             onTextLayout = { textW = it.size.width.toFloat() },
         )
@@ -181,13 +191,21 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, availH: Float) {
         if (trackTop) top + entry.track * rowH
         else availH - (entry.track + 1) * rowH
     }
-    Box(Modifier.alpha(alpha).offset { IntOffset(0, trackYPx.roundToInt()) }.padding(horizontal = 8.dp)) {
+    Box(
+        Modifier
+            .alpha(alpha)
+            .offset { IntOffset(0, trackYPx.roundToInt()) }
+            .height(with(density) { rowH.toDp() })
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
         BasicText(
             entry.text,
             style = TextStyle(
                 color = dmColor(entry.color),
                 fontSize = fontSize.sp,
                 fontWeight = FontWeight.Medium,
+                lineHeight = dmLineHeightSp(fontSize).sp,
             ),
         )
     }
@@ -197,6 +215,9 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, availH: Float) {
 
 /** 字号百分比 50~200, 基准 18sp。 */
 private fun fontSizeSp(pct: Int): Int = (18 * pct / 100f).roundToInt().coerceIn(9, 36)
+
+/** 行高: 字号 1.3 倍, 给中文 descent 留余量, 避免行盒把下半截裁掉。 */
+private fun dmLineHeightSp(fontSize: Int): Int = (fontSize * 1.3f).roundToInt()
 
 /** 不透明度百分比 20~100 → alpha。 */
 private fun opacityAlpha(pct: Int): Float = (pct / 100f).coerceIn(0.2f, 1f)
