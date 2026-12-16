@@ -50,7 +50,9 @@ class DanmakuClient(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val main = Handler(Looper.getMainLooper())
     private val http: OkHttpClient = OkHttpClient.Builder()
-        .pingInterval(20, TimeUnit.SECONDS)
+        // 不开 WebSocket 协议层 ping: B 站弹幕服务端只认应用层 OP=2 心跳, 不回 RFC6455 pong,
+        // 协议 ping 等到 20s 收不到 pong 会被 OkHttp 误判断连, 陷入重连循环一直收不到弹幕。
+        // 保活完全交给下方 startHeartbeat 的应用层心跳; 连接真正断开由 TCP/onFailure 回调感知。
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS)
         .build()
@@ -87,6 +89,7 @@ class DanmakuClient(
         return try {
             ws = http.newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
+                    DiagLog.i("弹幕 ws 已握手 room=$roomId 主机=$host")
                     sendAuth(token)
                     startHeartbeat()
                     notifyState("open")
@@ -124,7 +127,7 @@ class DanmakuClient(
         }
     }
 
-    /** 鉴权包: 握手 5 秒内发出。 */
+    /** 鉴权包: 握手 5 秒内发出。帧头 Version=1(认证包正文不压缩), body 内 protover=2 标记后续弹幕包走 zlib。 */
     private fun sendAuth(token: String) {
         val uid = BiliAccount.uid?.toLongOrNull() ?: 0L
         val auth = JSONObject()
@@ -136,7 +139,7 @@ class DanmakuClient(
             .put("type", 2)
             .put("key", token)
         val body = auth.toString().toByteArray(Charsets.UTF_8)
-        sendFrame(7, 2, body)
+        sendFrame(7, 1, body)
     }
 
     private fun startHeartbeat() {
@@ -175,7 +178,16 @@ class DanmakuClient(
             val body = bytes.copyOfRange(off + 16, off + len)
             when (op) {
                 5 -> parseDanmuBody(body, ver)
-                3, 8 -> Unit // 人气值 / 鉴权回复, 忽略
+                8 -> {
+                    val code = runCatching {
+                        JSONObject(String(body, Charsets.UTF_8)).optInt("code", -1)
+                    }.getOrNull()
+                    DiagLog.i("弹幕鉴权回复 room=$roomId code=$code")
+                }
+                3 -> {
+                    val online = if (body.size >= 4) intAt(body, 0) else -1
+                    DiagLog.i("弹幕心跳回复 room=$roomId 人气=$online")
+                }
             }
             off += len
         }

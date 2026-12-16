@@ -13,6 +13,7 @@ import app.orchard.tv.apps.FOLDER_KEY_PREFIX
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.apps.AppNames
 import app.orchard.tv.apps.BiliAccount
+import app.orchard.tv.apps.BiliLiveApi
 import app.orchard.tv.apps.BiliLogin
 import app.orchard.tv.apps.BiliLoginState
 import app.orchard.tv.apps.danmaku.DanmakuApi
@@ -288,7 +289,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                     else {
                         val hosts = JSONArray()
                         info.hosts.forEach { hosts.put(JSONObject().put("host", it.host).put("wssPort", it.wssPort)) }
-                        json(JSONObject().put("ok", true).put("room", room).put("token", info.token).put("hosts", hosts))
+                        json(JSONObject().put("ok", true).put("room", room).put("token", info.token).put("uid", BiliAccount.uid ?: "").put("buvid", BiliLiveApi.buvid3()).put("hosts", hosts))
                     }
                 }
                 // 发弹幕走原生代理: cookie/csrf 只在原生侧, H5 不接触登录态。

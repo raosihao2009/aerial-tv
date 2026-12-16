@@ -208,7 +208,12 @@ private fun speedDuration(level: Int): Int {
 }
 
 private fun dmColor(color: Long): androidx.compose.ui.graphics.Color =
-    runCatching { androidx.compose.ui.graphics.Color(color.toInt()) }
+    runCatching {
+        // B 站颜色是十进制 RGB(无 alpha 通道); 直接 Color(int) 会把高位当成 alpha, 白色弹幕变透明。
+        // 取低 24 位 RGB, 补满 alpha。
+        val rgb = color.toInt() and 0xFFFFFF
+        androidx.compose.ui.graphics.Color(0xFF000000.toInt() or rgb)
+    }
         .getOrDefault(androidx.compose.ui.graphics.Color.White)
 
 private fun isBlocked(mode: Int, color: Long, text: String): Boolean {
