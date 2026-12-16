@@ -639,6 +639,17 @@ private fun LiveSection(biliMirror: BiliMirror) {
                     AerialSettings.surfaceViewRender, AerialSettings::chooseSurfaceViewRender,
                 )
             },
+            {
+                // 切换过渡: 幕布默认启动烤图, 可选新源房间封面。
+                ChoiceCell(
+                    R.string.st_live_transition, stringResource(R.string.st_live_transition_hint),
+                    listOf(
+                        AerialSettings.TransitionMode.Default to R.string.st_live_transition_default,
+                        AerialSettings.TransitionMode.Cover to R.string.st_live_transition_cover,
+                    ),
+                    AerialSettings.transitionMode, AerialSettings::chooseTransitionMode,
+                )
+            },
         )
     }
     Spacer(Modifier.height(12.dp))

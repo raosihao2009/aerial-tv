@@ -168,6 +168,15 @@ object PhonePrefs {
                     ),
                 ),
             )
+            put(
+                item(
+                    "liveTransition", "seg", s(R.string.st_live_transition), s(R.string.st_live_transition_hint),
+                    AerialSettings.transitionMode.name.lowercase(),
+                    listOf(
+                        "default" to s(R.string.st_live_transition_default), "cover" to s(R.string.st_live_transition_cover),
+                    ),
+                ),
+            )
         }))
 
         // ---- 外观与声音 ----
@@ -430,6 +439,10 @@ object PhonePrefs {
             "cecSwitch" -> { AerialSettings.chooseCecSwitch(on); true }
             "livePreviewEnabled" -> { AerialSettings.chooseLivePreview(on); true }
             "renderView" -> { AerialSettings.chooseSurfaceViewRender(on); true }
+            "liveTransition" -> {
+                val v = enumOf(AerialSettings.TransitionMode.Default, AerialSettings.TransitionMode.Cover, name = value)
+                if (v == null) false else { AerialSettings.chooseTransitionMode(v as AerialSettings.TransitionMode); true }
+            }
             "jankSensitivity" -> {
                 val v = enumOf(AerialSettings.JankSensitivity.Off, AerialSettings.JankSensitivity.Low,
                     AerialSettings.JankSensitivity.Medium, AerialSettings.JankSensitivity.High, name = value)

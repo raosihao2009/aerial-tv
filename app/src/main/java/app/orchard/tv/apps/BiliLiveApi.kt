@@ -101,6 +101,23 @@ object BiliLiveApi {
     fun anchorName(roomId: Long): String? =
         infoNode(roomId)?.optString("uname")?.takeIf { it.isNotBlank() }
 
+    /**
+     * 房间封面 URL: getInfoByRoom 的 data.room_info.cover(兼容 cover_url)。
+     * 即主播在直播间后台设置的那张横版封面; 缺字段/风控返回 null。
+     */
+    fun roomCover(roomId: Long): String? =
+        roomInfoNode(roomId)?.let { ri ->
+            ri.optString("cover").takeIf { it.isNotBlank() }
+                ?: ri.optString("cover_url").takeIf { it.isNotBlank() }
+        }
+
+    /** getInfoByRoom 的 data.room_info 节点; 风控/缺房返回 null。 */
+    private fun roomInfoNode(roomId: Long): JSONObject? = runCatching {
+        val api = "https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByRoom?room_id=$roomId"
+        val body = getBody(api) ?: return@runCatching null
+        JSONObject(body).optJSONObject("data")?.optJSONObject("room_info")
+    }.getOrNull()
+
     /** 两路接口里主播基础信息节点(base_info / info)合并, 头像与昵称都从这里取。 */
     private fun infoNode(roomId: Long): JSONObject? =
         fromInfoByRoom(roomId) ?: fromAnchorInRoom(roomId)

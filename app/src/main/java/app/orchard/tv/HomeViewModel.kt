@@ -271,7 +271,25 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
      * 不以选中记忆为准。后台线程读, 用 @Volatile 保证可见性。
      */
     @Volatile var focusedLiveId: String = ""; private set
-    fun setFocusedLiveId(id: String) { focusedLiveId = id }
+    @Volatile private var lastFocusRefreshId = ""
+    @Volatile private var lastFocusRefreshAt = 0L
+    // 进预览即时刷新图: 同一路 10 分钟内不重复解析短链/敲接口。
+    private val FOCUS_REFRESH_INTERVAL = 10 * 60 * 1000L
+    fun setFocusedLiveId(id: String) {
+        focusedLiveId = id
+        if (id.isBlank()) return
+        val now = System.currentTimeMillis()
+        if (id == lastFocusRefreshId && now - lastFocusRefreshAt < FOCUS_REFRESH_INTERVAL) return
+        lastFocusRefreshId = id
+        lastFocusRefreshAt = now
+        viewModelScope.launch(Dispatchers.IO) {
+            val src = liveAll.firstOrNull { it.id == id } ?: return@launch
+            if (!isBilibiliUrl(src.url)) return@launch
+            val roomId = resolveBiliRoomId(src.url) ?: return@launch
+            runCatching { app.orchard.tv.apps.LiveAvatar.ensureCached(context, id, roomId, force = true) }
+            runCatching { app.orchard.tv.apps.LiveAvatar.ensureCoverCached(context, id, roomId, force = true) }
+        }
+    }
 
     /**
      * 主屏当前焦点停留的应用/信号源/文件夹卡片 key; 供手机端应用菜单标出遥控器焦点卡。
@@ -298,6 +316,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val roomId = resolveBiliRoomId(url) ?: return@launch
             runCatching { app.orchard.tv.apps.LiveAvatar.ensureCached(context, id, roomId) }
+            runCatching { app.orchard.tv.apps.LiveAvatar.ensureCoverCached(context, id, roomId) }
             // 顺带解析主播昵称做默认名/占位: 缓存下来, 仅当当前名还是占位(空/"直播")时回填, 用户自定义过的名字不动。
             val anchorName = runCatching { app.orchard.tv.apps.BiliLiveApi.anchorName(roomId) }.getOrNull()
             if (!anchorName.isNullOrBlank()) {
@@ -433,6 +452,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                                 if (qns.isNotEmpty()) app.orchard.tv.apps.LiveQualityOptions.setOptions(src.id, qns)
                                 // 顺带缓存主播头像(7 天内不重拉), 作为该直播卡的默认图标; 非 B 站源进不到这里。
                                 runCatching { app.orchard.tv.apps.LiveAvatar.ensureCached(context, src.id, roomId.toLong()) }
+                                runCatching { app.orchard.tv.apps.LiveAvatar.ensureCoverCached(context, src.id, roomId.toLong()) }
                                 // 状态位 1 且流轨非空才算开播; 状态位滞后但空轨按无流离线。data 为 null
                                 // 属接口异常, 记 0(未知), 不与真下播混在一起被连续两轮切源。
                                 when {

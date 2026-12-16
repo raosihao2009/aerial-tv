@@ -24,10 +24,18 @@ import java.net.URL
  *  - [MODE_BUILTIN]:  只用内置图, 忽略上传与头像
  */
 object LiveAvatar {
-    private const val CACHE_MS = 7 * 24 * 3600 * 1000L
+    /** 头像兜底 TTL: 主播很少换头像, 一周强制重拉一次。 */
+    private const val FACE_TTL = 7 * 24 * 3600 * 1000L
+    /** 封面兜底 TTL: 封面换得勤, 一天强制重拉一次。 */
+    private const val COVER_TTL = 24 * 3600 * 1000L
+    /** 信息接口比对节流: 距上次比对不足这么久, 本地有图就不敲接口(进预览的 force 调用除外)。 */
+    private const val CHECK_INTERVAL = 10 * 60 * 1000L
     private const val PREFS = "live_sources"
     private const val KEY_MODES = "icon_modes"
     private const val KEY_NAMES = "anchor_names"
+    private const val KEY_FACE_URLS = "face_urls"
+    private const val KEY_COVER_URLS = "cover_urls"
+    private const val KEY_CHECK_AT = "img_check_at"
 
     const val MODE_AVATAR = "avatar"
     const val MODE_OWN = "own"
@@ -37,6 +45,37 @@ object LiveAvatar {
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    /** 读取某路在某张指纹表里记录的上次下载 URL; 无记录返回 null。 */
+    private fun recordedUrl(context: Context, key: String, id: String): String? =
+        JSONObject(prefs(context).getString(key, "{}") ?: "{}")
+            .optString(id).takeIf { it.isNotBlank() }
+
+    /** 记下某路本次下载用的 URL 指纹。 */
+    private fun saveUrl(context: Context, key: String, id: String, url: String) {
+        val p = prefs(context)
+        val o = JSONObject(p.getString(key, "{}") ?: "{}")
+        o.put(id, url)
+        p.edit().putString(key, o.toString()).apply()
+    }
+
+    /** 清掉某路在某张指纹表里的记录(换地址/删源时连同旧图一起清)。 */
+    private fun clearUrl(context: Context, key: String, id: String) {
+        val p = prefs(context)
+        val o = JSONObject(p.getString(key, "{}") ?: "{}")
+        o.remove(id)
+        p.edit().putString(key, o.toString()).apply()
+    }
+
+    private fun lastCheck(context: Context, id: String): Long =
+        JSONObject(prefs(context).getString(KEY_CHECK_AT, "{}") ?: "{}").optLong(id, 0L)
+
+    private fun saveCheck(context: Context, id: String, now: Long) {
+        val p = prefs(context)
+        val o = JSONObject(p.getString(KEY_CHECK_AT, "{}") ?: "{}")
+        o.put(id, now)
+        p.edit().putString(KEY_CHECK_AT, o.toString()).apply()
+    }
+
     /** 已缓存的头像文件, 不存在返回 null。 */
     fun file(context: Context, id: String): File? =
         File(context.filesDir, "live_avatar_$id.jpg").takeIf { it.exists() }
@@ -44,6 +83,8 @@ object LiveAvatar {
     /** 直播地址变更后清掉旧主播头像缓存, 避免新房主头像拉取前卡片还挂着上一路的头像。 */
     fun invalidateAvatar(context: Context, id: String) {
         runCatching { File(context.filesDir, "live_avatar_$id.jpg").takeIf { it.exists() }?.delete() }
+        clearUrl(context, KEY_FACE_URLS, id)
+        invalidateCover(context, id)
         invalidateBlur(context, id)
     }
 
@@ -71,6 +112,15 @@ object LiveAvatar {
     /** 清掉某路的帧快照(换地址/删除源时)。 */
     fun invalidateFrame(context: Context, id: String) {
         runCatching { frameFile(context, id).takeIf { it.exists() }?.delete() }
+    }
+
+    /** 房间封面文件: 主播后台设置的横版封面, 切源过渡幕优先取它。 */
+    fun coverFile(context: Context, id: String): File = File(context.filesDir, "live_cover_$id.jpg")
+
+    /** 清掉某路的封面缓存(换地址/删除源/封面更新后重拉)。 */
+    fun invalidateCover(context: Context, id: String) {
+        runCatching { coverFile(context, id).takeIf { it.exists() }?.delete() }
+        clearUrl(context, KEY_COVER_URLS, id)
     }
 
     /** 预生成模糊垫图文件: 基于卡片图标裁剪铺满 + 软模糊落盘, 不依赖直播流帧。 */
@@ -182,39 +232,86 @@ object LiveAvatar {
     }
 
     /**
-     * 拉取并缓存头像。文件未过期直接跳过; 调用方需在 IO 线程执行。
-     * @param roomId B 站直播间实际房间号(短链已跟随解析后的)
+     * 通用图片缓存刷新: URL 指纹比对 + 比对节流 + 兜底 TTL。
+     * - 非 force 且本地有图、距上次比对不足 [CHECK_INTERVAL]: 不敲信息接口, 沿用缓存。
+     * - 接口没给到 URL: 沿用现有旧图(不删), 也不刷新检查时间, 下轮再试。
+     * - 本地无图 / URL 指纹变了 / 超兜底 TTL: 重新下载落盘并更新指纹。
+     * @param latestUrl 信息接口取最新图 URL, 入参为 roomId。
      */
-    fun ensureCached(context: Context, id: String, roomId: Long) {
-        val existing = file(context, id)
-        if (existing != null && System.currentTimeMillis() - existing.lastModified() < CACHE_MS) return
-        val faceRaw = BiliLiveApi.anchorFace(roomId)
-        if (faceRaw.isNullOrBlank()) {
-            app.orchard.tv.system.DiagLog.i("头像: 未取到主播头像 id=$id room=$roomId")
+    private fun ensureImage(
+        context: Context,
+        id: String,
+        roomId: Long,
+        out: File,
+        urlKey: String,
+        ttl: Long,
+        maxWidth: Int,
+        tag: String,
+        force: Boolean,
+        latestUrl: (Long) -> String?,
+    ) {
+        val now = System.currentTimeMillis()
+        if (!force && out.exists() && now - lastCheck(context, id) < CHECK_INTERVAL) return
+        val latest = latestUrl(roomId)
+        if (latest.isNullOrBlank()) {
+            app.orchard.tv.system.DiagLog.i("$tag: 未取到$tag id=$id room=$roomId")
             return
         }
-        // 个别头像地址是协议相对写法(//i0.hdslb.com/...), 补 https 头再下载。
-        val face = if (faceRaw.startsWith("//")) "https:$faceRaw" else faceRaw
-        runCatching {
-            val conn = URL(face).openConnection() as HttpURLConnection
-            conn.connectTimeout = 8_000; conn.readTimeout = 8_000
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
-            val raw = conn.inputStream.use { it.readBytes() }
-            conn.disconnect()
-            val bmp = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: run {
-                app.orchard.tv.system.DiagLog.i("头像: 下载内容解码失败 id=$id 字节=${raw.size}")
-                return@runCatching
-            }
-            val scaled = if (bmp.width > 480) {
-                Bitmap.createScaledBitmap(bmp, 480, (480 * bmp.height / bmp.width), true)
-            } else bmp
-            val out = File(context.filesDir, "live_avatar_$id.jpg")
-            FileOutputStream(out).use { scaled.compress(Bitmap.CompressFormat.JPEG, 85, it) }
-            if (scaled != bmp) scaled.recycle()
-            invalidateBlur(context, id)
-            app.orchard.tv.system.DiagLog.i("头像: 已缓存 id=$id room=$roomId 字节=${out.length()}")
-        }.onFailure {
-            app.orchard.tv.system.DiagLog.i("头像: 下载写盘失败 id=$id: ${it.message ?: it::class.java.simpleName}")
+        saveCheck(context, id, now)
+        val recorded = recordedUrl(context, urlKey, id)
+        val urlChanged = recorded != latest
+        val ttlExpired = !out.exists() || now - out.lastModified() > ttl
+        if (out.exists() && !urlChanged && !ttlExpired) return
+
+        val safe = if (latest.startsWith("//")) "https:$latest" else latest
+        val ok = downloadImage(safe, out, maxWidth, tag, id)
+        if (ok) {
+            saveUrl(context, urlKey, id, latest)
+            if (tag == "头像") invalidateBlur(context, id)
+            app.orchard.tv.system.DiagLog.i("$tag: 已缓存 id=$id room=$roomId 字节=${out.length()}")
         }
     }
+
+    /** 下载图片并按 maxWidth 等比缩放落盘; 成功返回 true。 */
+    private fun downloadImage(url: String, out: File, maxWidth: Int, tag: String, id: String): Boolean = runCatching {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 8_000; conn.readTimeout = 8_000
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
+        val bytes = conn.inputStream.use { it.readBytes() }
+        conn.disconnect()
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: run {
+            app.orchard.tv.system.DiagLog.i("$tag: 下载内容解码失败 id=$id 字节=${bytes.size}")
+            return false
+        }
+        val scaled = if (maxWidth > 0 && bmp.width > maxWidth) {
+            Bitmap.createScaledBitmap(bmp, maxWidth, (maxWidth * bmp.height / bmp.width), true)
+        } else bmp
+        FileOutputStream(out).use { scaled.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        if (scaled !== bmp) scaled.recycle()
+        true
+    }.onFailure {
+        app.orchard.tv.system.DiagLog.i("$tag: 下载写盘失败 id=$id: ${it.message ?: it::class.java.simpleName}")
+    }.getOrDefault(false)
+
+    /**
+     * 拉取并缓存主播头像。URL 指纹比对 + 10 分钟节流 + 7 天兜底 TTL; 调用方需在 IO 线程。
+     * @param force 绕过节流(进预览/改地址后即时刷新用)。
+     */
+    fun ensureCached(context: Context, id: String, roomId: Long, force: Boolean = false) =
+        ensureImage(
+            context, id, roomId,
+            File(context.filesDir, "live_avatar_$id.jpg"),
+            KEY_FACE_URLS, FACE_TTL, 480, "头像", force,
+        ) { BiliLiveApi.anchorFace(it) }
+
+    /**
+     * 拉取并缓存房间封面。URL 指纹比对 + 10 分钟节流 + 1 天兜底 TTL; 调用方需在 IO 线程。
+     * @param force 绕过节流(进预览即时刷新用)。
+     */
+    fun ensureCoverCached(context: Context, id: String, roomId: Long, force: Boolean = false) =
+        ensureImage(
+            context, id, roomId,
+            coverFile(context, id),
+            KEY_COVER_URLS, COVER_TTL, Wallpapers.screenW.coerceAtLeast(640), "封面", force,
+        ) { BiliLiveApi.roomCover(it) }
 }

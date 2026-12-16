@@ -91,6 +91,13 @@ object AerialSettings {
     var streamSource by mutableStateOf(StreamSource.Local); private set
 
     /**
+     * 切源过渡幕布底图: Default=开屏同款烤图(启动画面), 取不到回纯黑;
+     * Cover=新源房间封面原图, 封面取不到再退回烤图, 最后纯黑。默认 Default.
+     */
+    enum class TransitionMode { Default, Cover }
+    var transitionMode by mutableStateOf(TransitionMode.Default); private set
+
+    /**
      * 直播预览视频层: true=SurfaceView(独立视频层硬件直出, 画面更锐, 对齐 BT/官方 PlayerView);
      * false=TextureView(SurfaceTexture 经合成器上屏, 偏柔, 但切源保留末帧纹理无缝、可抓帧垫图)。
      * 默认 SurfaceView; 个别 Amlogic 切源黑屏/遮罩被盖时可切回 TextureView 兜底。
@@ -327,6 +334,7 @@ object AerialSettings {
         jankSensitivity = runCatching { JankSensitivity.valueOf(prefs.getString("jank_sensitivity", null) ?: "Medium") }.getOrDefault(JankSensitivity.Medium)
         streamSource = runCatching { StreamSource.valueOf(prefs.getString("live_stream_source", null) ?: "Local") }.getOrDefault(StreamSource.Local)
         surfaceViewRender = prefs.getBoolean("surface_view_render", true)
+        transitionMode = runCatching { TransitionMode.valueOf(prefs.getString("live_transition", null) ?: "Default") }.getOrDefault(TransitionMode.Default)
         screensaverClock = prefs.getBoolean("screensaver_clock", true)
         screensaverCaption = prefs.getBoolean("screensaver_caption", true)
         // Before 1.28 this was on or off; on meant whichever sounds Aerial played.
@@ -528,6 +536,11 @@ object AerialSettings {
     fun chooseStreamSource(s: StreamSource) {
         streamSource = s
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("live_stream_source", s.name) }
+    }
+
+    fun chooseTransitionMode(m: TransitionMode) {
+        transitionMode = m
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("live_transition", m.name) }
     }
 
     fun chooseSurfaceViewRender(on: Boolean) {

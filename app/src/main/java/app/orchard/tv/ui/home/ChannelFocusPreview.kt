@@ -36,6 +36,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.media3.common.MediaItem
@@ -156,6 +157,17 @@ fun ChannelFocusPreview(
         runCatching { app.orchard.tv.ui.bakeSplashBitmap(context, "直播正在准备中") }.getOrNull()
     }
     val splashFrame = remember(splashBmp) { splashBmp?.asImageBitmap() }
+    // 幕布底图优先取新源房间封面(轮询阶段已预热落盘); 没有再退回开屏烤图, 最后黑幕。
+    // 封面按当前源 id 归属, 不会露出上一路的封面。仅在"直播封面"过渡模式下解码, 默认模式不解封面。
+    val coverFrame = remember(source?.id, AerialSettings.transitionMode) {
+        if (AerialSettings.transitionMode == AerialSettings.TransitionMode.Cover) {
+            source?.id?.let { sid ->
+                runCatching { app.orchard.tv.apps.LiveAvatar.coverFile(context, sid) }.getOrNull()
+                    ?.takeIf { it.exists() }
+                    ?.let { runCatching { BitmapFactory.decodeFile(it.path) }.getOrNull()?.asImageBitmap() }
+            }
+        } else null
+    }
     // 淡入 90ms / 淡出 240ms。淡入短是为了让"等白幕到位"这件事本身不至于让切换明显变慢。
     val veilInMs = 90
     val veilOutMs = 240
@@ -2107,8 +2119,11 @@ fun ChannelFocusPreview(
                     .fillMaxSize()
                     .graphicsLayer { alpha = veil.value },
             ) {
-                // 复用开屏烤图: 渐变背景 + 品牌图标 + 字 + 底部"直播正在准备中"; 烤不出来回退纯黑。
-                val frame = splashFrame
+                // 底图优先级: 封面模式取新源房间封面原图(取不到退回烤图), 默认模式直接用烤图; 封面不做压暗/模糊处理, 直接铺满。
+                val frame = when (AerialSettings.transitionMode) {
+                    AerialSettings.TransitionMode.Cover -> coverFrame ?: splashFrame
+                    AerialSettings.TransitionMode.Default -> splashFrame
+                }
                 if (frame != null) {
                     Image(frame, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 } else {
