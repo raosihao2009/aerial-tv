@@ -309,12 +309,12 @@ internal fun DmControlBar(
             ) {
                 trailingSlot()
             }
-            // 直播加载胶囊: 追加在控制中心胶囊最右; 不跟随 barAlpha 淡出 —— 沉浸隐藏时其余按钮
-            // 全部隐去, 加载胶囊仍留在右上原位。面板/控制中心盖上来时才瞬时隐藏。
+            // 直播加载胶囊: 追加在控制中心胶囊最右; 跟随 barAlpha 淡出 —— 二级菜单关闭/沉浸隐藏时
+            // 整条胶囊条退去, 加载胶囊一并隐去, 否则关闭态漏显会叠到一级界面上; 面板/控制中心盖上来瞬时隐藏。
             if (loading) {
                 Box(
                     Modifier.graphicsLayer {
-                        alpha = if (aboveOpen || controlCenterOpen) 0f else 1f
+                        alpha = if (aboveOpen || controlCenterOpen) 0f else barAlpha
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                     },
                 ) {
@@ -700,17 +700,17 @@ private fun LoadingPill(
             tween(160, easing = Motion.EaseOut), label = "load-pill-bg",
         )
         val fg = if (active) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
-        // 灰底铺满整个可聚焦节点(横向铺满), 避免内层内容宽小于节点时四周露出下层白胶囊形成白环。
+        // 背景随内容自适应宽度(不 fillMaxWidth, 避免在顶部 Row 里被撑成横贯长条);
+        // 背景画在 content 根 Box 上, 尺寸=内容+内边距, 与可聚焦节点一致, 四周不露下层白。
         Box(
             Modifier
-                .fillMaxWidth()
                 .height(34.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .background(bg, RoundedCornerShape(999.dp)),
+                .background(bg, RoundedCornerShape(999.dp))
+                .padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
         ) {
             Row(
-                Modifier.padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             ) {
