@@ -606,10 +606,12 @@
   .live-stage .dm-send input:focus { outline: none; border-color: var(--tint); }
   .live-stage .dm-err { margin-top: 6px; font-size: 12px; color: #e5484d; min-height: 0; }
   /* 弹幕设置弹层: 每项一张气泡卡, 标题在上、滑块在下(左图标/中滑块/右参数); 静态弹幕用个性化分段按钮。 */
-  .dm-set { display: flex; flex-direction: column; gap: 10px; }
-  .dm-set .pcard { margin-top: 0; }
-  /* 标题与首卡的间距对齐儿童长辈弹窗: 标题紧凑贴首卡, 不再用全局 h3 的 12px 上留白。 */
-  .dm-title { margin: 4px 0 10px; }
+  /* 弹窗高度/卡缝/标题留白对齐儿童长辈弹窗: 矮一档(24vh), 卡片间 margin-top 10px, 标题 head 上留白 8px。 */
+  .sheet.dm-sheet { max-height: calc(100% - 24vh); padding-top: 0; }
+  .sheet.dm-sheet .grab { margin-top: 8px; }
+  .dm-head { padding-top: 8px; }
+  .dm-set { display: flex; flex-direction: column; }
+  .dm-set .pcard { margin-top: 10px; }
   .dm-set .psld .sic { flex: none; width: 22px; height: 22px; display: grid; place-items: center; color: var(--secondary); }
   .dm-set .psld .sic svg { width: 18px; height: 18px; }
   .dm-set .prow .pbtn { width: 100%; }
@@ -980,7 +982,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1522;
+const PAGE_VER = 1523;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2555,7 +2557,9 @@ function dmPostSetting(key, value) {
 /* 弹幕设置弹层: 每项一张气泡卡(标题在上、滑块在下, 左图标/中滑块/右参数), 静态弹幕用个性化分段按钮, 口径对齐电视端。 */
 function openDmSettings() {
   openSheet(body => {
-    body.appendChild(el('h3', 'dm-title', t('danmaku_settings')));
+    const head = el('div', 'dm-head');
+    head.appendChild(el('h3', '', t('danmaku_settings')));
+    body.appendChild(head);
     const areas = [10, 25, 50, 75, 100];
     const speedNames = [t('dm_s1'), t('dm_s2'), t('dm_s3'), t('dm_s4'), t('dm_s5')];
     const icons = {
@@ -2635,7 +2639,7 @@ function openDmSettings() {
     staticCard.appendChild(prows);
     wrap.appendChild(staticCard);
     body.appendChild(wrap);
-  });
+  }, 'dm-sheet');
 }
 /* 壳解析回传的可播候选池与当前试播下标; 起流失败向后换路。 */
 let liveCands = [];
