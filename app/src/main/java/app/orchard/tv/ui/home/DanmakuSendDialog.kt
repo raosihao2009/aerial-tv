@@ -115,7 +115,7 @@ fun DanmakuSendDialog(
                     .padding(horizontal = 36.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                androidx.compose.foundation.text.BasicText("发弹幕", style = Type.Title)
+                androidx.compose.foundation.text.BasicText("发送弹幕", style = Type.Title)
                 Spacer(Modifier.height(10.dp))
                 if (!loggedIn) {
                     androidx.compose.foundation.text.BasicText(

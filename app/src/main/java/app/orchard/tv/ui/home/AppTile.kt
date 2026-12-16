@@ -222,6 +222,11 @@ fun AppTile(
      * 和 preFocus/holdLook 不同, 这个不看焦点状态, 一律不亮, 免得焦点掉得比浮层晚一帧。
      */
     forcedIdle: Boolean = false,
+    /**
+     * 菜单淡入/邻居尚未就位期间: 方向键不做焦点判墙, 不播边界限音、不触发 nudge 抖动。
+     * 此刻邻居卡片还是 disabled, 焦点搜索必然落空; 若由持焦卡判到墙, 会误播一次碰边反馈。
+     */
+    navLocked: Boolean = false,
 ) {
     val reduced = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
@@ -439,7 +444,7 @@ fun AppTile(
                             liveTile -> first
                             else -> NavRepeatGate.allow(SystemClock.uptimeMillis(), first)
                         }
-                        if (down && allow) {
+                        if (down && allow && !navLocked) {
                             if (!focusManager.moveFocus(dir)) {
                                 // 到墙的限音和抖动只在首按给一次, 连发帧不重复播
                                 if (e.nativeKeyEvent.repeatCount == 0) {

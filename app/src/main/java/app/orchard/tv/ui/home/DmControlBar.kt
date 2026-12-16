@@ -241,7 +241,7 @@ internal fun DmControlBar(
                     )
                     DmPill(
                         glyph = Glyph.DanmuSend,
-                        label = "发弹幕",
+                        label = "发送弹幕",
                         focusRequester = dmSend,
                         left = dmToggle,
                         right = dmSettings,

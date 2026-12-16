@@ -703,6 +703,8 @@ fun LiveSourceMenu(
                         // 否则焦点在这一刻被放掉, 淡出的同时也看得见卡片缩小
                         enabled = menuForId == null && !dmPanelOpen && (visible || alpha > 0.02f) && !controlCenterOpen &&
                             !returnToPill && (!justOpened || source.id == currentId),
+                        // 淡入段(justOpened)其余邻居还不可聚焦: 持焦卡方向键不判墙, 不播碰边限音/抖动。
+                        navLocked = justOpened,
                         moving = movingId == source.id,
                         onFocused = { focusedId = source.id; Sounds.focusMoved() },
                         // 和一级菜单一样: 当前选中的卡片从第一帧就是选中尺寸, 焦点落上去不演缩放。
