@@ -409,6 +409,10 @@ fun AppTile(
                     }
                 }
                 .onKeyEvent { e ->
+                    // 禁用卡片(二级菜单/浮层打开期间)不拦导航键: 菜单打开首帧是焦点交接窗口,
+                    // 此刻旧卡片 canFocus 已置 false、菜单首行焦点尚未接管, 若由旧卡片判到墙,
+                    // 会误播边界碰撞音并触发 nudge 抖动。这里直接透传给焦点系统, 音和动效都不触发。
+                    if (!enabled) return@onKeyEvent false
                     val code = e.nativeKeyEvent.keyCode
                     val down = e.type == KeyEventType.KeyDown
                     val dir = when (code) {

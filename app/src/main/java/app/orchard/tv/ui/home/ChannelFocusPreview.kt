@@ -52,6 +52,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.DefaultMediaCodecAdapterFactory
 import app.orchard.tv.LiveSource
 import app.orchard.tv.R
@@ -135,6 +137,10 @@ fun ChannelFocusPreview(
     var transientTexture by remember { mutableStateOf(false) }
 
     var restartSignal by remember { mutableStateOf(0) }
+    // 硬解运行时解码失败(4003)后置真: 重建 player 时只挑软解(c2.android/OMX.google), 降一次软解兜底。
+    val forceSoftware = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    // 一次性: 4003 降软解重启 effect 时, 绕过"已在当前源"的跳过分支, 强制重建 player。
+    val pendingSoftwareRebuild = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     // 每次真正离开前台(ON_STOP)自增: 正在取流/加载的那条协程跟着取消, 免得在后台悄悄起播。
     var stopTick by remember { mutableStateOf(0) }
     // 上一次消费的画质重载信号; 信号变化时旧流地址缓存是别的档位, 要清掉重新解析
@@ -147,7 +153,7 @@ fun ChannelFocusPreview(
     // 原来的过渡靠"切源间隙临时翻 TextureView 留住旧末帧", 但旧帧绑的是旧表面, 松手那一刻仍有一段
     // 黑/透壁纸的窗口(#896 三段空窗), 而且保 SV 锐度和消空窗本来就打架。改成一整块不透明的白:
     // 换源前快速推到全白, 新首帧落地后再淡回去 —— 中间那段无论黑屏、双层还是壁纸, 用户都看不到。
-    // 与加载图的层次: 黑幕在下, 加载图(HomeScreen 的 LiveLoadingOverlay)在上, 所以黑底上浮着那张卡片。
+    // 加载指示已从整屏烤图改为顶部条最右的加载胶囊(HomeScreen/DmControlBar), 不在本组件层内。
     // 用 Animatable 而不是 animateFloatAsState: "准备切换"那一刻要先把幕推到全黑再动表面,
     // 这个 await 只有 Animatable 给得了。换成状态驱动就没法保证切换瞬间一定不透明。
     val veil = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -168,8 +174,8 @@ fun ChannelFocusPreview(
             }
         } else null
     }
-    // 淡入 90ms / 淡出 240ms。淡入短是为了让"等白幕到位"这件事本身不至于让切换明显变慢。
-    val veilInMs = 90
+    // 淡入 / 淡出同长(240ms): 进出对称, 避免盖幕突兀、落幕又偏缓。
+    val veilInMs = 240
     val veilOutMs = 240
     // 首帧到"垫图换稳"之间留的余量: 白幕先按住这么久再开始淡出, 否则淡出前段会露出
     // 上一路的模糊图标(垫图是 posterId 变了之后才异步解码 + 模糊出来的, 不是同帧到位)。
@@ -1082,7 +1088,7 @@ fun ChannelFocusPreview(
         }
         // 切回当前正在播放的源(onRevert): 不重新加载, 继续用现有player, 避免画面声音回溯;
         // externalReload > 0 表示画质等偏好刚改过, 同样要重新取流。卡住的原地重载不走这个 effect。
-        if (externalReload == 0 && source.id == playingSourceId && player != null) {
+        if (externalReload == 0 && source.id == playingSourceId && player != null && !pendingSoftwareRebuild.get()) {
             // 换源时旧的一路先停过声(见下), 回到它身上就接着放。
             if (player?.playWhenReady == false && !st.paused &&
                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
@@ -1091,6 +1097,7 @@ fun ChannelFocusPreview(
             return@LaunchedEffect
         }
 
+        pendingSoftwareRebuild.set(false)
         DiagLog.i("预览 effect 进入 id=${source.id} url=${source.url} player=${if (player != null) "已绑定" else "无"}")
         // 切源过渡: 保留上一路末帧的模糊截图与宽高比垫在留边处, 新流模糊帧/宽高比就绪后再覆盖。
         // 这里不再清成 null/0: 清掉后加载期留边会透出下层壁纸, 且尺寸未知分支把旧帧拽满整屏(拉伸)。
@@ -1219,7 +1226,7 @@ fun ChannelFocusPreview(
             // 上反复 DECODER_INIT_FAILED / FAILED_RUNTIME_CHECK, 一帧都不出; 允许回退后
             // 还有软解这条路能播, 而不是整路源直接判失败。
             .setRenderersFactory(
-                RecordingRenderersFactory(context)
+                RecordingRenderersFactory(context, forceSoftware)
                     .setEnableDecoderFallback(true)
             )
             .setTrackSelector(trackSelector)
@@ -1488,12 +1495,23 @@ fun ChannelFocusPreview(
                     val offline = withContext(Dispatchers.IO) { checkIfOffline(source, context) }
                     // 是否有旧源在播(player 还不是当前 exo)
                     val hasOld = player != null && player !== exo
-                    // 解码器初始化失败/运行时检查失败/容器编码不被支持: 硬解起不来, 同一路流重试和
-                    // 看门狗重载都不会恢复(日志实测反复 DECODER_INIT_FAILED, rendered=0/buf=0 无限循环)。
+                    // 运行时硬解失败(4003): 解码器初始化检查不出来, 出帧中途才挂。第一次先降软解
+                    // 重建一次(选择器切到只挑 c2.android/OMX.google); 已在软解上仍失败再判死换源。
+                    val decodeFail = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED
+                    if (decodeFail && !forceSoftware.get()) {
+                        DiagLog.i("播放器错误: 硬解运行时失败(4003), 降软解重建重试 url=${uriTail(httpProbe?.url)}")
+                        forceSoftware.set(true)
+                        pendingSoftwareRebuild.set(true)
+                        restartSignal++
+                        return@launch
+                    }
+                    // 解码器初始化失败/运行时检查失败/容器编码不被支持/软解后仍解码失败: 硬解(或软解)
+                    // 起不来, 同一路流重试和看门狗重载都不会恢复(日志实测 rendered=0/buf=0 无限循环)。
                     // 直接按耗尽处理: 回退旧源或换备用源, 不再在这个源上重试。
                     val fatalDecoder = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
                         error.errorCode == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK ||
-                        error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+                        error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                        decodeFail
                     if (fatalDecoder) {
                         // 容器/编码这台设备解不了: 把该 URL 记入冷却, 轮换/下次取流直接跳过, 不再白撞一轮。
                         StreamHealth.markBad(httpProbe?.url)
@@ -2112,7 +2130,7 @@ fun ChannelFocusPreview(
         // 切源白幕: 只服务 SurfaceView 通路。SV 是独立硬件层, 换表面那一刻旧帧必然丢, 中间那段
         // 黑屏/透壁纸只能靠一层不透明的白盖住; TextureView 在同一层里软件合成, 旧末帧一直留到新帧,
         // 过渡本身是连的, 再盖一块白就是多余的一闪。所以按用户选的渲染通路判断, 不看间隙临时通路。
-        // 位置在播放器之上、加载图之下(加载图在 HomeScreen 的 LiveLoadingOverlay, 层次比整个组件都高)。
+        // 位置在播放器之上; 加载指示是顶部条胶囊, 不在本组件层内。
         if (AerialSettings.surfaceViewRender && veil.value > 0.001f) {
             Box(
                 Modifier
@@ -2133,7 +2151,7 @@ fun ChannelFocusPreview(
         }
         // 弹幕叠加层: 接 B 站直播弹幕, 叠在视频层之上; 开关/档位/屏蔽走 AerialSettings。
         DanmakuOverlay(source?.url)
-        // 加载图不再画在这里: 它要盖在壁纸/预览影片之上(见 HomeScreen 的 LiveLoadingOverlay)
+        // 加载指示在顶部条胶囊(DmControlBar 的 LoadingPill), 不在本组件层内画。
         // 回退提示(和全局提示同款: 从屏底滑上来, 消失时滑下去)
         st.toastMessage?.let {
             // key 用 toastTick 而不是文案：即使文案相同(连续两条相同提示)也重置 4s 倒计时
@@ -2198,10 +2216,12 @@ private suspend fun probeAndOrder(urls: List<String>, isBili: Boolean): List<Str
         DiagLog.event("直播预览: 探速 0/${urls.size} 路可达")
         return urls
     }
-    // 排序: 直连优先于 HLS; 同协议组内按延迟升序; 保留下标次序作兜底。
-    // 冷却中(上一轮 403/坏 HTTP)的候选单独沉底, 不再被首路置顶规则顶回前面。
+    // 排序: 直连优先于 HLS; 同协议内 AVC 优先于 HEVC(这台 amlogic 上 HEVC 低清 HLS 起流不稳);
+    // 再按延迟升序; 保留下标次序作兜底。冷却中(上一轮 403/坏 HTTP)的候选单独沉底, 不被置顶规则顶回前面。
     val cmp = compareBy<Pair<Int, Probe>>(
-        { if (urlProto(urls[it.first]) == "hls") 1 else 0 }, { it.second.latency }, { it.first }
+        { if (urlProto(urls[it.first]) == "hls") 1 else 0 },
+        { if (urlCodec(urls[it.first]) == "hevc") 1 else 0 },
+        { it.second.latency }, { it.first }
     )
     val healthy = reachable.filter { !StreamHealth.cooling(urls[it.first]) }
     val cooled = reachable.filter { StreamHealth.cooling(urls[it.first]) }
@@ -2761,9 +2781,39 @@ private class RecordingAdapterFactory(context: android.content.Context) : MediaC
     }
 }
 
-/** 注入 [RecordingAdapterFactory] 的渲染工厂: 其余默认工厂行为(解码器回退/扩展渲染器等)保持不变。 */
-private class RecordingRenderersFactory(context: android.content.Context) : DefaultRenderersFactory(context) {
+/**
+ * 解码器选择器: 软解降级旗标为真时, 只挑 c2.android/OMX.google 软解; 否则沿用默认(硬解优先)。
+ * 硬解运行时失败(4003)后重建 player 用, 让 ExoPlayer 直接走软解, 不再落回挂掉的硬解器。
+ */
+private class SoftAwareSelector(
+    private val forceSoftware: java.util.concurrent.atomic.AtomicBoolean,
+) : MediaCodecSelector {
+    override fun getDecoderInfos(
+        mimeType: String,
+        requiresSecureDecoder: Boolean,
+        requiresTunnelingDecoder: Boolean,
+    ): List<MediaCodecInfo> {
+        val def = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+        if (!forceSoftware.get()) return def
+        val sw = def.filter {
+            it.name.startsWith("c2.android.") || it.name.startsWith("OMX.google.")
+        }
+        return sw.ifEmpty { def }
+    }
+}
+
+/** 注入 [RecordingAdapterFactory] 与软解选择器的渲染工厂: 其余默认工厂行为(解码器回退/扩展渲染器等)保持不变。 */
+private class RecordingRenderersFactory(
+    context: android.content.Context,
+    private val forceSoftware: java.util.concurrent.atomic.AtomicBoolean,
+) : DefaultRenderersFactory(context) {
     private val adapterFactory = RecordingAdapterFactory(context)
+    private val selector = SoftAwareSelector(forceSoftware)
+
+    init {
+        setMediaCodecSelector(selector)
+    }
+
     override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory = adapterFactory
 }
 

@@ -3,6 +3,14 @@ package app.orchard.tv.ui.home
 import androidx.activity.compose.BackHandler
 import android.view.KeyEvent as NativeKeyEvent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.focusable
@@ -46,6 +54,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.res.stringResource
+import app.orchard.tv.R
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -55,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import app.orchard.tv.apps.danmaku.DanmakuApi
+import app.orchard.tv.apps.BiliAccount
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.system.DiagLog
 import app.orchard.tv.ui.components.Pressable
@@ -130,8 +141,14 @@ internal fun DmControlBar(
     // 弹幕三按钮当前是否持焦: 一级退场时用来区分"从顶部条退场"还是"本来就在卡片上",
     // 只有前者才在退场段把背景卡片禁用、挡焦点重搜提前点亮。
     onDmFocused: (Boolean) -> Unit = {},
+    /** 全局 toast 提示(未登录发弹幕等): 由上层接走展示。 */
+    onToast: (String) -> Unit = {},
+    /** 直播正在加载: 最右追加一颗不可聚焦的加载胶囊; UI 隐藏(沉浸)时保留在右上原位。 */
+    loading: Boolean = false,
 ) {
     var dmRoomId by remember(sourceUrl) { mutableStateOf<Long?>(null) }
+    // onClick 是普通 lambda, 不能在回调里取 @Composable 字符串资源, 顶层先取好。
+    val danmakuLockedMsg = stringResource(R.string.st_danmaku_login_locked)
     var dmPanelOpen by remember { mutableStateOf(false) }
     var showSend by remember { mutableStateOf(false) }
     // 弹幕组当前是否有按钮持焦(任一获得即为 true, 全失焦为 false)。
@@ -218,7 +235,11 @@ internal fun DmControlBar(
                         retainOnLose = showSend,
                         retiring = retiring,
                         onFocusState = { focused -> dmFocused = focused },
-                        onClick = { if (dmRoomId != null) showSend = true },
+                        onClick = {
+                            // 未登录不能发弹幕: 弹提示、不打开输入弹窗; 弹幕开关是看弹幕用的, 匿名可用不拦。
+                            if (!BiliAccount.loggedIn) onToast(danmakuLockedMsg)
+                            else if (dmRoomId != null) showSend = true
+                        },
                     )
                     // 设置胶囊: 记录其在根 Box 的位置, 浮层窗口中点对齐胶囊中心。
                     Box(
@@ -270,6 +291,18 @@ internal fun DmControlBar(
                 },
             ) {
                 trailingSlot()
+            }
+            // 直播加载胶囊: 追加在控制中心胶囊最右; 不跟随 barAlpha 淡出 —— 沉浸隐藏时其余按钮
+            // 全部隐去, 加载胶囊仍留在右上原位。面板/控制中心盖上来时才瞬时隐藏。
+            if (loading) {
+                Box(
+                    Modifier.graphicsLayer {
+                        alpha = if (aboveOpen || controlCenterOpen) 0f else 1f
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    },
+                ) {
+                    LoadingPill()
+                }
             }
         }
 
@@ -600,5 +633,52 @@ private fun DmPill(
                 BasicText(annotated, style = Type.Callout, softWrap = false, maxLines = 1)
             }
         }
+    }
+}
+
+/**
+ * 直播加载指示胶囊: 与顶部按钮同款宽槽(112dp), 不可聚焦、不可点。
+ * 旋转环 + 加载中文案, 常驻宽槽; 沉浸隐藏时其余按钮淡出, 它仍留在右上原位。
+ * 底色用绿色, 与其余顶部按钮(FillStronger/Focus)区分开。
+ */
+@Composable
+private fun LoadingPill(modifier: Modifier = Modifier) {
+    val fg = Palette.OnFocus
+    val infinite = rememberInfiniteTransition(label = "load-spin")
+    val angle by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
+        label = "load-spin-angle",
+    )
+    Row(
+        modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Palette.Green, RoundedCornerShape(999.dp))
+            .height(34.dp)
+            .width(DmPillSelectedWidth)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    ) {
+        Canvas(Modifier.size(17.dp)) {
+            val stroke = 1.5.dp.toPx()
+            val d = size.minDimension - stroke
+            drawArc(
+                color = fg,
+                startAngle = angle,
+                sweepAngle = 270f,
+                useCenter = false,
+                style = Stroke(stroke),
+                topLeft = Offset(stroke / 2, stroke / 2),
+                size = Size(d, d),
+            )
+        }
+        BasicText(
+            stringResource(R.string.st_live_loading_pill),
+            style = Type.Callout.copy(color = fg),
+            softWrap = false,
+            maxLines = 1,
+        )
     }
 }

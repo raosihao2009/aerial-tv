@@ -691,20 +691,25 @@ class PhoneServer private constructor(private val context: Context, private val 
                     json(state())
                 }
                 session.method == Method.POST && path == "/api/live-source/quality" -> {
-                    val f = form(session)
-                    val id = f["id"].orEmpty()
-                    val qn = f["qn"]?.toIntOrNull() ?: -1
-                    if (id.isNotEmpty()) {
-                        onMain {
-                            val vm = HomeViewModel.instance
-                            AerialSettings.chooseLiveQn(id, qn)
-                            // 仅当前正在观看的这一路才重新取流换清晰度; 未在看的卡片只存偏好, 不触发电视端重载(与电视端菜单同规则)。
-                            if (vm != null && id == vm.currentLiveSourceId) {
-                                vm.reloadLiveQuality()
+                    // 未登录不允许改清晰度: 与电视端菜单同口径, 后端兜底拒绝, 前端绕过也改不了。
+                    if (!BiliAccount.loggedIn) {
+                        json(JSONObject().put("ok", false).put("reason", "login"))
+                    } else {
+                        val f = form(session)
+                        val id = f["id"].orEmpty()
+                        val qn = f["qn"]?.toIntOrNull() ?: -1
+                        if (id.isNotEmpty()) {
+                            onMain {
+                                val vm = HomeViewModel.instance
+                                AerialSettings.chooseLiveQn(id, qn)
+                                // 仅当前正在观看的这一路才重新取流换清晰度; 未在看的卡片只存偏好, 不触发电视端重载(与电视端菜单同规则)。
+                                if (vm != null && id == vm.currentLiveSourceId) {
+                                    vm.reloadLiveQuality()
+                                }
                             }
                         }
+                        json(state())
                     }
-                    json(state())
                 }
                 session.method == Method.POST && path == "/api/live-source/watch" -> {
                     val id = form(session)["id"].orEmpty()
@@ -875,6 +880,8 @@ class PhoneServer private constructor(private val context: Context, private val 
                 Weather.now?.let { put("celsius", it.celsius); put("kind", it.kind.name.lowercase()); put("day", it.day) }
             })
             .put("liveSources", buildLiveSources())
+            // B 站登录态: 手机端直播画质/切换过渡等需登录项据此置灰。
+            .put("loggedIn", BiliAccount.loggedIn)
             .put("selectedLiveId", context.getSharedPreferences("live_sources", Context.MODE_PRIVATE).getString("selected_id", "preset_0"))
             .put("focusLiveId", HomeViewModel.instance?.focusedLiveId ?: "")
             // 主屏遥控器当前停留的应用/源/文件夹卡片 key; 供手机应用菜单标出焦点卡。

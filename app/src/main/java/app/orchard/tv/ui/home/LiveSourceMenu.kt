@@ -62,6 +62,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -71,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import app.orchard.tv.LiveSource
 import app.orchard.tv.R
 import app.orchard.tv.apps.AppEntry
+import app.orchard.tv.apps.BiliAccount
 import app.orchard.tv.apps.TileArtFactory
 import app.orchard.tv.apps.danmaku.DanmakuApi
 import app.orchard.tv.settings.AerialSettings
@@ -177,6 +179,8 @@ fun LiveSourceMenu(
     onHomeLocked: () -> Boolean = { false },
     // 取值函数: 网络状态每 5 秒刷新, 在这里直接读值会让整棵菜单重组。
     network: () -> app.orchard.tv.system.NetworkStatus = { app.orchard.tv.system.NetworkStatus() },
+    /** 直播正在加载: 顶部条最右追加一颗不可聚焦的加载胶囊(与一级菜单一致)。 */
+    loading: Boolean = false,
 ) {
     var focusedId by remember { mutableStateOf(currentId) }
     // 按钮真的拿到焦点没有: 请求可能落在"canFocus 还没打开"的那一帧, 得能验到。
@@ -190,6 +194,8 @@ fun LiveSourceMenu(
     val danmakuLive = currentSource?.isBilibiliStream == true
     var dmPanelOpen by remember { mutableStateOf(false) }
     var showSend by remember { mutableStateOf(false) }
+    // 点击回调是普通 lambda, 不能在里面取 @Composable 字符串资源, 顶层先取好。
+    val qualityLockedMsg = stringResource(R.string.st_live_quality_locked)
     val dmToggleReq = remember { FocusRequester() }
     val dmSettingsReq = remember { FocusRequester() }
     val dmSendReq = remember { FocusRequester() }
@@ -837,16 +843,18 @@ fun LiveSourceMenu(
                             })
                         }
                         if (source.isBilibiliStream) {
-                            // 未开播的房(B 站客户端同样不给画质选项): 入口保留, 点进去只提示不换档,
-                            // 因为没开播时 API 拿不到 accept_qn, 档位只能靠兜底三档, 选出来的档也没意义
+                            // 未登录: 不给调整画质, 直接提示; 未开播的房(B 站客户端同样不给画质选项):
+                            // 入口保留, 点进去只提示不换档。
                             MenuRow(
                                 Glyph.Hdmi,
                                 "直播画质",
                                 {
-                                    if (source.liveStatus == 2) {
-                                        onGlobalToast("「${source.name}」未开播，不支持调整画质")
-                                    } else {
-                                        menuPage = LiveMenuPage.Quality
+                                    when {
+                                        !BiliAccount.loggedIn ->
+                                            onGlobalToast(qualityLockedMsg)
+                                        source.liveStatus == 2 ->
+                                            onGlobalToast("「${source.name}」未开播，不支持调整画质")
+                                        else -> menuPage = LiveMenuPage.Quality
                                     }
                                 },
                                 trailing = "›",
@@ -896,6 +904,8 @@ fun LiveSourceMenu(
                 barAlpha = alpha,
                 returningToPill = returnToPill,
                 retiring = !visible,
+                onToast = onGlobalToast,
+                loading = loading,
                 trailingSlot = {
                 StatusPill(
                     now = java.time.LocalDateTime.now(),

@@ -54,7 +54,7 @@ object PhonePrefs {
         options: List<Pair<String, String>> = emptyList(),
         min: Int? = null, max: Int? = null, muted: Boolean? = null,
         custom: Boolean? = null, clock: Boolean? = null, arrows: Boolean? = null,
-        rows: List<List<String>>? = null,
+        rows: List<List<String>>? = null, disabled: Boolean? = null,
     ): JSONObject {
         val o = JSONObject().put("key", key).put("kind", kind).put("label", label).put("value", value)
         if (!hint.isNullOrBlank()) o.put("hint", hint)
@@ -68,6 +68,7 @@ object PhonePrefs {
         clock?.let { o.put("clock", it) }
         arrows?.let { o.put("arrows", it) }
         rows?.let { r -> o.put("rows", JSONArray().apply { r.forEach { line -> put(JSONArray(line)) } }) }
+        disabled?.let { o.put("disabled", it) }
         return o
     }
 
@@ -168,15 +169,21 @@ object PhonePrefs {
                     ),
                 ),
             )
-            put(
-                item(
-                    "liveTransition", "seg", s(R.string.st_live_transition), s(R.string.st_live_transition_hint),
-                    AerialSettings.transitionMode.name.lowercase(),
-                    listOf(
-                        "default" to s(R.string.st_live_transition_default), "cover" to s(R.string.st_live_transition_cover),
+            // TextureView 兼容通路靠保留末帧切源、不加过渡幕, 这一档下不下发「切换过渡」项。
+            if (AerialSettings.surfaceViewRender) {
+                put(
+                    item(
+                        "liveTransition", "seg", s(R.string.st_live_transition),
+                        if (BiliAccount.loggedIn) s(R.string.st_live_transition_hint)
+                        else s(R.string.st_live_transition_locked_hint),
+                        AerialSettings.transitionMode.name.lowercase(),
+                        listOf(
+                            "default" to s(R.string.st_live_transition_default), "cover" to s(R.string.st_live_transition_cover),
+                        ),
+                        disabled = !BiliAccount.loggedIn,
                     ),
-                ),
-            )
+                )
+            }
         }))
 
         // ---- 外观与声音 ----
@@ -440,8 +447,12 @@ object PhonePrefs {
             "livePreviewEnabled" -> { AerialSettings.chooseLivePreview(on); true }
             "renderView" -> { AerialSettings.chooseSurfaceViewRender(on); true }
             "liveTransition" -> {
-                val v = enumOf(AerialSettings.TransitionMode.Default, AerialSettings.TransitionMode.Cover, name = value)
-                if (v == null) false else { AerialSettings.chooseTransitionMode(v as AerialSettings.TransitionMode); true }
+                // 未登录、或 TextureView 兼容通路(不加过渡幕)都不允许改切换过渡: 与电视端同口径, 兜底拒绝写入。
+                if (!BiliAccount.loggedIn || !AerialSettings.surfaceViewRender) false
+                else {
+                    val v = enumOf(AerialSettings.TransitionMode.Default, AerialSettings.TransitionMode.Cover, name = value)
+                    if (v == null) false else { AerialSettings.chooseTransitionMode(v as AerialSettings.TransitionMode); true }
+                }
             }
             "jankSensitivity" -> {
                 val v = enumOf(AerialSettings.JankSensitivity.Off, AerialSettings.JankSensitivity.Low,

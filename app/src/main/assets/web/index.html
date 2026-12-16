@@ -342,7 +342,7 @@
   .ptabs button[aria-checked="true"] { background: var(--card); color: var(--label); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
   .kgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
   .kcard { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0; border: 0; background: none; border-radius: 0; min-width: 0; }
-  .kcard .kpic { width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: var(--fill); }
+  .kcard .kpic { width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: var(--fill); }
   .kcard .kpic img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .5; }
   .kcard[disabled] .kpic img { opacity: .35; }
   .kcard .klock {
@@ -351,7 +351,7 @@
   }
   .kcard[aria-checked="true"] .kpic img { opacity: 1; }
   /* 选中描边只落在封面盒上, 不把下方标题文字也圈进框里。 */
-  .kcard[aria-checked="true"] .kpic { outline: 2px solid var(--tint); outline-offset: -2px; border-radius: 6px; }
+  .kcard[aria-checked="true"] .kpic { outline: 2px solid var(--tint); outline-offset: -2px; border-radius: 12px; }
   .knum {
     position: absolute; top: 4px; right: 4px; min-width: 18px; height: 18px; border-radius: 9px; padding: 0 4px;
     background: var(--tint); color: #fff; font-size: 11px; line-height: 18px; text-align: center; font-weight: 600;
@@ -598,6 +598,7 @@
   .live-stage .dm-send button { flex: none; height: 38px; padding: 0 16px; border-radius: 10px; border: 0;
     background: var(--accent, #2e7df6); color: #fff; font-size: 14px; font-weight: 600; }
   .live-stage .dm-send button:disabled { opacity: .45; }
+  .live-stage .dm-send input:disabled { opacity: .45; cursor: not-allowed; }
   .live-stage .dm-err { margin-top: 6px; font-size: 12px; color: #e5484d; min-height: 16px; }
   /* 播放器下方一行: 居左名称+直播标, 居右声音/弹幕按钮。 */
   .live-stage .stage-meta { display: flex; align-items: center; margin-top: 10px; padding: 0 2px; }
@@ -966,7 +967,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1516;
+const PAGE_VER = 1517;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2022,6 +2023,7 @@ Object.assign(EXTRA.zh, {
   danmaku: '弹幕',
   danmaku_placeholder: '发一条弹幕…',
   danmaku_login: '请先在电视端扫码登录 B 站账号',
+  live_quality_login: '登录 B 站账号后即可调整直播画质，当前暂不可用。',
   send: '发送',
   sheet_name_h: '卡片名称',
   sheet_name_desc: '改成你想在电视上看到的名字，留空恢复「{name}」。',
@@ -2077,6 +2079,7 @@ Object.assign(EXTRA.en, {
   danmaku: 'Danmaku',
   danmaku_placeholder: 'Say something…',
   danmaku_login: 'Log in to Bilibili on the TV first',
+  live_quality_login: 'Log in to your Bilibili account to adjust quality.',
   send: 'Send',
   sheet_name_h: 'Card name',
   sheet_name_desc: 'The name shown on the TV. Leave it empty to restore “{name}”.',
@@ -3483,9 +3486,18 @@ function renderLive() {
     stageMeta.append(metaRight);
     // 弹幕发送条: 输入框 + 发送钮; 未登录/被风控由原生代理回原因, 红字回显。
     const dmSend = el('div', 'dm-send');
-    const dmInput = el('input'); dmInput.placeholder = t('danmaku_placeholder') || '发一条弹幕…'; dmInput.maxLength = 30;
+    const dmInput = el('input'); dmInput.maxLength = 30;
     const dmSendBtn = el('button'); dmSendBtn.type = 'button'; dmSendBtn.textContent = t('send') || '发送';
     const dmErr = el('div', 'dm-err');
+    // 未登录: 输入框与发送钮直接禁用, 占位文案提示登录; 已登录恢复可输入。
+    const dmLoggedIn = !!(state && state.loggedIn !== false);
+    if (!dmLoggedIn) {
+      dmInput.disabled = true;
+      dmSendBtn.disabled = true;
+      dmInput.placeholder = t('danmaku_login') || '请先登录 B 站账号';
+    } else {
+      dmInput.placeholder = t('danmaku_placeholder') || '发一条弹幕…';
+    }
     const doSend = () => {
       const v = dmInput.value.trim(); if (!v) return;
       dmSendBtn.disabled = true; dmErr.textContent = '';
@@ -3903,10 +3915,13 @@ function liveSheet(s) {
     af.append(uinput, usave); ad.appendChild(af);
 
     // 直播画质: 仅 B 站流、已开播且接口给了真实档位才显示; 候选档与标签由后端按电视端同一套规则下发。
+    const qnLocked = !!(state && state.loggedIn === false);
     if (s.bili !== false && s.status !== 2 && (s.qns || []).length) {
-      const qc = el('div', 'list pcard'); body.appendChild(qc);
+      const qc = el('div', 'list pcard');
+      if (qnLocked) qc.classList.add('locked');
+      body.appendChild(qc);
       qc.appendChild(el('div', 'ptitle', '直播画质'));
-      qc.appendChild(el('p', 'pdesc', '只调整这一台直播的清晰度，选「自动」跟随全局档。'));
+      qc.appendChild(el('p', 'pdesc', qnLocked ? (t('live_quality_login') || '登录 B 站账号后即可调整直播画质，当前暂不可用。') : '只调整这一台直播的清晰度，选「自动」跟随全局档。'));
       const qwrap = el('div', 'prows');
       // 每行颗数规则: 1 颗一行 1, 2 颗一行 2, 3 颗一行 3, 4 颗两行各 2, 5 颗 3+2, 6 颗两行各 3。
       // 每行按实际颗数定列数, 第二排不满颗时撑满整行, 不再只占前几格右侧留空。
@@ -3923,8 +3938,10 @@ function liveSheet(s) {
           const btn = el('button', 'pbtn', o.label);
           btn.type = 'button';
           btn.dataset.qn = o.value;
+          btn.disabled = qnLocked;
           btn.setAttribute('aria-checked', Number(o.value) === Number(s.qn) ? 'true' : 'false');
           btn.onclick = async () => {
+            if (qnLocked) return;
             if (Number(btn.dataset.qn) === Number(s.qn)) return;
             btn.disabled = true;
             try {

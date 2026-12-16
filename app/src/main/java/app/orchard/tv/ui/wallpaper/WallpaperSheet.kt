@@ -640,19 +640,26 @@ private fun LiveSection(biliMirror: BiliMirror) {
                 )
             },
         )
-        Row2(
-            {
-                // 切换过渡: 幕布默认启动烤图, 可选新源房间封面。
-                ChoiceCell(
-                    R.string.st_live_transition, stringResource(R.string.st_live_transition_hint),
-                    listOf(
-                        AerialSettings.TransitionMode.Default to R.string.st_live_transition_default,
-                        AerialSettings.TransitionMode.Cover to R.string.st_live_transition_cover,
-                    ),
-                    AerialSettings.transitionMode, AerialSettings::chooseTransitionMode,
-                )
-            },
-        )
+        // TextureView 兼容通路靠保留末帧切源、不加过渡幕, 这一档下不显示「切换过渡」选项。
+        if (AerialSettings.surfaceViewRender) {
+            Row2(
+                {
+                    // 切换过渡: 幕布默认启动烤图, 可选新源房间封面。未登录置灰: 登录 B 站账号后可用。
+                    val loggedIn = BiliAccount.loggedIn
+                    ChoiceCell(
+                        R.string.st_live_transition,
+                        if (loggedIn) stringResource(R.string.st_live_transition_hint)
+                        else stringResource(R.string.st_live_transition_locked_hint),
+                        listOf(
+                            AerialSettings.TransitionMode.Default to R.string.st_live_transition_default,
+                            AerialSettings.TransitionMode.Cover to R.string.st_live_transition_cover,
+                        ),
+                        AerialSettings.transitionMode, AerialSettings::chooseTransitionMode,
+                        enabled = loggedIn,
+                    )
+                },
+            )
+        }
     }
     Spacer(Modifier.height(12.dp))
 }
@@ -1437,6 +1444,8 @@ internal fun ChipButton(
     upTarget: FocusRequester? = null,
     // false 表示这一颗的左右边由调用方自己定(一排好几颗), 不再按所在列的自动外沿判断。
     autoEdges: Boolean = true,
+    // false 表示这一颗不可聚焦/不可点(未登录置灰); 节点保留, 避免整棵焦点树失效重搜。
+    enabled: Boolean = true,
 ) {
     val owner = remember { Any() }
     val memory = LocalSheetFocus.current
@@ -1457,6 +1466,7 @@ internal fun ChipButton(
                 autoEdges && column != 0 -> right = FocusRequester.Cancel
             }
         },
+        enabled = enabled,
         onClick = onClick, focusRequester = focusRequester ?: ownRequester, focusedScale = 1f, onKey = onKey,
         // 同步回调: 气泡描边和按钮自己的白底必须同一帧开始变, 走 LaunchedEffect 会晚一帧
         onFocusState = { got ->
@@ -1473,7 +1483,8 @@ internal fun ChipButton(
             },
             tween(140, easing = Motion.EaseOut), label = "chip-bg",
         )
-        val fg = if (state.focused) Palette.OnFocus else Palette.Label
+        val fg = if (!enabled) Palette.Label.copy(alpha = 0.45f)
+        else if (state.focused) Palette.OnFocus else Palette.Label
         Row(
             Modifier
                 .clip(RoundedCornerShape(50))
@@ -1504,6 +1515,8 @@ internal fun <T> ChoiceCell(
     blockRightAtEnd: Boolean = true,
     // 上方邻居: 传给排内每颗, 上键显式回到它(壁纸行最近落焦卡)。
     upTarget: FocusRequester? = null,
+    // false 表示这一格置灰: 不可聚焦/不可点(未登录)。
+    enabled: Boolean = true,
 ) {
     Cell(label, hint, modifier) { onFocus ->
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1521,6 +1534,7 @@ internal fun <T> ChoiceCell(
                     leftTarget = reqs.getOrNull(i - 1),
                     rightTarget = reqs.getOrNull(i + 1),
                     upTarget = upTarget,
+                    enabled = enabled,
                     onClick = { choose(value) },
                     onFocus = onFocus,
                     blockLeft = i == 0 && column != 1,

@@ -152,6 +152,7 @@
     <string name="st_on">开启</string>
     <string name="st_off">关闭</string>
     <string name="st_live_preview">直播预览</string>
+    <string name="st_live_loading_pill">加载中</string>
     <string name="st_clock_hours">时钟制式</string>
     <string name="st_clock_hours_hint">24 小时制显示 15:00，12 小时制显示 3:00。</string>
     <string name="st_clock_hours_24">24 小时制</string>
@@ -366,6 +367,9 @@
     <string name="st_live_transition_hint">切换直播源时幕布展示的画面：默认用启动画面，直播封面用当前频道的封面图。</string>
     <string name="st_live_transition_default">默认</string>
     <string name="st_live_transition_cover">直播封面</string>
+    <string name="st_live_transition_locked_hint">未登录时暂不可切换过渡，登录 B 站账号后即可使用。</string>
+    <string name="st_live_quality_locked">请先登录 B 站账号再调整画质</string>
+    <string name="st_danmaku_login_locked">请先登录 B 站账号再发送弹幕</string>
     <string name="st_danmaku">弹幕</string>
     <string name="st_danmaku_hint">在直播画面上叠加直播间弹幕；登录后可发送。</string>
     <string name="st_danmaku_speed">滚动速度</string>

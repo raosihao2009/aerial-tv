@@ -1436,10 +1436,6 @@ fun HomeScreen(
                     }
                 }
             }
-            // 直播加载图: 盖在壁纸和直播预览影片之上, 出帧后淡出。
-            // 抽成小节点读 liveReadyState, 就绪翻转只重组这一层, 不带动整棵树。
-            LiveLoadingOverlay(channelPreviewVisible, liveLoadingState)
-
             // 底板: 只有这一处, 排在直播画面之后(压得住它), 又在 UI 内容之下;
             // 单实例 + 跟着 uiAlpha 走, 焦点在普通卡片和直播预览卡片之间移动时不会闪,
             // 隐藏 UI 时也会跟着一起消失。
@@ -1897,6 +1893,7 @@ fun HomeScreen(
             startOnPill = vm.pillOnMenuReturn,
             onStartOnPillDone = { vm.pillOnMenuReturn = false },
             onGlobalToast = { msg -> vm.showToast(msg) },
+            loading = liveLoadingState.value && channelPreviewVisible,
             onHomeLocked = { vm.noteHomeLocked() },
             network = { vm.network },
         )
@@ -1976,6 +1973,8 @@ fun HomeScreen(
             downTo = focusedKey?.let { requester(it) },
             rightNeighbor = pillRequester,
             barAlpha = pillAlpha,
+            loading = liveLoadingState.value && channelPreviewVisible,
+            onToast = { msg -> vm.showToast(msg) },
             trailingSlot = {
                 if (!AerialSettings.largeClock && AerialSettings.clockRight) {
                     CornerClock(
@@ -2135,29 +2134,3 @@ private fun LiveUiAutoHideEffect(
     }
 }
 
-/** 直播加载图: 铺满整屏, 压在壁纸/预览影片(都是 SurfaceView)之上, 直播出帧后淡出。 */
-@Composable
-private fun LiveLoadingOverlay(visible: Boolean, loading: androidx.compose.runtime.MutableState<Boolean>) {
-    // 用"正在加载"而不是"未出帧": 切换直播源时画面本来是就绪的,
-    // 只看就绪位就永远不会显示加载图
-    val on = visible && loading.value
-    val alpha by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (on) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(if (on) 100 else 250),
-        label = "liveLoading",
-    )
-    if (alpha > 0.01f) {
-        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
-            androidx.compose.foundation.Image(
-                painter = androidx.compose.ui.res.painterResource(R.drawable.live_loading),
-                contentDescription = "直播加载中",
-                // 原图 1920×1080 整画布, 胶囊条在右上(x1210-1863 y55-267)。不 fillMaxSize、不 Crop:
-                // 保持原始像素 1:1, 避免被按 dp 布局放大后胶囊条压住顶部按钮行; 整体下移到按钮行下方。
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset(y = 40.dp),
-                alpha = alpha,
-            )
-        }
-    }
-}
