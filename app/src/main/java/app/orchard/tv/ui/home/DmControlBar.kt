@@ -226,7 +226,7 @@ internal fun DmControlBar(
                 ) {
                     DmPill(
                         glyph = Glyph.DanmuToggle,
-                        label = "弹幕",
+                        label = "弹幕显示",
                         trailing = if (AerialSettings.danmakuOn) "开" else "关",
                         switchOn = AerialSettings.danmakuOn,
                         focusRequester = dmToggle,
@@ -309,12 +309,13 @@ internal fun DmControlBar(
             ) {
                 trailingSlot()
             }
-            // 直播加载胶囊: 追加在控制中心胶囊最右; 跟随 barAlpha 淡出 —— 二级菜单关闭/沉浸隐藏时
-            // 整条胶囊条退去, 加载胶囊一并隐去, 否则关闭态漏显会叠到一级界面上; 面板/控制中心盖上来瞬时隐藏。
+            // 直播加载胶囊: 追加在控制中心胶囊最右; 面板/控制中心盖上来瞬时隐藏。
+            // 加载中(loading=true)时不随 barAlpha 退去: 沉浸隐藏/退场段也保留这颗加载提示,
+            // 否则沉浸后切源换房重新加载看不到反馈; 焦点门控仍走 enabled, 保留视觉但不抢焦。
             if (loading) {
                 Box(
                     Modifier.graphicsLayer {
-                        alpha = if (aboveOpen || controlCenterOpen) 0f else barAlpha
+                        alpha = if (aboveOpen || controlCenterOpen) 0f else (if (loading) 1f else barAlpha)
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                     },
                 ) {

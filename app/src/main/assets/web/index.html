@@ -982,7 +982,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1523;
+const PAGE_VER = 1524;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2035,7 +2035,7 @@ Object.assign(EXTRA.zh, {
   app_grid_h: '应用卡片',
   live_grid_h: '直播卡片',
   live_preview: '直播预览',
-  danmaku: '弹幕',
+  danmaku: '弹幕显示',
   danmaku_settings: '弹幕设置',
   auto_immersive: '电视端自沉浸',
   dm_top: '顶部可见',
@@ -2102,7 +2102,7 @@ Object.assign(EXTRA.en, {
   app_grid_h: 'App cards',
   live_grid_h: 'Live cards',
   live_preview: 'Live preview',
-  danmaku: 'Danmaku',
+  danmaku: 'Show danmaku',
   danmaku_settings: 'Danmaku settings',
   auto_immersive: 'Auto hide UI',
   dm_top: 'Top visible',
