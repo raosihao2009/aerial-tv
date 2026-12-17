@@ -61,15 +61,16 @@ class DanmakuClient(
     private var stopped = false
     private var heartbeat: Timer? = null
     private var metaLogged = false
-    // 链路诊断: OP=5 弹幕包数、解压失败数、非 DANMU_MSG 的 cmd 分布, 用来区分"服务端没推"还是"推了被忽略"。
-    private var op5Count = 0
+    // 链路诊断: 各 OP 包计数、解压失败数、全量 cmd 分布(含 DANMU_MSG), 用来区分"服务端没推/解压丢包/推了被忽略"。
+    private val opCount = IntArray(9)
     private var op5Fail = 0
-    private val otherCmd = LinkedHashMap<String, Int>()
+    private val cmdCount = LinkedHashMap<String, Int>()
 
-    /** 取链路诊断快照: 包数, 解压失败, 其他 cmd 计数(逗号拼接)。 */
+    /** 取链路诊断快照: OP=5 包数, 解压失败, 诊断串(op 分布 + 全量 cmd 计数, 逗号拼接)。 */
     fun packetSnapshot(): Triple<Int, Int, String> {
-        val cmd = otherCmd.entries.joinToString(",") { "${it.key}:${it.value}" }
-        return Triple(op5Count, op5Fail, cmd)
+        val op = opCount.withIndex().filter { it.value > 0 }.joinToString(",") { "op${it.index}=${it.value}" }
+        val cmd = cmdCount.entries.joinToString(",") { "${it.key}:${it.value}" }
+        return Triple(opCount[5], op5Fail, "op[$op] cmd[$cmd]")
     }
 
     fun start() {
@@ -148,6 +149,7 @@ class DanmakuClient(
             .put("buvid", BiliLiveApi.buvid3())
             .put("platform", "web")
             .put("type", 2)
+            .put("clientver", "1.14.3")
             .put("key", token)
         val body = auth.toString().toByteArray(Charsets.UTF_8)
         sendFrame(7, 1, body)
@@ -187,8 +189,9 @@ class DanmakuClient(
             val ver = shortAt(bytes, off + 6)
             val op = intAt(bytes, off + 8)
             val body = bytes.copyOfRange(off + 16, off + len)
+            if (op in 0..8) opCount[op]++
             when (op) {
-                5 -> { op5Count++; parseDanmuBody(body, ver) }
+                5 -> parseDanmuBody(body, ver)
                 8 -> {
                     val code = runCatching {
                         JSONObject(String(body, Charsets.UTF_8)).optInt("code", -1)
@@ -229,10 +232,8 @@ class DanmakuClient(
 
     private fun dispatch(root: JSONObject) {
         val cmd = root.optString("cmd", "")
-        if (!cmd.startsWith("DANMU_MSG")) {
-            otherCmd[cmd] = (otherCmd[cmd] ?: 0) + 1
-            return
-        }
+        cmdCount[cmd] = (cmdCount[cmd] ?: 0) + 1
+        if (!cmd.startsWith("DANMU_MSG")) return
         val info = root.optJSONArray("info") ?: return
         val text = info.opt(1)?.toString().orEmpty()
         if (text.isEmpty()) return

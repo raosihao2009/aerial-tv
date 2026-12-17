@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -20,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -139,7 +141,7 @@ fun DanmakuOverlay(sourceUrl: String?) {
     LaunchedEffect(AerialSettings.danmakuOn) {
         while (AerialSettings.danmakuOn) {
             val snap = clientRef.value?.packetSnapshot()
-            DiagLog.i("弹幕汇总: 累计收到=${recvCount.longValue} 屏蔽=${blockedCount.longValue} 在屏=${entries.size} 滚动=${modeRecv[1]} 顶=${modeRecv[2]} 底=${modeRecv[3]} 其他=${modeRecv[0]} 包=${snap?.first ?: 0} 解压失败=${snap?.second ?: 0} 非弹幕cmd=${snap?.third.orEmpty()}")
+            DiagLog.i("弹幕汇总: 累计收到=${recvCount.longValue} 屏蔽=${blockedCount.longValue} 在屏=${entries.size} 滚动=${modeRecv[1]} 顶=${modeRecv[2]} 底=${modeRecv[3]} 其他=${modeRecv[0]} 包=${snap?.first ?: 0} 解压失败=${snap?.second ?: 0} 链路=${snap?.third.orEmpty()}")
             delay(5000)
         }
     }
@@ -200,11 +202,14 @@ private fun RollingDm(
         onDone(entry.id)
     }
     val x = if (reverse) lerp(-textW, containerW, anim.value) else lerp(containerW, -textW, anim.value)
+    // 盒宽铺满容器(不跟随字宽收窄): 避免窄盒在父布局内被内容宽度约束、平移基准错位;
+    // 用 graphicsLayer 做纯绘制平移, 不触发重新布局, 文字始终按盒左缘对齐。
     Box(
         Modifier
+            .fillMaxWidth()
             .alpha(alpha)
             .height(with(density) { trackHpx.toDp() })
-            .offset { IntOffset(x.roundToInt(), trackYPx.roundToInt()) },
+            .graphicsLayer { translationX = x; translationY = trackYPx },
         contentAlignment = Alignment.CenterStart,
     ) {
         BasicText(
