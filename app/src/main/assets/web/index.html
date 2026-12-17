@@ -593,7 +593,7 @@
   /* 弹幕层: 铺满播放器, 不拦截点击; 条目绝对定位右→左滚动。 */
   .live-stage .dm-layer { position: absolute; inset: 0; overflow: hidden; z-index: 4; pointer-events: none; }
   .live-stage .dm-item { position: absolute; left: 100%; white-space: nowrap; font-weight: 500;
-    text-shadow: 0 0 1px rgba(0,0,0,.9), 0 1px 2px rgba(0,0,0,.85), 0 0 5px rgba(0,0,0,.6); will-change: transform; }
+    text-shadow: -1px 0 0 #000, 1px 0 0 #000, 0 -1px 0 #000, 0 1px 0 #000, -1px -1px 0 #000, 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000; will-change: transform; }
   .live-stage .dm-item.dm-top, .live-stage .dm-item.dm-bottom { left: 8px; }
   /* 弹幕发送条: 输入框 + 发送钮, 第三排(播放器下方)。 */
   .live-stage .dm-send { display: flex; gap: 8px; margin-top: 10px; }
@@ -982,7 +982,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1534;
+const PAGE_VER = 1535;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2491,6 +2491,7 @@ const Danmaku = {
       uname: (info[2] && info[2][1]) || '',
       color: num(meta ? meta[3] : info[3], 0xFFFFFF),
       mode: num(meta ? meta[1] : info[4], 1),
+      fontSize: num(meta ? meta[2] : null, 25),
     };
     if (m.text) this.addDanmaku(m);
   },
@@ -2500,12 +2501,12 @@ const Danmaku = {
     const layer = this.layer;
     if (!layer) { reportFeDiag('dm-add', 'no layer'); return; }
     this.added++;
-    if (this.added <= 3) reportFeDiag('dm-add', `n=${this.added} W=${layer.clientWidth} H=${layer.clientHeight} win=${window.innerWidth}x${window.innerHeight} dpr=${window.devicePixelRatio} android=${typeof window.Android} mode=${m.mode} | ${dmBoxChain(layer)}`);
+    if (this.added <= 3) reportFeDiag('dm-add', `n=${this.added} W=${layer.clientWidth} H=${layer.clientHeight} win=${window.innerWidth}x${window.innerHeight} dpr=${window.devicePixelRatio} android=${typeof window.Android} mode=${m.mode} fs=${m.fontSize} | ${dmBoxChain(layer)}`);
     const W = layer.clientWidth;
     const item = document.createElement('div');
     item.className = 'dm-item' + (m.mode === 2 ? ' dm-top' : m.mode === 3 ? ' dm-bottom' : '');
     item.textContent = m.text;
-    item.style.fontSize = dmFontPx() + 'px';
+    item.style.fontSize = dmFontPx(m.fontSize) + 'px';
     item.style.opacity = dmOpacity();
     item.style.color = '#' + (m.color >>> 0).toString(16).padStart(6, '0');
     const track = this.freeTrack(m.mode);
@@ -2519,10 +2520,12 @@ const Danmaku = {
     layer.appendChild(item);
     if (m.mode !== 2 && m.mode !== 3) {
       const w = item.offsetWidth;
-      const anim = item.animate(
-        [{ transform: 'translateX(' + W + 'px)' }, { transform: 'translateX(' + (-w) + 'px)' }],
-        { duration: dmDuration(), easing: 'linear' }
-      );
+      // mode 4 反向弹幕: 左屏外 → 右屏外; 其余滚动弹幕右→左。
+      const reverse = m.mode === 4;
+      const kf = reverse
+        ? [{ transform: 'translateX(' + (-w) + 'px)' }, { transform: 'translateX(' + W + 'px)' }]
+        : [{ transform: 'translateX(' + W + 'px)' }, { transform: 'translateX(' + (-w) + 'px)' }];
+      const anim = item.animate(kf, { duration: dmDuration(), easing: 'linear' });
       anim.onfinish = function () { item.remove(); };
     } else {
       setTimeout(function () { item.remove(); }, 5000);
@@ -2564,9 +2567,10 @@ function dmDuration() {
   const t = Math.max(0, Math.min(4, s - 1)) / 4;
   return Math.round(16000 - t * 11000);
 }
-function dmFontPx() {
+function dmFontPx(biliSize) {
   const pct = dmPrefInt('danmakuFont', 100);
-  return Math.round(18 * pct / 100);
+  const fs = Number(biliSize) || 25;
+  return Math.round(18 * (fs / 25) * pct / 100);
 }
 function dmOpacity() {
   const pct = dmPrefInt('danmakuOpacity', 80);

@@ -230,18 +230,21 @@ class DanmakuClient(
         val meta = info.optJSONArray(0)
         val color: Long
         val mode: Int
+        val fontSize: Int
         if (meta != null) {
             mode = meta.optInt(1, 1)
             color = meta.optLong(3, 0xFFFFFFL)
+            fontSize = meta.optInt(2, 25).coerceIn(12, 64)
         } else {
             mode = info.optInt(4, 1)
             color = info.optLong(3, 0xFFFFFFL)
+            fontSize = 25
         }
         if (meta != null && !metaLogged) {
             metaLogged = true
             DiagLog.i("弹幕解析: info0=${meta.toString()} text=${text.take(12)}")
         }
-        main.post { listener.onDanmaku(DanmakuMsg(uid, uname, text, color, mode)) }
+        main.post { listener.onDanmaku(DanmakuMsg(uid, uname, text, color, mode, fontSize)) }
     }
 
     private fun zlibInflate(input: ByteArray): ByteArray? = runCatching {

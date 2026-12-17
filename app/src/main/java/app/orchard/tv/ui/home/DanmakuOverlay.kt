@@ -46,6 +46,7 @@ private data class DmEntry(
     val text: String,
     val color: Long,
     val mode: Int,
+    val fontSize: Int,
     val track: Int,
     val bornAt: Long,
     val ttlMs: Long,
@@ -98,7 +99,7 @@ fun DanmakuOverlay(sourceUrl: String?) {
             entries.add(
                 DmEntry(
                     id = nextId.longValue++,
-                    text = msg.text, color = msg.color, mode = msg.mode,
+                    text = msg.text, color = msg.color, mode = msg.mode, fontSize = msg.fontSize,
                     track = track, bornAt = now, ttlMs = ttl,
                 )
             )
@@ -163,18 +164,20 @@ fun DanmakuOverlay(sourceUrl: String?) {
 private fun RollingDm(entry: DmEntry, containerW: Float, trackHpx: Float) {
     val density = LocalDensity.current
     val speed = AerialSettings.danmakuSpeed
-    val fontSize = fontSizeSp(AerialSettings.danmakuFont)
+    val fontSize = fontSizeSp(entry.fontSize, AerialSettings.danmakuFont)
     val alpha = opacityAlpha(AerialSettings.danmakuOpacity)
+    // mode 4 为反向弹幕: 左屏外 → 右屏外; 其余滚动弹幕右→左。
+    val reverse = entry.mode == 4
     val trackYPx = with(density) { TOP_ROW.dp.toPx() } + entry.track * trackHpx
     var textW by remember { mutableStateOf(0f) }
     val anim = remember(entry.id) { Animatable(0f) }
     LaunchedEffect(entry.id) {
         anim.snapTo(0f)
         val dur = speedDuration(speed)
-        // 单次横穿: 从右屏外滚到左屏外, 结束即由条目清理移除; 不再循环重复(循环会被看成同一条刷两遍)。
+        // 单次横穿: 从屏外滚到另一屏外, 结束即由条目清理移除; 不再循环重复(循环会被看成同一条刷两遍)。
         anim.animateTo(1f, tween(dur, easing = LinearEasing))
     }
-    val x = lerp(containerW, -textW, anim.value)
+    val x = if (reverse) lerp(-textW, containerW, anim.value) else lerp(containerW, -textW, anim.value)
     Box(
         Modifier
             .alpha(alpha)
@@ -195,7 +198,7 @@ private fun RollingDm(entry: DmEntry, containerW: Float, trackHpx: Float) {
                 shadow = dmShadow(),
             ),
             onTextLayout = {
-                if (textW <= 0f) DiagLog.i("弹幕滚动: 首条 textW=${it.size.width} 起点W=${containerW.toInt()} anim=${"%.2f".format(anim.value)} x=${x.roundToInt()}")
+                if (textW <= 0f) DiagLog.i("弹幕滚动: 首条 mode=${entry.mode} reverse=$reverse fs=${entry.fontSize} textW=${it.size.width} 起点W=${containerW.toInt()} anim=${"%.2f".format(anim.value)} x=${x.roundToInt()}")
                 textW = it.size.width.toFloat()
             },
         )
@@ -206,7 +209,7 @@ private fun RollingDm(entry: DmEntry, containerW: Float, trackHpx: Float) {
 @Composable
 private fun FixedDm(entry: DmEntry, trackTop: Boolean, availH: Float) {
     val density = LocalDensity.current
-    val fontSize = fontSizeSp(AerialSettings.danmakuFont)
+    val fontSize = fontSizeSp(entry.fontSize, AerialSettings.danmakuFont)
     val alpha = opacityAlpha(AerialSettings.danmakuOpacity)
     val trackCount = if (trackTop) TOP_TRACKS else BOTTOM_TRACKS
     val rowH = availH / trackCount
@@ -238,8 +241,9 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, availH: Float) {
 
 // ---- 偏好档位映射 ----
 
-/** 字号百分比 50~200, 基准 18sp。 */
-private fun fontSizeSp(pct: Int): Int = (18 * pct / 100f).roundToInt().coerceIn(9, 36)
+/** 弹幕 B 站字号档(px) 映射 sp: 25(中字) 对应基准 18sp, 再乘用户字号百分比 50~200。 */
+private fun fontSizeSp(biliSize: Int, pct: Int): Int =
+    (18 * (biliSize / 25f) * pct / 100f).roundToInt().coerceIn(9, 36)
 
 /** 行高: 字号 1.3 倍, 给中文 descent 留余量, 避免行盒把下半截裁掉。 */
 private fun dmLineHeightSp(fontSize: Int): Int = (fontSize * 1.3f).roundToInt()
@@ -247,12 +251,12 @@ private fun dmLineHeightSp(fontSize: Int): Int = (fontSize * 1.3f).roundToInt()
 /** 不透明度百分比 20~100 → alpha。 */
 private fun opacityAlpha(pct: Int): Float = (pct / 100f).coerceIn(0.2f, 1f)
 
-/** 黑色描边光晕: 四周均匀扩散的深色轮廓(对齐 BT 官方客户端), 亮画面上保证白/浅色字可读;
- *  不再用单方向偏移阴影, 避免文字右下拖一道影、左上侧露白边。 */
+/** 黑色描边光晕: 四周紧贴字形的深色轮廓(对齐 BT 官方客户端实心黑边), 亮画面上保证白/浅色字可读;
+ *  模糊半径收窄到 1.5 使边缘更实, 不再用单方向偏移阴影, 避免右下拖影、左上露白边。 */
 private fun dmShadow() = androidx.compose.ui.graphics.Shadow(
-    color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.9f),
+    color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 1f),
     offset = androidx.compose.ui.geometry.Offset(0f, 0f),
-    blurRadius = 3.5f,
+    blurRadius = 1.5f,
 )
 
 /** 速度 1~5: 极慢 16s → 极快 5s, 线性插值。 */
