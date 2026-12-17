@@ -76,6 +76,8 @@ fun DanmakuOverlay(sourceUrl: String?) {
     val recvCount = remember { mutableLongStateOf(0L) }
     // 按 mode 累计: 0=其他/滚动, 1=滚动, 2=顶部固定, 3=底部固定。
     val modeRecv = remember { LongArray(4) }
+    // 被屏蔽词/类型/彩色规则挡下的弹幕计数(不计入在屏), 用来区分"链路没推"还是"规则挡了"。
+    val blockedCount = remember { mutableLongStateOf(0L) }
 
     // 房间号在 IO 线程解析; 短链跟随跳转, 不在主线程阻塞。
     LaunchedEffect(sourceUrl) {
@@ -86,15 +88,19 @@ fun DanmakuOverlay(sourceUrl: String?) {
         { msg ->
             recvCount.longValue++
             val mi = msg.mode.coerceIn(0, 3); modeRecv[mi]++
-            if (isBlocked(msg.mode, msg.color, msg.text)) return@remember
+            if (isBlocked(msg.mode, msg.color, msg.text)) { blockedCount.longValue++; return@remember }
             val now = System.nanoTime()
             val track: Int
             val ttl: Long
             when (msg.mode) {
-                2 -> { track = freeTrack(topFreeAt, now); ttl = 5_000 }
-                3 -> { track = freeTrack(bottomFreeAt, now); ttl = 5_000 }
+                2 -> { track = freeTrack(topFreeAt, now, now + 5_000_000_000L, TOP_TRACKS); ttl = 5_000 }
+                3 -> { track = freeTrack(bottomFreeAt, now, now + 5_000_000_000L, BOTTOM_TRACKS); ttl = 5_000 }
                 // 滚动弹幕存活时长对齐横穿动画时长: 动画跑完出屏即清理, 不能比动画短, 否则滚到一半被掐掉; 留 1s 余量给长文字完整出屏。
-                else -> { track = freeTrack(rollFreeAt, now); ttl = (speedDuration(AerialSettings.danmakuSpeed) + 1_000).toLong() }
+                else -> {
+                    val dur = speedDuration(AerialSettings.danmakuSpeed)
+                    track = freeTrack(rollFreeAt, now, now + dur * 1_000_000L, ROLL_TRACKS)
+                    ttl = (dur + 1_000).toLong()
+                }
             }
             entries.add(
                 DmEntry(
@@ -133,7 +139,7 @@ fun DanmakuOverlay(sourceUrl: String?) {
 
     LaunchedEffect(AerialSettings.danmakuOn) {
         while (AerialSettings.danmakuOn) {
-            DiagLog.i("弹幕汇总: 累计收到=${recvCount.longValue} 在屏=${entries.size} 滚动=${modeRecv[1]} 顶=${modeRecv[2]} 底=${modeRecv[3]} 其他=${modeRecv[0]}")
+            DiagLog.i("弹幕汇总: 累计收到=${recvCount.longValue} 屏蔽=${blockedCount.longValue} 在屏=${entries.size} 滚动=${modeRecv[1]} 顶=${modeRecv[2]} 底=${modeRecv[3]} 其他=${modeRecv[0]}")
             delay(5000)
         }
     }
@@ -148,12 +154,16 @@ fun DanmakuOverlay(sourceUrl: String?) {
         // 显示区域: 弹幕只在纵向占比 area/100 的范围内排布轨道。
         val areaFraction = (AerialSettings.danmakuArea / 100f).coerceIn(0.1f, 1f)
         val availH = containerH * areaFraction
-        val rollTrackH = availH / ROLL_TRACKS
+        // 轨高 = 基准中字的单行行高(px), 轨数由可视高/轨高自适应(2~8), 避免行盒被压到裁切或上下贴边。
+        val baseFs = fontSizeSp(25, AerialSettings.danmakuFont)
+        val trackHpx = with(dmDensity) { dmLineHeightSp(baseFs).sp.toPx() }
+        val rollTracks = (availH / trackHpx).toInt().coerceIn(2, ROLL_TRACKS)
+        val rollTrackH = availH / rollTracks
         entries.forEach { entry ->
             when (entry.mode) {
                 2 -> FixedDm(entry, trackTop = true, availH = availH)
                 3 -> FixedDm(entry, trackTop = false, availH = availH)
-                else -> RollingDm(entry, containerW, rollTrackH)
+                else -> RollingDm(entry, containerW, rollTrackH, rollTracks)
             }
         }
     }
@@ -161,14 +171,15 @@ fun DanmakuOverlay(sourceUrl: String?) {
 
 /** 滚动弹幕: 右→左横穿, 轨道在可用区域内垂直均分排布。 */
 @Composable
-private fun RollingDm(entry: DmEntry, containerW: Float, trackHpx: Float) {
+private fun RollingDm(entry: DmEntry, containerW: Float, trackHpx: Float, rollTracks: Int) {
     val density = LocalDensity.current
     val speed = AerialSettings.danmakuSpeed
     val fontSize = fontSizeSp(entry.fontSize, AerialSettings.danmakuFont)
     val alpha = opacityAlpha(AerialSettings.danmakuOpacity)
     // mode 4 为反向弹幕: 左屏外 → 右屏外; 其余滚动弹幕右→左。
     val reverse = entry.mode == 4
-    val trackYPx = with(density) { TOP_ROW.dp.toPx() } + entry.track * trackHpx
+    val track = entry.track.coerceIn(0, rollTracks - 1)
+    val trackYPx = with(density) { TOP_ROW.dp.toPx() } + track * trackHpx
     var textW by remember { mutableStateOf(0f) }
     val anim = remember(entry.id) { Animatable(0f) }
     LaunchedEffect(entry.id) {
@@ -198,7 +209,7 @@ private fun RollingDm(entry: DmEntry, containerW: Float, trackHpx: Float) {
                 shadow = dmShadow(),
             ),
             onTextLayout = {
-                if (textW <= 0f) DiagLog.i("弹幕滚动: 首条 mode=${entry.mode} reverse=$reverse fs=${entry.fontSize} textW=${it.size.width} 起点W=${containerW.toInt()} anim=${"%.2f".format(anim.value)} x=${x.roundToInt()}")
+                if (textW <= 0f) DiagLog.i("弹幕滚动: 首条 track=$track mode=${entry.mode} reverse=$reverse fs=${entry.fontSize} textW=${it.size.width} 起点W=${containerW.toInt()} anim=${"%.2f".format(anim.value)} x=${x.roundToInt()}")
                 textW = it.size.width.toFloat()
             },
         )
@@ -281,14 +292,18 @@ private fun isBlocked(mode: Int, color: Long, text: String): Boolean {
     return AerialSettings.danmakuBlockWords.any { it.isNotBlank() && text.contains(it, ignoreCase = true) }
 }
 
-/** 挑一条空闲轨道; 都忙就退回最近占用完的那条。 */
-private fun freeTrack(freeAt: LongArray, now: Long): Int {
+/**
+ * 挑一条空闲轨道; 都忙就退回最早释放的那条。
+ * 轨道占用到 [releaseAt](该轨最后一条出屏时刻) 才释放, 不再固定锁 9s:
+ * 快档早释放避免误占, 慢档晚释放避免同轨两条叠压。
+ */
+private fun freeTrack(freeAt: LongArray, now: Long, releaseAt: Long, trackCount: Int): Int {
     var best = 0; var bestFree = Long.MAX_VALUE
-    for (i in freeAt.indices) {
-        if (freeAt[i] <= now) { freeAt[i] = now + 9_000_000_000L; return i }
+    for (i in 0 until trackCount) {
+        if (freeAt[i] <= now) { freeAt[i] = releaseAt; return i }
         if (freeAt[i] < bestFree) { bestFree = freeAt[i]; best = i }
     }
-    freeAt[best] = now + 9_000_000_000L
+    freeAt[best] = releaseAt
     return best
 }
 

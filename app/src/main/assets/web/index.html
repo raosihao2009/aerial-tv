@@ -982,7 +982,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1535;
+const PAGE_VER = 1536;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2536,12 +2536,14 @@ const Danmaku = {
     if (!this.trackFree[n]) this.trackFree[n] = [];
     const free = this.trackFree[n];
     const now = Date.now();
+    // 轨道占用到该轨最后一条横穿结束才释放, 与原生一致: 快档早释放不误占, 慢档晚释放不叠压。
+    const releaseAt = now + dmDuration();
     for (let i = 0; i < n; i++) {
-      if ((free[i] || 0) <= now) { free[i] = now + 9000; return i; }
+      if ((free[i] || 0) <= now) { free[i] = releaseAt; return i; }
     }
     let best = 0;
     for (let i = 1; i < n; i++) if ((free[i] || 0) < (free[best] || 0)) best = i;
-    free[best] = now + 9000; return best;
+    free[best] = releaseAt; return best;
   },
   blocked(m) {
     if (dmPrefBool('danmakuBlockTop', false) && m.mode === 2) return true;
