@@ -186,8 +186,6 @@ private fun RollingDm(
     val speed = AerialSettings.danmakuSpeed
     val fontSize = fontSizeSp(entry.fontSize, AerialSettings.danmakuFont)
     val alpha = opacityAlpha(AerialSettings.danmakuOpacity)
-    // mode 4 为反向弹幕: 左屏外 → 右屏外; 其余滚动弹幕右→左。
-    val reverse = entry.mode == 4
     val track = entry.track.coerceIn(0, rollTracks - 1)
     val trackYPx = with(density) { TOP_ROW.dp.toPx() } + track * trackHpx
     var textW by remember { mutableStateOf(0f) }
@@ -197,11 +195,12 @@ private fun RollingDm(
         if (textW <= 0f) return@LaunchedEffect
         anim.snapTo(0f)
         val dur = speedDuration(speed)
-        // 单次横穿: 从屏外滚到另一屏外, 结束即由条目清理移除; 不再循环重复(循环会被看成同一条刷两遍)。
+        // 单次横穿: 从右屏外滚到左屏外, 结束即由条目清理移除; 不再循环重复(循环会被看成同一条刷两遍)。
+        // 滚动弹幕统一右→左, 对齐 BT 主观感(不再按 mode=4 做反向)。
         anim.animateTo(1f, tween(dur, easing = LinearEasing))
         onDone(entry.id)
     }
-    val x = if (reverse) lerp(-textW, containerW, anim.value) else lerp(containerW, -textW, anim.value)
+    val x = lerp(containerW, -textW, anim.value)
     // 盒宽铺满容器(不跟随字宽收窄): 避免窄盒在父布局内被内容宽度约束、平移基准错位;
     // 用 graphicsLayer 做纯绘制平移, 不触发重新布局, 文字始终按盒左缘对齐。
     Box(
@@ -223,7 +222,7 @@ private fun RollingDm(
                 shadow = dmShadow(),
             ),
             onTextLayout = {
-                if (textW <= 0f) DiagLog.i("弹幕滚动: 首条 track=$track mode=${entry.mode} reverse=$reverse fs=${entry.fontSize} textW=${it.size.width} 起点W=${containerW.toInt()} anim=${"%.2f".format(anim.value)} x=${x.roundToInt()}")
+                if (textW <= 0f) DiagLog.i("弹幕滚动: 首条 track=$track mode=${entry.mode} fs=${entry.fontSize} textW=${it.size.width} 起点W=${containerW.toInt()} anim=${"%.2f".format(anim.value)} x=${x.roundToInt()}")
                 textW = it.size.width.toFloat()
             },
         )

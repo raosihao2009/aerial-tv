@@ -97,9 +97,18 @@ object BiliLiveApi {
     fun anchorFace(roomId: Long): String? =
         infoNode(roomId)?.optString("face")?.takeIf { it.isNotBlank() }
 
-    /** 主播 B 站昵称(uname): 与头像同两路节点; 拿不到返回 null, 调用方用占位名兜底。 */
+    /** 主播 B 站昵称(uname): 与头像同两路节点; 拿不到回退 getRoomInfoOld 的房间标题兜底(匿名侧昵称接口受限)。 */
     fun anchorName(roomId: Long): String? =
         infoNode(roomId)?.optString("uname")?.takeIf { it.isNotBlank() }
+            ?: runCatching { anchorUid(roomId)?.let { titleByOld(it) } }.getOrNull()
+
+    /** getRoomInfoOld(按 mid)返回的房间标题; 匿名可用, 仅作昵称兜底。 */
+    private fun titleByOld(uid: Long): String? = runCatching {
+        val api = "https://api.live.bilibili.com/room/v1/Room/getRoomInfoOld?mid=$uid"
+        val body = getBody(api) ?: return@runCatching null
+        JSONObject(body).optJSONObject("data")?.optString("title")
+            ?.takeIf { it.isNotBlank() }
+    }.getOrNull()
 
     /** 主播 UID: get_anchor_in_room 的 info.uid(匿名可用); 取不到返回 null。 */
     private fun anchorUid(roomId: Long): Long? = runCatching {

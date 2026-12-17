@@ -467,6 +467,8 @@
   .btn.plain { background: var(--card); color: var(--tint); }
   .row { display: flex; gap: 10px; margin-top: 10px; }
   .row .btn { flex: 1; }
+  .row.stack { flex-direction: column; gap: 10px; }
+  .row.stack .btn { flex: none; width: 100%; }
   .add { margin-bottom: 14px; }
   .empty { color: var(--secondary); font-size: 15px; padding: 4px 4px 0; margin: 0; }
   .link { appearance: none; border: 0; background: none; color: var(--tint); padding: 0; cursor: pointer; }
@@ -982,7 +984,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1538;
+const PAGE_VER = 1539;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2520,11 +2522,8 @@ const Danmaku = {
     layer.appendChild(item);
     if (m.mode !== 2 && m.mode !== 3) {
       const w = item.offsetWidth;
-      // mode 4 反向弹幕: 左屏外 → 右屏外; 其余滚动弹幕右→左。
-      const reverse = m.mode === 4;
-      const kf = reverse
-        ? [{ transform: 'translateX(' + (-w) + 'px)' }, { transform: 'translateX(' + W + 'px)' }]
-        : [{ transform: 'translateX(' + W + 'px)' }, { transform: 'translateX(' + (-w) + 'px)' }];
+      // 滚动弹幕统一右→左, 对齐 BT 主观感(不再按 mode=4 做反向)。
+      const kf = [{ transform: 'translateX(' + W + 'px)' }, { transform: 'translateX(' + (-w) + 'px)' }];
       const anim = item.animate(kf, { duration: dmDuration(), easing: 'linear' });
       anim.onfinish = function () { item.remove(); };
     } else {
@@ -4380,7 +4379,7 @@ function renderWallpapers() {
   if (!segments.length) root.appendChild(el('p', 'empty', t('empty_photos')));
 
   // 添加入口放在卡片带下方: 照片、视频各一颗, 并排一行。
-  const addRow = el('div', 'row');
+  const addRow = el('div', 'row stack');
   addRow.appendChild(photoAddBtn());
   addRow.appendChild(videoAddBtn());
   root.appendChild(addRow);
