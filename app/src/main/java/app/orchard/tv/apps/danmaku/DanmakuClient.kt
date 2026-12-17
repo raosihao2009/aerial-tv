@@ -182,6 +182,7 @@ class DanmakuClient(
 
     /** 切包: 按 packet length 循环拆完整帧。 */
     private fun handlePayload(bytes: ByteArray) {
+        if (stopped) return
         var off = 0
         while (off + 16 <= bytes.size) {
             val len = intAt(bytes, off)
@@ -231,6 +232,7 @@ class DanmakuClient(
         ((b[off].toInt() and 0xFF) shl 8) or (b[off + 1].toInt() and 0xFF)
 
     private fun dispatch(root: JSONObject) {
+        if (stopped) return
         val cmd = root.optString("cmd", "")
         cmdCount[cmd] = (cmdCount[cmd] ?: 0) + 1
         if (!cmd.startsWith("DANMU_MSG")) return
@@ -259,7 +261,7 @@ class DanmakuClient(
             metaLogged = true
             DiagLog.i("弹幕解析: info0=${meta.toString()} text=${text.take(12)}")
         }
-        main.post { listener.onDanmaku(DanmakuMsg(uid, uname, text, color, mode, fontSize)) }
+        main.post { if (!stopped) listener.onDanmaku(DanmakuMsg(uid, uname, text, color, mode, fontSize)) }
     }
 
     private fun zlibInflate(input: ByteArray): ByteArray? = runCatching {

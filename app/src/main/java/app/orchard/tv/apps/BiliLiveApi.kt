@@ -91,32 +91,19 @@ object BiliLiveApi {
     }
 
     /**
-     * 直播间主播头像 URL: 优先 getInfoByRoom 的 data.anchor_info.base_info.face;
-     * 该节点被风控/缺字段时回退 get_anchor_in_room 的 data.info.face。两路都拿不到返回 null。
+     * 直播间主播头像 URL: 优先 get_anchor_in_room 的 data.info.face(匿名可取);
+     * 该路被风控/超时再回退 getInfoByRoom 的 base_info.face。两路都拿不到返回 null。
      */
     fun anchorFace(roomId: Long): String? =
         infoNode(roomId)?.optString("face")?.takeIf { it.isNotBlank() }
 
-    /** 主播 B 站昵称(uname): 与头像同两路节点; 拿不到回退 getRoomInfoOld 的房间标题兜底(匿名侧昵称接口受限)。 */
+    /** 主播 B 站昵称(uname): 优先 get_anchor_in_room 的 info.uname(匿名即可取到);
+     *  该路被风控/超时再试 getInfoByRoom。两路都拿不到返回 null, 不用房间标题冒充昵称。 */
     fun anchorName(roomId: Long): String? =
         infoNode(roomId)?.optString("uname")?.takeIf { it.isNotBlank() }
-            ?: runCatching { anchorUid(roomId)?.let { titleByOld(it) } }.getOrNull()
-
-    /** getRoomInfoOld(按 mid)返回的房间标题; 匿名可用, 仅作昵称兜底。 */
-    private fun titleByOld(uid: Long): String? = runCatching {
-        val api = "https://api.live.bilibili.com/room/v1/Room/getRoomInfoOld?mid=$uid"
-        val body = getBody(api) ?: return@runCatching null
-        JSONObject(body).optJSONObject("data")?.optString("title")
-            ?.takeIf { it.isNotBlank() }
-    }.getOrNull()
 
     /** 主播 UID: get_anchor_in_room 的 info.uid(匿名可用); 取不到返回 null。 */
-    private fun anchorUid(roomId: Long): Long? = runCatching {
-        val api = "https://api.live.bilibili.com/live_user/v1/UserInfo/get_anchor_in_room?roomid=$roomId"
-        val body = getBody(api) ?: return@runCatching null
-        JSONObject(body).optJSONObject("data")?.optJSONObject("info")
-            ?.optLong("uid").takeIf { it != 0L }
-    }.getOrNull()
+    private fun anchorUid(roomId: Long): Long? = anchorInfo(roomId)?.optLong("uid")?.takeIf { it != 0L }
 
     /** getRoomInfoOld(按 mid)返回的 data.cover: 匿名可用, 即主播后台设置的横版封面。 */
     private fun coverByOld(uid: Long): String? = runCatching {
@@ -153,21 +140,23 @@ object BiliLiveApi {
         JSONObject(body).optJSONObject("data")?.optJSONObject("room_info")
     }.getOrNull()
 
-    /** 两路接口里主播基础信息节点(base_info / info)合并, 头像与昵称都从这里取。 */
+    /** 两路接口里主播基础信息节点(info / base_info)合并, 头像与昵称都从这里取。
+     *  优先 get_anchor_in_room: 匿名态即可返回 uname/face/uid; 再补 getInfoByRoom(登录态更全)。 */
     private fun infoNode(roomId: Long): JSONObject? =
-        fromInfoByRoom(roomId) ?: fromAnchorInRoom(roomId)
+        anchorInfo(roomId) ?: roomInfoBase(roomId)
 
-    private fun fromInfoByRoom(roomId: Long): JSONObject? = runCatching {
+    /** get_anchor_in_room 的 data.info; 偶发连接超时重试一次, 降低偶发取不到昵称的概率。 */
+    private fun anchorInfo(roomId: Long): JSONObject? = runCatching {
+        var body = getBody("https://api.live.bilibili.com/live_user/v1/UserInfo/get_anchor_in_room?roomid=$roomId")
+        if (body == null) body = getBody("https://api.live.bilibili.com/live_user/v1/UserInfo/get_anchor_in_room?roomid=$roomId")
+        JSONObject(body ?: return@runCatching null).optJSONObject("data")?.optJSONObject("info")
+    }.getOrNull()
+
+    private fun roomInfoBase(roomId: Long): JSONObject? = runCatching {
         val api = "https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByRoom?room_id=$roomId"
         val body = getBody(api) ?: return@runCatching null
         JSONObject(body).optJSONObject("data")
             ?.optJSONObject("anchor_info")?.optJSONObject("base_info")
-    }.getOrNull()
-
-    private fun fromAnchorInRoom(roomId: Long): JSONObject? = runCatching {
-        val api = "https://api.live.bilibili.com/live_user/v1/UserInfo/get_anchor_in_room?roomid=$roomId"
-        val body = getBody(api) ?: return@runCatching null
-        JSONObject(body).optJSONObject("data")?.optJSONObject("info")
     }.getOrNull()
 
     private fun getBody(api: String): String? = runCatching {

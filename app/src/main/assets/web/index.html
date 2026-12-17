@@ -984,7 +984,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1539;
+const PAGE_VER = 1540;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -1893,7 +1893,8 @@ const EXTRA = {
         ss_sleep: "待机", hint_sleep: "不播屏保: 到时间直接待机, 等同按电源键。多数电视之后只能用遥控器电源键唤醒。",
         sw_saver_place: "屏保显示地点", sw_saver_place_sub: "航拍屏保左下角的地名, 照片屏保的图片标题。",
         power_off: "电视待机", power_off_confirm: "现在就让这台电视待机?", power_off_done: "已待机", power_off_fail: "没能待机",
-        live_icon_h: "图标", live_icon_avatar: "主播头像", live_icon_builtin: "卡片自带", live_icon_own: "我换的图片" },
+        live_icon_h: "图标", live_icon_avatar: "主播头像", live_icon_builtin: "卡片自带", live_icon_own: "我换的图片",
+        wallpaper_add: "添加壁纸" },
   en: { st_on: "On", st_off: "Off", play_still: "When still", play_always: "Always", tab_other: "Other", tab_more: "Personalise", tab_other_about: "Software update", tab_other_backup: "Backup & restore", tab_other_feedback: "Feedback",
         weather_place: "Weather location", weather_place_hint: "The weather in the greeting row and on the screensaver comes from here.",
         bili_login: "Sign in", bili_logout: "Sign out", bili_scan: "Scan with the Bilibili app",
@@ -1926,7 +1927,8 @@ const EXTRA = {
         ss_sleep: "Standby", hint_sleep: "No screensaver: when the time comes the TV goes to standby, as with its power button.",
         sw_saver_place: "Place on the screensaver", sw_saver_place_sub: "The place name bottom left on the aerial screensaver, and the picture's title on the photo screensaver.",
         power_off: "TV standby", power_off_confirm: "Put this TV into standby now?", power_off_done: "In standby", power_off_fail: "Could not switch to standby",
-        live_icon_h: "Icon", live_icon_avatar: "Streamer avatar", live_icon_builtin: "Built-in", live_icon_own: "Your picture" },
+        live_icon_h: "Icon", live_icon_avatar: "Streamer avatar", live_icon_builtin: "Built-in", live_icon_own: "Your picture",
+        wallpaper_add: "Add wallpaper" },
   ru: { st_on: "Вкл", st_off: "Выкл", play_still: "В покое", play_always: "Всегда", tab_other: "Другое", tab_more: "Персонализация", tab_other_about: "Обновление ПО", tab_other_backup: "Резервная копия", tab_other_feedback: "Обратная связь",
         weather_place: "Местоположение погоды", weather_place_hint: "Погода в приветствии и на заставке берётся отсюда.",
         bili_login: "Войти", bili_logout: "Выйти", bili_scan: "Сканируйте приложением Bilibili",
@@ -2401,15 +2403,19 @@ const Danmaku = {
   buvid: '0',
   msgBytes: 0,
   added: 0,
+  // 连接序号: attach/detach/换房时递增, 旧 ws 在途消息与异步解压完成后据此丢弃, 不混入当前房。
+  seq: 0,
 
   attach(url, layer) {
     this.enabled = dmPrefBool('danmakuOn', false);
     this.layer = layer;
     this.roomId = dmRoomId(url);
     this.attachedUrl = url;
+    this.seq++;
     this.restart();
   },
   detach() {
+    this.seq++;
     this.closeWs(); this.clearHeartbeat();
     if (this.layer) this.layer.innerHTML = '';
     this.layer = null; this.roomId = null; this.attachedUrl = null;
@@ -2427,10 +2433,13 @@ const Danmaku = {
   async connect() {
     try {
       const rawUrl = this.attachedUrl || '';
+      const mySeq = this.seq;
       const biliUrl = /bilibili\.com|b23\.tv|bili23\.cn|bili2233\.cn/i.test(rawUrl);
       const q = new URLSearchParams({ url: rawUrl });
       const r = await fetch(base + 'api/bili/danmu-info?' + q);
       const info = await r.json();
+      // 异步取凭据期间已 detach/换房: 旧 promise 不允许再挂 ws, 避免旧房消息画到新房。
+      if (this.seq !== mySeq || this.attachedUrl !== rawUrl) return;
       if (!info.ok) { reportFeDiag('dm-conn', 'ok=false room=' + this.roomId + ' bili=' + biliUrl + ' url=' + rawUrl.slice(0, 60)); return; }
       if (info.room) this.roomId = info.room;
       this.uid = parseInt(info.uid, 10) || 0;
@@ -2442,10 +2451,10 @@ const Danmaku = {
       ws.binaryType = 'arraybuffer';
       this.ws = ws;
       const self = this;
-      ws.onopen = function () { reportFeDiag('dm-ws', 'open host=' + h.host); self.sendAuth(info.token); self.heartbeat = setInterval(function () { self.sendHeartbeat(); }, 30000); };
-      ws.onmessage = function (ev) { self.msgBytes += (ev.data && ev.data.byteLength) || 0; self.onMessage(ev.data); };
-      ws.onclose = function () { reportFeDiag('dm-ws', 'close bytes=' + self.msgBytes); self.clearHeartbeat(); };
-      ws.onerror = function () { reportFeDiag('dm-ws', 'error'); self.clearHeartbeat(); };
+      ws.onopen = function () { if (self.seq !== mySeq) return; reportFeDiag('dm-ws', 'open host=' + h.host); self.sendAuth(info.token); self.heartbeat = setInterval(function () { self.sendHeartbeat(); }, 30000); };
+      ws.onmessage = function (ev) { if (self.seq !== mySeq) return; self.msgBytes += (ev.data && ev.data.byteLength) || 0; self.onMessage(ev.data); };
+      ws.onclose = function () { if (self.seq !== mySeq) return; reportFeDiag('dm-ws', 'close bytes=' + self.msgBytes); self.clearHeartbeat(); };
+      ws.onerror = function () { if (self.seq !== mySeq) return; self.clearHeartbeat(); };
     } catch (e) { reportFeDiag('dm-conn', 'ex=' + (e && e.message || e)); }
   },
   sendAuth(token) {
@@ -2471,12 +2480,15 @@ const Danmaku = {
     }
   },
   async parseDanmu(body, ver) {
+    const mySeq = this.seq;
     if (ver === 2) {
       const inf = await dmZlibInflate(body);
       if (!inf) { reportFeDiag('dm-zlib', 'fail len=' + body.length); return; }
+      if (this.seq !== mySeq) return;
       this.parsePayload(new Uint8Array(inf));
       return;
     }
+    if (this.seq !== mySeq) return;
     this.dispatchJson(dmBytesStr(body));
   },
   dispatchJson(text) {
@@ -3482,14 +3494,11 @@ function renderLive() {
   const readyId = state.readyLiveId || '';
   // 有待开播的新源且还没就绪提交: 处于切源加载期。此阶段保留手机旧路, 不解析/起流新源, 等电视端出帧后再切。
   const switching = !!(pendingId && pendingId !== readyId);
-  // 起播目标: TV 原生已出帧在播(ready)优先; 冷启动原生预览尚未出帧时, 退到焦点源, 再退到上次选中源,
-  // 避免手机端干等原生预览一直停在占位海报。兜底源须未隐藏、有地址、且未下播(status!==2)。
+  // 起播目标只认 TV 原生已出帧在播(ready): 手机端预览气泡跟随电视真正在看的那一路。
+  // readyId 空说明电视端已回桌面/未开播, 不再退到焦点源或上次选中源兜底起流, 避免旧房间画面残留。
   const selectedId = state.selectedLiveId || '';
-  const fallbackId = focusId || selectedId;
-  const targetId = readyId || fallbackId;
-  const fallbackSrc = targetId ? sources.find(s => s.id === targetId && !s.hidden && s.url && String(s.url).trim() && s.status !== 2) : null;
-  const showId = targetId;
-  const playingSrc = readyId ? sources.find(s => s.id === readyId) : fallbackSrc;
+  const showId = readyId;
+  const playingSrc = readyId ? sources.find(s => s.id === readyId) : null;
   if (showId !== renderLive._lastShowId) {
     renderLive._lastShowId = showId;
     liveLog('live-show', `focus=${focusId} playing=${playingId} ready=${readyId} selected=${selectedId} pending=${pendingId} show=${showId} switching=${switching}`);
@@ -3512,6 +3521,16 @@ function renderLive() {
     const off = box.querySelector(':scope > .live-card'); if (off) off.remove();
     if (window.Android && Android.stopLive) Android.stopLive();
     reportFeDiag('live-off-tab', `tab=${tab} cands=${liveCands.length}`);
+    return;
+  }
+
+  // 电视端没真正出帧在播(回桌面/未开播): 不留预览气泡与播放器, 也不按焦点/选中源兜底起流。
+  if (!readyId) {
+    destroyLivePlayback();
+    liveStageBox = null; liveVideo = null; livePoster = null; livePlayBtn = null; livePlaybackId = '';
+    const off = box.querySelector(':scope > .live-card'); if (off) off.remove();
+    if (window.Android && Android.stopLive) Android.stopLive();
+    reportFeDiag('live-no-ready', `focus=${focusId} selected=${selectedId} pending=${pendingId} cands=${liveCands.length}`);
     return;
   }
 
@@ -4378,10 +4397,9 @@ function renderWallpapers() {
 
   if (!segments.length) root.appendChild(el('p', 'empty', t('empty_photos')));
 
-  // 添加入口放在卡片带下方: 照片、视频各一颗, 并排一行。
-  const addRow = el('div', 'row stack');
-  addRow.appendChild(photoAddBtn());
-  addRow.appendChild(videoAddBtn());
+  // 添加入口放在卡片带下方: 照片/视频二合一, 一颗按钮同时支持选图片与视频。
+  const addRow = el('div', 'row');
+  addRow.appendChild(wallpaperAddBtn());
   root.appendChild(addRow);
 
   // 只有选中「我的照片 · 定时换」那张卡才问多久换一张, 别的壁纸没有下一张(和电视端一致)。
@@ -4408,16 +4426,26 @@ function renderWallpapers() {
   }
 }
 
-function photoAddBtn() {
+let uploading = 0;
+// 照片/视频二合一: 同一系统选择器可同时勾选图片与视频, 选完按类型分流到图片/视频上传通道。
+function wallpaperAddBtn() {
   const up = el('label', 'btn plain add');
-  up.innerHTML = `${ICON.plus}<span></span><input type="file" accept="image/*" multiple hidden>`;
-  up.querySelector('span').textContent = uploading ? t('sending_n', { n: uploading }) : t('upload_label');
-  if (uploading) up.setAttribute('disabled', '');
-  up.querySelector('input').onchange = uploadPhotos;
+  up.innerHTML = `${ICON.plus}<span></span><input type="file" accept="image/*,video/mp4,video/quicktime,.mp4,.mov" multiple hidden>`;
+  const refresh = () => {
+    up.querySelector('span').textContent = sendingVideo || (uploading ? t('sending_n', { n: uploading }) : t('wallpaper_add'));
+    if (sendingVideo || uploading) up.setAttribute('disabled', ''); else up.removeAttribute('disabled');
+  };
+  up.querySelector('input').onchange = e => {
+    const files = [...e.target.files];
+    const imgs = files.filter(f => (f.type || '').indexOf('image/') === 0);
+    const vids = files.filter(f => (f.type || '').indexOf('video/') === 0);
+    if (imgs.length) sendPhotos(imgs);
+    if (vids.length) sendVideos(vids, up);
+    e.target.value = '';
+  };
+  refresh();
   return up;
 }
-let uploading = 0;
-function uploadPhotos(e) { sendPhotos([...e.target.files]); }
 async function sendPhotos(files) {
   if (!files.length || uploading) return;
   uploading = files.length; stateJson = ''; render();
@@ -4465,14 +4493,6 @@ function renderSaver() {
 }
 
 let sendingVideo = '';
-function videoAddBtn() {
-  const up = el('label', 'btn plain add');
-  up.innerHTML = `${ICON.plus}<span></span><input type="file" accept=".mp4,.mov,video/mp4,video/quicktime" multiple hidden>`;
-  up.querySelector('span').textContent = sendingVideo || t('videos_upload');
-  if (sendingVideo) up.setAttribute('disabled', '');
-  up.querySelector('input').onchange = e => sendVideos([...e.target.files], up);
-  return up;
-}
 async function sendVideos(files, btn) {
   if (!files.length) return;
   const label = btn ? btn.querySelector('span') : null;
