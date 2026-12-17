@@ -2,8 +2,6 @@ package app.orchard.tv.ui.home
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -94,7 +92,8 @@ fun DanmakuOverlay(sourceUrl: String?) {
             when (msg.mode) {
                 2 -> { track = freeTrack(topFreeAt, now); ttl = 5_000 }
                 3 -> { track = freeTrack(bottomFreeAt, now); ttl = 5_000 }
-                else -> { track = freeTrack(rollFreeAt, now); ttl = 9_000 }
+                // 滚动弹幕存活时长对齐横穿动画时长: 动画跑完出屏即清理, 不能比动画短, 否则滚到一半被掐掉; 留 1s 余量给长文字完整出屏。
+                else -> { track = freeTrack(rollFreeAt, now); ttl = (speedDuration(AerialSettings.danmakuSpeed) + 1_000).toLong() }
             }
             entries.add(
                 DmEntry(
@@ -172,7 +171,8 @@ private fun RollingDm(entry: DmEntry, containerW: Float, trackHpx: Float) {
     LaunchedEffect(entry.id) {
         anim.snapTo(0f)
         val dur = speedDuration(speed)
-        anim.animateTo(1f, infiniteRepeatable(tween(dur, easing = LinearEasing), RepeatMode.Restart))
+        // 单次横穿: 从右屏外滚到左屏外, 结束即由条目清理移除; 不再循环重复(循环会被看成同一条刷两遍)。
+        anim.animateTo(1f, tween(dur, easing = LinearEasing))
     }
     val x = lerp(containerW, -textW, anim.value)
     Box(

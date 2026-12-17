@@ -36,8 +36,10 @@ object DanmakuApi {
      */
     fun resolveRoomId(url: String?): Long? {
         if (url.isNullOrBlank()) return null
-        ROOM_REGEX.find(url)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let { return it }
-        var loc: String? = url
+        // H5 经 URLSearchParams 拼的 url 是百分号编码态; 后端/原生入口先解码, 正则与短链跳转才命中。
+        val decoded = runCatching { java.net.URLDecoder.decode(url, "UTF-8") }.getOrDefault(url)
+        ROOM_REGEX.find(decoded)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let { return it }
+        var loc: String? = decoded
         var hops = 0
         while (!loc.isNullOrBlank() && hops < 4) {
             val c = runCatching {
