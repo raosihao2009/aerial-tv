@@ -282,8 +282,10 @@ class PhoneServer private constructor(private val context: Context, private val 
                 // H5 直连弹幕 ws 前取凭据: token + wss 主机列表(连接在 H5 侧建立)。
                 // room 可直传数字房间号; 也可传 url(完整地址/短链), 后端跟随跳转解析。
                 session.method == Method.GET && path == "/api/bili/danmu-info" -> {
+                    val rawUrl = queryOf(session.queryParameterString, "url")
                     val room = queryOf(session.queryParameterString, "room")?.toLongOrNull()
-                        ?: DanmakuApi.resolveRoomId(queryOf(session.queryParameterString, "url"))
+                        ?: DanmakuApi.resolveRoomId(rawUrl)
+                    app.orchard.tv.system.DiagLog.i("弹幕配置请求: room=$room url=${rawUrl.orEmpty().take(80)}")
                     val info = room?.let { DanmakuApi.danmuInfo(it) }
                     if (info == null) json(JSONObject().put("ok", false))
                     else {

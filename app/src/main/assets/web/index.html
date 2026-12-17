@@ -2413,15 +2413,17 @@ const Danmaku = {
   },
   async connect() {
     try {
-      const q = new URLSearchParams({ url: this.attachedUrl || '' });
+      const rawUrl = this.attachedUrl || '';
+      const biliUrl = /bilibili\.com|b23\.tv|bili23\.cn|bili2233\.cn/i.test(rawUrl);
+      const q = new URLSearchParams({ url: rawUrl });
       const r = await fetch(base + 'api/bili/danmu-info?' + q);
       const info = await r.json();
-      if (!info.ok) { reportFeDiag('dm-conn', 'info.ok=false room=' + this.roomId); return; }
+      if (!info.ok) { reportFeDiag('dm-conn', 'ok=false room=' + this.roomId + ' bili=' + biliUrl + ' url=' + rawUrl.slice(0, 60)); return; }
       if (info.room) this.roomId = info.room;
       this.uid = parseInt(info.uid, 10) || 0;
       this.buvid = info.buvid || '0';
       const hosts = info.hosts || [];
-      reportFeDiag('dm-conn', 'room=' + this.roomId + ' hosts=' + hosts.length + ' uid=' + this.uid + ' buvid=' + (this.buvid || '').length);
+      reportFeDiag('dm-conn', 'room=' + this.roomId + ' hosts=' + hosts.length + ' uid=' + this.uid + ' bili=' + biliUrl);
       const h = hosts[0] || { host: 'broadcastlv.chat.bilibili.com', wssPort: 443 };
       const ws = new WebSocket('wss://' + h.host + ':' + h.wssPort + '/sub');
       ws.binaryType = 'arraybuffer';

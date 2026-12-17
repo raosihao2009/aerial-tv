@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -74,6 +75,8 @@ fun DanmakuOverlay(sourceUrl: String?) {
     var roomId by remember { mutableStateOf<Long?>(null) }
     // 收到弹幕累计计数, 周期汇总到诊断日志, 用来区分"链路没推弹幕"还是"推了但没渲染"。
     val recvCount = remember { mutableLongStateOf(0L) }
+    // 按 mode 累计: 0=其他/滚动, 1=滚动, 2=顶部固定, 3=底部固定。
+    val modeRecv = remember { LongArray(4) }
 
     // 房间号在 IO 线程解析; 短链跟随跳转, 不在主线程阻塞。
     LaunchedEffect(sourceUrl) {
@@ -83,6 +86,7 @@ fun DanmakuOverlay(sourceUrl: String?) {
     val onDanmaku: (DanmakuMsg) -> Unit = remember {
         { msg ->
             recvCount.longValue++
+            val mi = msg.mode.coerceIn(0, 3); modeRecv[mi]++
             if (isBlocked(msg.mode, msg.color, msg.text)) return@remember
             val now = System.nanoTime()
             val track: Int
@@ -129,7 +133,7 @@ fun DanmakuOverlay(sourceUrl: String?) {
 
     LaunchedEffect(AerialSettings.danmakuOn) {
         while (AerialSettings.danmakuOn) {
-            DiagLog.i("弹幕汇总: 累计收到=${recvCount.longValue} 在屏=${entries.size}")
+            DiagLog.i("弹幕汇总: 累计收到=${recvCount.longValue} 在屏=${entries.size} 滚动=${modeRecv[1]} 顶=${modeRecv[2]} 底=${modeRecv[3]} 其他=${modeRecv[0]}")
             delay(5000)
         }
     }
@@ -174,10 +178,11 @@ private fun RollingDm(entry: DmEntry, containerW: Float, trackHpx: Float) {
     Box(
         Modifier
             .alpha(alpha)
-            .offset { IntOffset(x.roundToInt(), trackYPx.roundToInt()) }
+            .fillMaxWidth()
             .height(with(density) { trackHpx.toDp() })
+            .offset { IntOffset(x.roundToInt(), trackYPx.roundToInt()) }
             .padding(horizontal = 8.dp),
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.CenterStart,
     ) {
         BasicText(
             entry.text,
@@ -189,7 +194,7 @@ private fun RollingDm(entry: DmEntry, containerW: Float, trackHpx: Float) {
                 lineHeight = dmLineHeightSp(fontSize).sp,
             ),
             onTextLayout = {
-                if (textW <= 0f) DiagLog.i("弹幕滚动: 首条 textW=${it.size.width} 起点W=${containerW.toInt()}")
+                if (textW <= 0f) DiagLog.i("弹幕滚动: 首条 textW=${it.size.width} 起点W=${containerW.toInt()} anim=${"%.2f".format(anim.value)} x=${x.roundToInt()}")
                 textW = it.size.width.toFloat()
             },
         )
