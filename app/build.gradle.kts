@@ -19,8 +19,8 @@ android {
         // Android 5.0. Compose 1.10 and later need 6.0, so the Compose BOM below stays on 1.9.
         minSdk = 21
         targetSdk = 34
-        versionCode = 1541
-        versionName = "6.39"
+        versionCode = 1542
+        versionName = "6.40"
         // 只保留中文, 删掉其他语言资源减小包体
         resourceConfigurations += setOf("zh")
         // `./gradlew -Pdiag ...`: a build for one reporter's TV whose logcat shows no app lines;

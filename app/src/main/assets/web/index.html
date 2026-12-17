@@ -990,7 +990,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1541;
+const PAGE_VER = 1542;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -5197,18 +5197,30 @@ window.addEventListener('orientationchange', measureHead);
 /* 键盘弹起避让: Resize 模式下视口高度随键盘压缩, 用收起态基准高减去可见高得到键盘高度。
    键盘态给 <html> 挂 .keyboard: 底部导航下移出屏(不贴在键盘上方), 聚焦输入框滚动到可见区; 收起后还原。 */
 let baseInnerH = window.innerHeight;
-function syncKeyboard() {
+const mainEl = document.querySelector('main');
+function curViewH() {
   const vv = window.visualViewport;
-  const h = vv ? vv.height : window.innerHeight;
+  return vv ? vv.height : window.innerHeight;
+}
+function syncKeyboard() {
+  const h = curViewH();
   const kb = Math.max(0, baseInnerH - h);
-  document.documentElement.classList.toggle('keyboard', kb > 100);
+  const on = kb > 100;
+  document.documentElement.classList.toggle('keyboard', on);
+  // 键盘态把主滚动区高度压到可视高: 否则容器仍按全高算, 底部被键盘遮、滚动对齐按全高错位。
+  if (mainEl) mainEl.style.height = on ? h + 'px' : '';
 }
 function revealFocused() {
   const el = document.activeElement;
   if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
   // 等键盘把视口压下来后再对齐, 避免按收起态高度算位置。
   setTimeout(() => {
-    try { el.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (e) { el.scrollIntoView(false); }
+    const viewH = curViewH();
+    const r = el.getBoundingClientRect();
+    // 底部贴键盘上方(留 10px), 不再居中: 居中会把输入框上方的预览卡片挤出可视区。
+    const over = r.bottom - (viewH - 10);
+    if (over > 0 && mainEl) mainEl.scrollTop += over;
+    try { reportFeDiag('dm-keyboard', `focus=${el.tagName} viewH=${viewH|0} kb=${Math.max(0, baseInnerH-viewH)|0} rectB=${r.bottom|0} mainH=${mainEl ? mainEl.clientHeight : 0} scrollTop=${mainEl ? mainEl.scrollTop|0 : 0}`); } catch (e) {}
   }, 120);
 }
 window.addEventListener('resize', () => { baseInnerH = Math.max(baseInnerH, window.innerHeight); syncKeyboard(); });
