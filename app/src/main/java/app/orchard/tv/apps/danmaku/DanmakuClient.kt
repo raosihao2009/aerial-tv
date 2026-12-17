@@ -61,6 +61,16 @@ class DanmakuClient(
     private var stopped = false
     private var heartbeat: Timer? = null
     private var metaLogged = false
+    // 链路诊断: OP=5 弹幕包数、解压失败数、非 DANMU_MSG 的 cmd 分布, 用来区分"服务端没推"还是"推了被忽略"。
+    private var op5Count = 0
+    private var op5Fail = 0
+    private val otherCmd = LinkedHashMap<String, Int>()
+
+    /** 取链路诊断快照: 包数, 解压失败, 其他 cmd 计数(逗号拼接)。 */
+    fun packetSnapshot(): Triple<Int, Int, String> {
+        val cmd = otherCmd.entries.joinToString(",") { "${it.key}:${it.value}" }
+        return Triple(op5Count, op5Fail, cmd)
+    }
 
     fun start() {
         stopped = false
@@ -178,7 +188,7 @@ class DanmakuClient(
             val op = intAt(bytes, off + 8)
             val body = bytes.copyOfRange(off + 16, off + len)
             when (op) {
-                5 -> parseDanmuBody(body, ver)
+                5 -> { op5Count++; parseDanmuBody(body, ver) }
                 8 -> {
                     val code = runCatching {
                         JSONObject(String(body, Charsets.UTF_8)).optInt("code", -1)
@@ -197,7 +207,8 @@ class DanmakuClient(
     /** OP=5: 外层 zlib 解压后递归拆帧; 内层 body 直接是 JSON。 */
     private fun parseDanmuBody(body: ByteArray, outerVer: Int) {
         if (outerVer == 2) {
-            val inflated = zlibInflate(body) ?: return
+            val inflated = zlibInflate(body)
+            if (inflated == null) { op5Fail++; return }
             handlePayload(inflated)
             return
         }
@@ -218,7 +229,10 @@ class DanmakuClient(
 
     private fun dispatch(root: JSONObject) {
         val cmd = root.optString("cmd", "")
-        if (!cmd.startsWith("DANMU_MSG")) return
+        if (!cmd.startsWith("DANMU_MSG")) {
+            otherCmd[cmd] = (otherCmd[cmd] ?: 0) + 1
+            return
+        }
         val info = root.optJSONArray("info") ?: return
         val text = info.opt(1)?.toString().orEmpty()
         if (text.isEmpty()) return

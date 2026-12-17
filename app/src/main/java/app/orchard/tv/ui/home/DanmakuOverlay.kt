@@ -6,7 +6,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -139,12 +138,13 @@ fun DanmakuOverlay(sourceUrl: String?) {
 
     LaunchedEffect(AerialSettings.danmakuOn) {
         while (AerialSettings.danmakuOn) {
-            DiagLog.i("弹幕汇总: 累计收到=${recvCount.longValue} 屏蔽=${blockedCount.longValue} 在屏=${entries.size} 滚动=${modeRecv[1]} 顶=${modeRecv[2]} 底=${modeRecv[3]} 其他=${modeRecv[0]}")
+            val snap = clientRef.value?.packetSnapshot()
+            DiagLog.i("弹幕汇总: 累计收到=${recvCount.longValue} 屏蔽=${blockedCount.longValue} 在屏=${entries.size} 滚动=${modeRecv[1]} 顶=${modeRecv[2]} 底=${modeRecv[3]} 其他=${modeRecv[0]} 包=${snap?.first ?: 0} 解压失败=${snap?.second ?: 0} 非弹幕cmd=${snap?.third.orEmpty()}")
             delay(5000)
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val containerW = constraints.maxWidth.toFloat()
         val containerH = constraints.maxHeight.toFloat()
         val dmDensity = LocalDensity.current
@@ -163,7 +163,9 @@ fun DanmakuOverlay(sourceUrl: String?) {
             when (entry.mode) {
                 2 -> FixedDm(entry, trackTop = true, availH = availH)
                 3 -> FixedDm(entry, trackTop = false, availH = availH)
-                else -> RollingDm(entry, containerW, rollTrackH, rollTracks)
+                else -> RollingDm(entry, containerW, rollTrackH, rollTracks) { id ->
+                    entries.removeAll { it.id == id }
+                }
             }
         }
     }
@@ -171,7 +173,13 @@ fun DanmakuOverlay(sourceUrl: String?) {
 
 /** 滚动弹幕: 右→左横穿, 轨道在可用区域内垂直均分排布。 */
 @Composable
-private fun RollingDm(entry: DmEntry, containerW: Float, trackHpx: Float, rollTracks: Int) {
+private fun RollingDm(
+    entry: DmEntry,
+    containerW: Float,
+    trackHpx: Float,
+    rollTracks: Int,
+    onDone: (Long) -> Unit,
+) {
     val density = LocalDensity.current
     val speed = AerialSettings.danmakuSpeed
     val fontSize = fontSizeSp(entry.fontSize, AerialSettings.danmakuFont)
@@ -182,20 +190,21 @@ private fun RollingDm(entry: DmEntry, containerW: Float, trackHpx: Float, rollTr
     val trackYPx = with(density) { TOP_ROW.dp.toPx() } + track * trackHpx
     var textW by remember { mutableStateOf(0f) }
     val anim = remember(entry.id) { Animatable(0f) }
-    LaunchedEffect(entry.id) {
+    // 字宽 measure 出来后再启动横穿: 否则终点按 0 宽度算, 文字会贴在边缘停住。
+    LaunchedEffect(entry.id, textW) {
+        if (textW <= 0f) return@LaunchedEffect
         anim.snapTo(0f)
         val dur = speedDuration(speed)
         // 单次横穿: 从屏外滚到另一屏外, 结束即由条目清理移除; 不再循环重复(循环会被看成同一条刷两遍)。
         anim.animateTo(1f, tween(dur, easing = LinearEasing))
+        onDone(entry.id)
     }
     val x = if (reverse) lerp(-textW, containerW, anim.value) else lerp(containerW, -textW, anim.value)
     Box(
         Modifier
             .alpha(alpha)
-            .fillMaxWidth()
             .height(with(density) { trackHpx.toDp() })
-            .offset { IntOffset(x.roundToInt(), trackYPx.roundToInt()) }
-            .padding(horizontal = 8.dp),
+            .offset { IntOffset(x.roundToInt(), trackYPx.roundToInt()) },
         contentAlignment = Alignment.CenterStart,
     ) {
         BasicText(
