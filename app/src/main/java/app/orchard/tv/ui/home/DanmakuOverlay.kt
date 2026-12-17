@@ -35,6 +35,7 @@ import app.orchard.tv.apps.danmaku.DanmakuListener
 import app.orchard.tv.apps.danmaku.DanmakuMsg
 import app.orchard.tv.apps.danmaku.DanmakuApi
 import app.orchard.tv.settings.AerialSettings
+import app.orchard.tv.system.DiagLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -71,6 +72,8 @@ fun DanmakuOverlay(sourceUrl: String?) {
     val bottomFreeAt = remember { LongArray(BOTTOM_TRACKS) }
     val nextId = remember { mutableLongStateOf(1L) }
     var roomId by remember { mutableStateOf<Long?>(null) }
+    // 收到弹幕累计计数, 周期汇总到诊断日志, 用来区分"链路没推弹幕"还是"推了但没渲染"。
+    val recvCount = remember { mutableLongStateOf(0L) }
 
     // 房间号在 IO 线程解析; 短链跟随跳转, 不在主线程阻塞。
     LaunchedEffect(sourceUrl) {
@@ -79,6 +82,7 @@ fun DanmakuOverlay(sourceUrl: String?) {
 
     val onDanmaku: (DanmakuMsg) -> Unit = remember {
         { msg ->
+            recvCount.longValue++
             if (isBlocked(msg.mode, msg.color, msg.text)) return@remember
             val now = System.nanoTime()
             val track: Int
@@ -123,9 +127,20 @@ fun DanmakuOverlay(sourceUrl: String?) {
         }
     }
 
+    LaunchedEffect(AerialSettings.danmakuOn) {
+        while (AerialSettings.danmakuOn) {
+            DiagLog.i("弹幕汇总: 累计收到=${recvCount.longValue} 在屏=${entries.size}")
+            delay(5000)
+        }
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         val containerW = constraints.maxWidth.toFloat()
         val containerH = constraints.maxHeight.toFloat()
+        val dmDensity = LocalDensity.current
+        LaunchedEffect(containerW, containerH) {
+            DiagLog.i("弹幕渲染: 容器W=${containerW.toInt()} 容器H=${containerH.toInt()} density=${"%.2f".format(dmDensity.density)}")
+        }
         // 显示区域: 弹幕只在纵向占比 area/100 的范围内排布轨道。
         val areaFraction = (AerialSettings.danmakuArea / 100f).coerceIn(0.1f, 1f)
         val availH = containerH * areaFraction
@@ -173,7 +188,10 @@ private fun RollingDm(entry: DmEntry, containerW: Float, trackHpx: Float) {
                 // 行盒必须高于字号: 中文 descent 占约 0.2em, 行高压到 1.0 倍字号会把下半截裁掉。
                 lineHeight = dmLineHeightSp(fontSize).sp,
             ),
-            onTextLayout = { textW = it.size.width.toFloat() },
+            onTextLayout = {
+                if (textW <= 0f) DiagLog.i("弹幕滚动: 首条 textW=${it.size.width} 起点W=${containerW.toInt()}")
+                textW = it.size.width.toFloat()
+            },
         )
     }
 }

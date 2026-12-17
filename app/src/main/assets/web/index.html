@@ -982,7 +982,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1529;
+const PAGE_VER = 1530;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2386,6 +2386,8 @@ const Danmaku = {
   attachedUrl: null,
   uid: 0,
   buvid: '0',
+  msgBytes: 0,
+  added: 0,
 
   attach(url, layer) {
     this.enabled = dmPrefBool('danmakuOn', false);
@@ -2414,21 +2416,22 @@ const Danmaku = {
       const q = new URLSearchParams({ url: this.attachedUrl || '' });
       const r = await fetch(base + 'api/bili/danmu-info?' + q);
       const info = await r.json();
-      if (!info.ok) return;
+      if (!info.ok) { reportFeDiag('dm-conn', 'info.ok=false room=' + this.roomId); return; }
       if (info.room) this.roomId = info.room;
       this.uid = parseInt(info.uid, 10) || 0;
       this.buvid = info.buvid || '0';
       const hosts = info.hosts || [];
+      reportFeDiag('dm-conn', 'room=' + this.roomId + ' hosts=' + hosts.length + ' uid=' + this.uid + ' buvid=' + (this.buvid || '').length);
       const h = hosts[0] || { host: 'broadcastlv.chat.bilibili.com', wssPort: 443 };
       const ws = new WebSocket('wss://' + h.host + ':' + h.wssPort + '/sub');
       ws.binaryType = 'arraybuffer';
       this.ws = ws;
       const self = this;
-      ws.onopen = function () { self.sendAuth(info.token); self.heartbeat = setInterval(function () { self.sendHeartbeat(); }, 30000); };
-      ws.onmessage = function (ev) { self.onMessage(ev.data); };
-      ws.onclose = function () { self.clearHeartbeat(); };
-      ws.onerror = function () { self.clearHeartbeat(); };
-    } catch (e) {}
+      ws.onopen = function () { reportFeDiag('dm-ws', 'open host=' + h.host); self.sendAuth(info.token); self.heartbeat = setInterval(function () { self.sendHeartbeat(); }, 30000); };
+      ws.onmessage = function (ev) { self.msgBytes += (ev.data && ev.data.byteLength) || 0; self.onMessage(ev.data); };
+      ws.onclose = function () { reportFeDiag('dm-ws', 'close bytes=' + self.msgBytes); self.clearHeartbeat(); };
+      ws.onerror = function () { reportFeDiag('dm-ws', 'error'); self.clearHeartbeat(); };
+    } catch (e) { reportFeDiag('dm-conn', 'ex=' + (e && e.message || e)); }
   },
   sendAuth(token) {
     const body = JSON.stringify({ uid: this.uid, roomid: this.roomId, protover: 2, buvid: this.buvid, platform: 'web', type: 2, key: token });
@@ -2455,7 +2458,7 @@ const Danmaku = {
   async parseDanmu(body, ver) {
     if (ver === 2) {
       const inf = await dmZlibInflate(body);
-      if (!inf) return;
+      if (!inf) { reportFeDiag('dm-zlib', 'fail len=' + body.length); return; }
       this.parsePayload(new Uint8Array(inf));
       return;
     }
@@ -2478,7 +2481,10 @@ const Danmaku = {
 
   addDanmaku(m) {
     if (this.blocked(m)) return;
-    const layer = this.layer; if (!layer) return;
+    const layer = this.layer;
+    if (!layer) { reportFeDiag('dm-add', 'no layer'); return; }
+    this.added++;
+    if (this.added <= 3) reportFeDiag('dm-add', 'n=' + this.added + ' W=' + layer.clientWidth + ' H=' + layer.clientHeight + ' mode=' + m.mode);
     const W = layer.clientWidth;
     const item = document.createElement('div');
     item.className = 'dm-item' + (m.mode === 2 ? ' dm-top' : m.mode === 3 ? ' dm-bottom' : '');
