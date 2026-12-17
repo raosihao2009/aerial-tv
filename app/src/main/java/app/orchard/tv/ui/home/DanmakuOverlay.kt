@@ -247,11 +247,12 @@ private fun dmLineHeightSp(fontSize: Int): Int = (fontSize * 1.3f).roundToInt()
 /** 不透明度百分比 20~100 → alpha。 */
 private fun opacityAlpha(pct: Int): Float = (pct / 100f).coerceIn(0.2f, 1f)
 
-/** 深色描边阴影: 对齐官方客户端弹幕, 亮画面上保证白/浅色字可读。 */
+/** 黑色描边光晕: 四周均匀扩散的深色轮廓(对齐 BT 官方客户端), 亮画面上保证白/浅色字可读;
+ *  不再用单方向偏移阴影, 避免文字右下拖一道影、左上侧露白边。 */
 private fun dmShadow() = androidx.compose.ui.graphics.Shadow(
-    color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.8f),
-    offset = androidx.compose.ui.geometry.Offset(1f, 1f),
-    blurRadius = 2f,
+    color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.9f),
+    offset = androidx.compose.ui.geometry.Offset(0f, 0f),
+    blurRadius = 3.5f,
 )
 
 /** 速度 1~5: 极慢 16s → 极快 5s, 线性插值。 */

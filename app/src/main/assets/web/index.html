@@ -593,7 +593,7 @@
   /* 弹幕层: 铺满播放器, 不拦截点击; 条目绝对定位右→左滚动。 */
   .live-stage .dm-layer { position: absolute; inset: 0; overflow: hidden; z-index: 4; pointer-events: none; }
   .live-stage .dm-item { position: absolute; left: 100%; white-space: nowrap; font-weight: 500;
-    text-shadow: 0 1px 2px rgba(0,0,0,.8), 0 0 4px rgba(0,0,0,.5); will-change: transform; }
+    text-shadow: 0 0 1px rgba(0,0,0,.9), 0 1px 2px rgba(0,0,0,.85), 0 0 5px rgba(0,0,0,.6); will-change: transform; }
   .live-stage .dm-item.dm-top, .live-stage .dm-item.dm-bottom { left: 8px; }
   /* 弹幕发送条: 输入框 + 发送钮, 第三排(播放器下方)。 */
   .live-stage .dm-send { display: flex; gap: 8px; margin-top: 10px; }
@@ -982,7 +982,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1533;
+const PAGE_VER = 1534;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2207,6 +2207,17 @@ function reportFeDiag(tag, msg) {
   try { liveLog(tag, msg); } catch (_) {}
   try { fetch(base + 'api/diag-hook', { method: 'POST', body: 'FE-ERR ' + tag + ': ' + String(msg) }).catch(() => {}); } catch (_) {}
 }
+// 弹幕层定位取证: 逐层祖先链几何, 下份诊断对照哪一级把播放器/弹幕层压窄。
+function dmBoxChain(el) {
+  const out = []; let n = el;
+  for (let i = 0; n && i < 6; i++) {
+    const r = n.getBoundingClientRect();
+    const cls = n.className ? String(n.className).split(' ').filter(Boolean).join('.') : '';
+    out.push(n.tagName.toLowerCase() + (cls ? '.' + cls : '') + `[${r.width|0}x${r.height|0}@${r.left|0},${r.top|0}]`);
+    n = n.parentElement;
+  }
+  return out.join(' < ');
+}
 /* 守护模式专用链路, 不再复用通用 /api/prefs 的逐项兜底。 */
 /* 核对家长密码: 走专用 unlock 端点, 判定只认后端回的 pinRight; 连续错误锁定由后端管。 */
 async function kidsVerifyPin(pin) {
@@ -2489,7 +2500,7 @@ const Danmaku = {
     const layer = this.layer;
     if (!layer) { reportFeDiag('dm-add', 'no layer'); return; }
     this.added++;
-    if (this.added <= 3) reportFeDiag('dm-add', 'n=' + this.added + ' W=' + layer.clientWidth + ' H=' + layer.clientHeight + ' mode=' + m.mode);
+    if (this.added <= 3) reportFeDiag('dm-add', `n=${this.added} W=${layer.clientWidth} H=${layer.clientHeight} win=${window.innerWidth}x${window.innerHeight} dpr=${window.devicePixelRatio} android=${typeof window.Android} mode=${m.mode} | ${dmBoxChain(layer)}`);
     const W = layer.clientWidth;
     const item = document.createElement('div');
     item.className = 'dm-item' + (m.mode === 2 ? ' dm-top' : m.mode === 3 ? ' dm-bottom' : '');
