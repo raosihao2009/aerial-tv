@@ -59,6 +59,8 @@ class DanmakuClient(
 
     private var ws: WebSocket? = null
     private var stopped = false
+    // 重连幂等: onFailure/onClosed 可能先后触发, 防止并发建出双 ws 导致同一条弹幕被派两次。
+    @Volatile private var reconnecting = false
     private var heartbeat: Timer? = null
     private var metaLogged = false
     // 链路诊断: 各 OP 包计数、解压失败数、全量 cmd 分布(含 DANMU_MSG), 用来区分"服务端没推/解压丢包/推了被忽略"。
@@ -98,6 +100,8 @@ class DanmakuClient(
     private fun open(host: String, port: Int, token: String): Boolean {
         val url = "wss://$host:$port/sub"
         val request = Request.Builder().url(url).build()
+        // 建连前先关掉残留旧 ws, 避免两条长连并存重复派发。
+        runCatching { ws?.close(1000, "leave") }
         return try {
             ws = http.newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -131,10 +135,13 @@ class DanmakuClient(
 
     private fun scheduleReconnect() {
         if (stopped) return
+        if (reconnecting) return
+        reconnecting = true
         stopHeartbeat()
         ws = null
         scope.launch {
             delay(5_000)
+            reconnecting = false
             if (!stopped) connectWithRetry()
         }
     }

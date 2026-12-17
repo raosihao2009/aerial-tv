@@ -1,5 +1,6 @@
 package app.orchard.tv.apps
 
+import app.orchard.tv.system.DiagLog
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -46,9 +47,12 @@ object BiliLiveApi {
         val root = JSONObject(c.inputStream.bufferedReader().readText()); c.disconnect()
         val code = root.optInt("code", -1)
         val isLogin = root.optJSONObject("data")?.optBoolean("is_login", false) ?: false
+        val msg = root.optString("message", "")
+        DiagLog.i("nav 复核 code=$code is_login=$isLogin msg=$msg")
         when {
             code == 0 && isLogin -> "login"
-            code == -101 || !isLogin -> "anon"
+            // 仅 -101(明确未登录) 才判失效清 cookie; code=0 但匿名壳(风控/限流)归 fail, 不据此登出。
+            code == -101 -> "anon"
             else -> "fail"
         }
     }.getOrElse { "fail" }

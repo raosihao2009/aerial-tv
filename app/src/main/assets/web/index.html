@@ -544,6 +544,7 @@
   nav {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; height: var(--tabbar); padding-bottom: env(safe-area-inset-bottom);
     display: flex; justify-content: center; background: var(--bar-solid); box-shadow: 0 -.5px 0 var(--bar-line);
+    transition: transform .16s ease;
     /* 低端电视 WebView 对 backdrop-filter 支持很差, 切页签每次合成都要重算毛玻璃, 一帧内导航层
        被重新光栅化就表现为图标文字一闪消失。底色已是实色, 不再挂滤镜; 也不加 transform 合成层,
        避免改变 fixed 定位的包含块而触发额外重排。 */
@@ -556,6 +557,9 @@
   nav button svg { transition: transform .16s var(--ease-out); }
   nav button:active svg { transform: scale(.88); }
   nav button[aria-selected="true"] { color: var(--tint); }
+  /* 键盘弹起: 导航整体下移出屏, 不贴在键盘上方占位置(避免被顶起的观感); 滚动区不再给导航留底位。 */
+  html.keyboard nav { transform: translateY(100%); pointer-events: none; }
+  html.keyboard main { padding-bottom: 16px; }
 
   /* Bottom sheet. Enters on the drawer curve; leaves faster than it came. */
   .back { display: inline-flex; align-items: center; gap: 3px; font-size: 17px; margin: 0 0 6px -2px; }
@@ -593,7 +597,9 @@
   .live-stage .stage-play.loading svg { display: none; }
   @keyframes stage-spin { to { transform: rotate(360deg); } }
   /* 弹幕层: 铺满播放器, 不拦截点击; 条目绝对定位右→左滚动。 */
-  .live-stage .dm-layer { position: absolute; inset: 0; overflow: hidden; z-index: 4; pointer-events: none; }
+  .live-stage .dm-layer { position: absolute; inset: 0; overflow: hidden; z-index: 4; pointer-events: none; visibility: hidden; }
+  /* 封面/垫图占位态不叠弹幕: 只有首帧就绪(video.ready)后弹幕层才可见。 */
+  .live-stage .stage-video.ready ~ .dm-layer { visibility: visible; }
   .live-stage .dm-item { position: absolute; left: 100%; white-space: nowrap; font-weight: 500;
     text-shadow: -1px 0 0 #000, 1px 0 0 #000, 0 -1px 0 #000, 0 1px 0 #000, -1px -1px 0 #000, 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000; will-change: transform; }
   .live-stage .dm-item.dm-top, .live-stage .dm-item.dm-bottom { left: 8px; }
@@ -984,7 +990,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1540;
+const PAGE_VER = 1541;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2405,6 +2411,8 @@ const Danmaku = {
   added: 0,
   // 连接序号: attach/detach/换房时递增, 旧 ws 在途消息与异步解压完成后据此丢弃, 不混入当前房。
   seq: 0,
+  // 最近弹幕指纹(uid|text) → 时间戳, 用来挡 ws 重连/重复推送导致的同一条弹幕重复上屏。
+  seen: new Map(),
 
   attach(url, layer) {
     this.enabled = dmPrefBool('danmakuOn', false);
@@ -2412,11 +2420,13 @@ const Danmaku = {
     this.roomId = dmRoomId(url);
     this.attachedUrl = url;
     this.seq++;
+    this.seen.clear();
     this.restart();
   },
   detach() {
     this.seq++;
     this.closeWs(); this.clearHeartbeat();
+    this.seen.clear();
     if (this.layer) this.layer.innerHTML = '';
     this.layer = null; this.roomId = null; this.attachedUrl = null;
   },
@@ -2507,7 +2517,14 @@ const Danmaku = {
       mode: num(meta ? meta[1] : info[4], 1),
       fontSize: num(meta ? meta[2] : null, 25),
     };
-    if (m.text) this.addDanmaku(m);
+    if (!m.text) return;
+    // 同 uid 同文字在 60s 内重复到达(重连补发/重复帧)只上屏一次。
+    const fp = m.uid + '|' + m.text;
+    const now = Date.now();
+    for (const [k, t] of this.seen) if (now - t > 60_000) this.seen.delete(k);
+    if (this.seen.has(fp)) return;
+    this.seen.set(fp, now);
+    this.addDanmaku(m);
   },
 
   addDanmaku(m) {
@@ -3842,7 +3859,8 @@ function renderLive() {
   grid.style.setProperty('--cols', homeCols());
   grid.onselectstart = e => e.preventDefault();
   grid.addEventListener('contextmenu', e => e.preventDefault());
-  const watchingId = state.focusLiveId || '';
+  const gridFocusId = state.focusLiveId || '';
+  const gridReadyId = state.readyLiveId || '';
   // 先把这一排所有图标 URL 一次性预取进缓存, 渲染时浏览器并行从缓存取, 不再一张张先后冒出来。
   // URL 只按直播源 id, 不用时间戳; 预热和下面的 img.src 必须是同一串, 否则预热不命中。
   const liveUrls = visible.map(s => liveIconUrl(s));
@@ -3859,8 +3877,9 @@ function renderLive() {
     }
     tile.append(pic, el('span', 'n', s.name));
     // 状态角标落在名称下方: 当前在看=蓝「直播中」, 已开播=绿「已开播」, 未开播=红「未开播」; 非 B 站流/未知状态不标。
-    const watching = watchingId === s.id;
-    if (watching) tile.classList.add('focused');
+    const focused = gridFocusId === s.id;
+    const watching = gridReadyId === s.id;
+    if (focused) tile.classList.add('focused');
     if (s.bili !== false && s.status !== 0) {
       const bcls = s.status === 2 ? 'off' : watching ? 'live' : 'onair';
       const btxt = s.status === 2 ? t('live_off') : watching ? t('live_on') : t('live_onair');
@@ -4035,7 +4054,7 @@ function liveSheet(s) {
     let badge = null;
     const paintBadge = () => {
       if (!badge) return;
-      const watching = state && state.focusLiveId === s.id;
+      const watching = state && state.readyLiveId === s.id;
       const cls = s.status === 2 ? 'off' : watching ? 'live' : 'onair';
       const txt = s.status === 2 ? t('live_off') : watching ? t('live_on') : t('live_onair');
       badge.className = 'live-badge ' + cls;
@@ -5174,6 +5193,31 @@ function measureHead() {
 }
 window.addEventListener('resize', measureHead);
 window.addEventListener('orientationchange', measureHead);
+
+/* 键盘弹起避让: Resize 模式下视口高度随键盘压缩, 用收起态基准高减去可见高得到键盘高度。
+   键盘态给 <html> 挂 .keyboard: 底部导航下移出屏(不贴在键盘上方), 聚焦输入框滚动到可见区; 收起后还原。 */
+let baseInnerH = window.innerHeight;
+function syncKeyboard() {
+  const vv = window.visualViewport;
+  const h = vv ? vv.height : window.innerHeight;
+  const kb = Math.max(0, baseInnerH - h);
+  document.documentElement.classList.toggle('keyboard', kb > 100);
+}
+function revealFocused() {
+  const el = document.activeElement;
+  if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
+  // 等键盘把视口压下来后再对齐, 避免按收起态高度算位置。
+  setTimeout(() => {
+    try { el.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (e) { el.scrollIntoView(false); }
+  }, 120);
+}
+window.addEventListener('resize', () => { baseInnerH = Math.max(baseInnerH, window.innerHeight); syncKeyboard(); });
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', syncKeyboard);
+  window.visualViewport.addEventListener('scroll', syncKeyboard);
+}
+document.addEventListener('focusin', revealFocused);
+
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(measureHead);
 if (window.ResizeObserver) { const h = document.querySelector('header'); if (h) new ResizeObserver(measureHead).observe(h); }
 

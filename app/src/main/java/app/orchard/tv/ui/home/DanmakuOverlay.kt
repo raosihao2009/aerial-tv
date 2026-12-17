@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -79,6 +80,8 @@ fun DanmakuOverlay(sourceUrl: String?) {
     val modeRecv = remember { LongArray(4) }
     // 被屏蔽词/类型/彩色规则挡下的弹幕计数(不计入在屏), 用来区分"链路没推"还是"规则挡了"。
     val blockedCount = remember { mutableLongStateOf(0L) }
+    // 最近弹幕指纹(uid|text) → 纳秒时间戳, 挡 ws 重连/重复帧导致的同一条重复上屏。
+    val seen = remember { mutableStateMapOf<String, Long>() }
 
     // 房间号在 IO 线程解析; 短链跟随跳转, 不在主线程阻塞。
     LaunchedEffect(sourceUrl) {
@@ -89,6 +92,12 @@ fun DanmakuOverlay(sourceUrl: String?) {
         { msg ->
             recvCount.longValue++
             val mi = msg.mode.coerceIn(0, 3); modeRecv[mi]++
+            // 同 uid 同文字在 60s 内重复到达(重连补发/重复帧)只上屏一次。
+            val fp = "${msg.uid}|${msg.text}"
+            val nowNano = System.nanoTime()
+            seen.entries.removeAll { nowNano - it.value > 60_000_000_000L }
+            if (seen.containsKey(fp)) return@remember
+            seen[fp] = nowNano
             if (isBlocked(msg.mode, msg.color, msg.text)) { blockedCount.longValue++; return@remember }
             val now = System.nanoTime()
             val track: Int
@@ -96,11 +105,12 @@ fun DanmakuOverlay(sourceUrl: String?) {
             when (msg.mode) {
                 2 -> { track = freeTrack(topFreeAt, now, now + 5_000_000_000L, TOP_TRACKS); ttl = 5_000 }
                 3 -> { track = freeTrack(bottomFreeAt, now, now + 5_000_000_000L, BOTTOM_TRACKS); ttl = 5_000 }
-                // 滚动弹幕存活时长对齐横穿动画时长: 动画跑完出屏即清理, 不能比动画短, 否则滚到一半被掐掉; 留 1s 余量给长文字完整出屏。
+                // 滚动弹幕: 动画时长按横穿距离(容器宽+字宽)自适应; 兜底 ttl 留足长文字与卡顿余量,
+                // 不能比动画短, 否则滚到一半被定时清理掐掉。
                 else -> {
                     val dur = speedDuration(AerialSettings.danmakuSpeed)
                     track = freeTrack(rollFreeAt, now, now + dur * 1_000_000L, ROLL_TRACKS)
-                    ttl = (dur + 1_000).toLong()
+                    ttl = (dur * 2 + 2_000).toLong()
                 }
             }
             entries.add(
@@ -194,7 +204,9 @@ private fun RollingDm(
     LaunchedEffect(entry.id, textW) {
         if (textW <= 0f) return@LaunchedEffect
         anim.snapTo(0f)
-        val dur = speedDuration(speed)
+        val baseDur = speedDuration(speed)
+        // 横穿距离 = 容器宽 + 字宽; 长文字按比例延长时长, 避免被固定速度拉快后半截贴边挤出。
+        val dur = (baseDur * (containerW + textW) / containerW).toInt().coerceAtLeast(baseDur)
         // 单次横穿: 从右屏外滚到左屏外, 结束即由条目清理移除; 不再循环重复(循环会被看成同一条刷两遍)。
         // 滚动弹幕统一右→左, 对齐 BT 主观感(不再按 mode=4 做反向)。
         anim.animateTo(1f, tween(dur, easing = LinearEasing))
