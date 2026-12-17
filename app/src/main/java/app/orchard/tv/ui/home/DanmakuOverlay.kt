@@ -192,6 +192,7 @@ private fun RollingDm(entry: DmEntry, containerW: Float, trackHpx: Float) {
                 fontWeight = FontWeight.Medium,
                 // 行盒必须高于字号: 中文 descent 占约 0.2em, 行高压到 1.0 倍字号会把下半截裁掉。
                 lineHeight = dmLineHeightSp(fontSize).sp,
+                shadow = dmShadow(),
             ),
             onTextLayout = {
                 if (textW <= 0f) DiagLog.i("弹幕滚动: 首条 textW=${it.size.width} 起点W=${containerW.toInt()} anim=${"%.2f".format(anim.value)} x=${x.roundToInt()}")
@@ -229,6 +230,7 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, availH: Float) {
                 fontSize = fontSize.sp,
                 fontWeight = FontWeight.Medium,
                 lineHeight = dmLineHeightSp(fontSize).sp,
+                shadow = dmShadow(),
             ),
         )
     }
@@ -244,6 +246,13 @@ private fun dmLineHeightSp(fontSize: Int): Int = (fontSize * 1.3f).roundToInt()
 
 /** 不透明度百分比 20~100 → alpha。 */
 private fun opacityAlpha(pct: Int): Float = (pct / 100f).coerceIn(0.2f, 1f)
+
+/** 深色描边阴影: 对齐官方客户端弹幕, 亮画面上保证白/浅色字可读。 */
+private fun dmShadow() = androidx.compose.ui.graphics.Shadow(
+    color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.8f),
+    offset = androidx.compose.ui.geometry.Offset(1f, 1f),
+    blurRadius = 2f,
+)
 
 /** 速度 1~5: 极慢 16s → 极快 5s, 线性插值。 */
 private fun speedDuration(level: Int): Int {

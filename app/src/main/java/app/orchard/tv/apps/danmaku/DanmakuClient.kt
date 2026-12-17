@@ -60,6 +60,7 @@ class DanmakuClient(
     private var ws: WebSocket? = null
     private var stopped = false
     private var heartbeat: Timer? = null
+    private var metaLogged = false
 
     fun start() {
         stopped = false
@@ -224,8 +225,22 @@ class DanmakuClient(
         val author: JSONArray? = info.optJSONArray(2)
         val uid = author?.optLong(0, 0L) ?: 0L
         val uname = author?.optString(1, "").orEmpty()
-        val color = info.optLong(3, 0xFFFFFFL)
-        val mode = info.optInt(4, 1)
+        // 现代结构: info[0] 为元信息数组 [进度, mode, 字号, 颜色, ...];
+        // info[3] 多为空数组、info[4] 为另一个属性数组, 不能直接当颜色/mode。
+        val meta = info.optJSONArray(0)
+        val color: Long
+        val mode: Int
+        if (meta != null) {
+            mode = meta.optInt(1, 1)
+            color = meta.optLong(3, 0xFFFFFFL)
+        } else {
+            mode = info.optInt(4, 1)
+            color = info.optLong(3, 0xFFFFFFL)
+        }
+        if (meta != null && !metaLogged) {
+            metaLogged = true
+            DiagLog.i("弹幕解析: info0=${meta.toString()} text=${text.take(12)}")
+        }
         main.post { listener.onDanmaku(DanmakuMsg(uid, uname, text, color, mode)) }
     }
 

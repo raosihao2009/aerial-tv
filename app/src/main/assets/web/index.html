@@ -982,7 +982,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1532;
+const PAGE_VER = 1533;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2471,12 +2471,15 @@ const Danmaku = {
     const cmd = root.cmd || '';
     if (cmd.indexOf('DANMU_MSG') !== 0) return;
     const info = root.info; if (!info) return;
+    // 现代结构: info[0] 为元信息数组 [进度, mode, 字号, 颜色, ...]; info[3]/info[4] 不能直接当颜色/mode。
+    const meta = Array.isArray(info[0]) ? info[0] : null;
+    const num = function (v, d) { const n = Number(v); return Number.isFinite(n) ? n : d; };
     const m = {
       text: info[1] || '',
       uid: (info[2] && info[2][0]) || 0,
       uname: (info[2] && info[2][1]) || '',
-      color: info[3] != null ? info[3] : 0xFFFFFF,
-      mode: info[4] || 1,
+      color: num(meta ? meta[3] : info[3], 0xFFFFFF),
+      mode: num(meta ? meta[1] : info[4], 1),
     };
     if (m.text) this.addDanmaku(m);
   },
@@ -2503,7 +2506,7 @@ const Danmaku = {
       : track * rowH;
     item.style.top = top + 'px';
     layer.appendChild(item);
-    if (m.mode === 1 || m.mode === 4) {
+    if (m.mode !== 2 && m.mode !== 3) {
       const w = item.offsetWidth;
       const anim = item.animate(
         [{ transform: 'translateX(' + W + 'px)' }, { transform: 'translateX(' + (-w) + 'px)' }],
