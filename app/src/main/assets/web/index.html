@@ -601,7 +601,7 @@
   .live-stage .dm-layer { position: absolute; inset: 0; overflow: hidden; z-index: 4; pointer-events: none; visibility: hidden; }
   /* 封面/垫图占位态不叠弹幕: 只有首帧就绪(video.ready)后弹幕层才可见。 */
   .live-stage .stage-video.ready ~ .dm-layer { visibility: visible; }
-  .live-stage .dm-item { position: absolute; left: 100%; white-space: nowrap; font-weight: 500;
+  .live-stage .dm-item { position: absolute; left: 0; white-space: nowrap; font-weight: 500;
     text-shadow: -1px 0 0 #000, 1px 0 0 #000, 0 -1px 0 #000, 0 1px 0 #000, -1px -1px 0 #000, 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000; will-change: transform; }
   .live-stage .dm-item.dm-top, .live-stage .dm-item.dm-bottom { left: 8px; }
   /* 弹幕发送条: 输入框 + 发送钮, 第三排(播放器下方)。 */
@@ -991,7 +991,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1547;
+const PAGE_VER = 1548;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2320,8 +2320,8 @@ function show(next, keepScroll, reason) {
     const lb = $('#liveBody'); if (lb) { const os = lb.querySelector(':scope > .live-card'); if (os) os.remove(); }
     if (window.Android && Android.stopLive) Android.stopLive(); }
   if (prefsTimer) { clearInterval(prefsTimer); prefsTimer = 0; }
-  // 这一页要跟着电视走: 电视面板上改了, 手机上三秒内就该看到。
-  if (tab === 'more') { loadPrefs(); wireUpdate(); prefsTimer = setInterval(loadPrefs, 3000);
+  // 这一页要跟着电视走: 电视面板上改了, 手机上五秒内同步即可(低性能盒子放宽轮询)。
+  if (tab === 'more') { loadPrefs(); wireUpdate(); prefsTimer = setInterval(loadPrefs, 5000);
     // 首份个性化内容渲染完后, 再恢复一次上次记下的标题滚动位(仅一次)。
     moreRestorePending = !!scrolls['more'];
     // 列表可能在隐藏页签里建好、定位被浏览器忽略; 个性化可见后再按当前分组重定位一次,
@@ -6668,9 +6668,10 @@ async function pollFocusKeys() {
 refresh();
 loadPrefs();
 loadSaver();
-setInterval(() => { if (!document.hidden && sheet.hidden && !arrDragging) refresh(); }, 2000);
-// 焦点键高频轻量轮询: 遥控器切焦点后蓝描边半秒内跟随, 不等 2s 全量重建。
-setInterval(() => { if (!document.hidden && sheet.hidden && !arrDragging) pollFocusKeys(); }, 500);
+// 全量状态轮询 3s 一次: 低性能盒子上 2s 一轮全量 state 序列化+render 会压主线程, 放宽间隔减负。
+setInterval(() => { if (!document.hidden && sheet.hidden && !arrDragging) refresh(); }, 3000);
+// 焦点键轻量轮询: 800ms 跟随焦点描边, 不再 500ms 高频请求。
+setInterval(() => { if (!document.hidden && sheet.hidden && !arrDragging) pollFocusKeys(); }, 800);
 // 兜底: 任一接口长时间未回, 也不能让纯白首帧一直盖着。
 setTimeout(() => { bootStateReady = true; bootPrefsReady = true; maybeLiftBootVeil(); }, 1500);
 </script>

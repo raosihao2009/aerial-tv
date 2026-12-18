@@ -68,6 +68,17 @@ class DanmakuClient(
     private var op5Fail = 0
     private val cmdCount = LinkedHashMap<String, Int>()
 
+    // 订阅降级看门狗: 握手成功不等于订阅生效。高人气房连上后若长期零 DANMU_MSG, 判定当前节点
+    // 只推轻量在线人数流, 轮换到下一个 comet 节点重连; 低人气房本来就可能没弹幕, 不参与换节点。
+    private var hosts: List<DanmuHost> = emptyList()
+    private var hostIndex = 0
+    private var connectedAt = 0L
+    private var authCode = -1
+    private var dmCount = 0
+    private var lastOnline = 0
+    private var rotateCount = 0
+    private var watchdog: Timer? = null
+
     /** 取链路诊断快照: OP=5 包数, 解压失败, 诊断串(op 分布 + 全量 cmd 计数, 逗号拼接)。 */
     fun packetSnapshot(): Triple<Int, Int, String> {
         val op = opCount.withIndex().filter { it.value > 0 }.joinToString(",") { "op${it.index}=${it.value}" }
@@ -83,13 +94,17 @@ class DanmakuClient(
     private suspend fun connectWithRetry() {
         while (!stopped) {
             val info = DanmakuApi.danmuInfo(roomId)
-            val hosts = info?.hosts.orEmpty()
+            val fresh = info?.hosts.orEmpty()
+            if (fresh.isNotEmpty()) hosts = fresh
             // 取凭据失败也用兜底主机直连; 鉴权 key 为空服务端会踢, 下一轮再补。
             val token = info?.token ?: ""
+            val list = hosts.ifEmpty { listOf(DanmuHost("broadcastlv.chat.bilibili.com", 443)) }
             var connected = false
-            for (h in hosts.ifEmpty { listOf(DanmuHost("broadcastlv.chat.bilibili.com", 443)) }) {
-                if (stopped) return
+            var tried = 0
+            while (!stopped && tried < list.size) {
+                val h = list[hostIndex % list.size]
                 if (open(h.host, h.wssPort, token)) { connected = true; break }
+                hostIndex++; tried++
             }
             if (connected) return
             if (stopped) return
@@ -106,8 +121,11 @@ class DanmakuClient(
             ws = http.newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     DiagLog.i("弹幕 ws 已握手 room=$roomId 主机=$host")
+                    connectedAt = System.currentTimeMillis()
+                    authCode = -1; dmCount = 0; lastOnline = 0
                     sendAuth(token)
                     startHeartbeat()
+                    startWatchdog()
                     notifyState("open")
                 }
 
@@ -137,7 +155,7 @@ class DanmakuClient(
         if (stopped) return
         if (reconnecting) return
         reconnecting = true
-        stopHeartbeat()
+        stopWatchdog(); stopHeartbeat()
         ws = null
         scope.launch {
             delay(5_000)
@@ -174,6 +192,58 @@ class DanmakuClient(
         heartbeat?.cancel(); heartbeat = null
     }
 
+    /** 订阅降级看门狗: 周期检查当前节点是否真的推弹幕流。 */
+    private fun startWatchdog() {
+        stopWatchdog()
+        watchdog = Timer("danmaku-watchdog", true)
+        watchdog?.scheduleAtFixedRate(object : TimerTask() {
+            override fun run() { evalSubscription() }
+        }, 15_000L, 15_000L)
+    }
+
+    private fun stopWatchdog() {
+        watchdog?.cancel(); watchdog = null
+    }
+
+    private fun evalSubscription() {
+        if (stopped || ws == null) return
+        // 鉴权被拒(code 非 0)直接视为订阅失败, 换节点。
+        if (authCode != -1 && authCode != 0) {
+            DiagLog.i("弹幕订阅失败换节点 room=$roomId code=$authCode dm=$dmCount online=$lastOnline")
+            rotateAndReconnect(); return
+        }
+        val elapsed = System.currentTimeMillis() - connectedAt
+        // 高人气房连上后长期零 DANMU_MSG, 说明当前节点只推轻量在线人数流, 轮换 comet 节点;
+        // 低人气房本身可能就没弹幕, 不参与换节点, 避免把正常冷清房连断。
+        if (elapsed >= 25_000 && dmCount == 0 && lastOnline >= 500) {
+            DiagLog.i("弹幕订阅降级换节点 room=$roomId online=$lastOnline elapsed=${elapsed}ms 节点=${hosts.getOrNull(hostIndex % hosts.size)?.host ?: "兜底"}")
+            rotateAndReconnect()
+        }
+    }
+
+    /** 关闭当前连接并轮换到下一节点重连; 一圈轮完不再自动换, 保持现状等断线重连。 */
+    private fun rotateAndReconnect() {
+        if (stopped) return
+        if (reconnecting) return
+        reconnecting = true
+        stopWatchdog(); stopHeartbeat()
+        runCatching { ws?.close(1000, "resubscribe") }
+        ws = null
+        rotateCount++
+        val n = hosts.size.coerceAtLeast(1)
+        hostIndex = (hostIndex + 1) % n
+        if (rotateCount > n) {
+            // 一圈轮完仍无弹幕: 复位计数, 不再自动轮换, 等下一次真实断线再走重连。
+            rotateCount = 0
+            hostIndex = 0
+        }
+        scope.launch {
+            delay(2_000)
+            reconnecting = false
+            if (!stopped) connectWithRetry()
+        }
+    }
+
     private fun sendFrame(op: Int, version: Int, body: ByteArray) {
         val frame = buildFrame(op, version, body)
         runCatching { ws?.send(ByteString.of(*frame)) }
@@ -204,10 +274,12 @@ class DanmakuClient(
                     val code = runCatching {
                         JSONObject(String(body, Charsets.UTF_8)).optInt("code", -1)
                     }.getOrNull()
+                    authCode = code ?: -1
                     DiagLog.i("弹幕鉴权回复 room=$roomId code=$code")
                 }
                 3 -> {
                     val online = if (body.size >= 4) intAt(body, 0) else -1
+                    lastOnline = online.coerceAtLeast(0)
                     DiagLog.i("弹幕心跳回复 room=$roomId 人气=$online")
                 }
             }
@@ -246,6 +318,7 @@ class DanmakuClient(
         val info = root.optJSONArray("info") ?: return
         val text = info.opt(1)?.toString().orEmpty()
         if (text.isEmpty()) return
+        dmCount++
         val author: JSONArray? = info.optJSONArray(2)
         val uid = author?.optLong(0, 0L) ?: 0L
         val uname = author?.optString(1, "").orEmpty()
@@ -290,7 +363,7 @@ class DanmakuClient(
 
     fun stop() {
         stopped = true
-        stopHeartbeat()
+        stopWatchdog(); stopHeartbeat()
         runCatching { ws?.close(1000, "leave") }
         ws = null
         scope.cancel()
