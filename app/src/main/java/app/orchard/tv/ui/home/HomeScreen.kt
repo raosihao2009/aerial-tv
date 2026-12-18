@@ -1990,6 +1990,9 @@ fun HomeScreen(
                         saving = vm.screensaverVisible,
                     )
                 }
+                // 屏保态右上角不显示控制中心胶囊(角标时钟 CornerClock 保留), 避免屏保画面上还压着可点按钮;
+                // 条件摘除后胶囊不进焦点树, 退出/恢复屏保时随组合重新挂载。
+                if (!vm.screensaverVisible) {
                 StatusPill(
                     now = now,
                     network = { vm.network },
@@ -2034,6 +2037,7 @@ fun HomeScreen(
                         vm.overlay = Overlay.ControlCenter()
                     },
                 )
+                }
             },
             onDmPanelChange = { dmPanelOpen = it },
             onShowSendChange = { dmSendOpen = it },

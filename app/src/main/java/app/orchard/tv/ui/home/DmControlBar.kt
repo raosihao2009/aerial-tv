@@ -704,11 +704,12 @@ private fun LoadingPill(
         },
     ) { state ->
         val active = state.focused
+        // 未选中用蓝色半透明底 + 白字/转圈, 区别于弹幕/控制中心那几颗深灰普通胶囊; 选中仍白底深字。
         val bg by animateColorAsState(
-            if (active) Palette.Focus else Palette.FillStronger,
+            if (active) Palette.Focus else Palette.Blue.copy(alpha = 0.32f),
             tween(160, easing = Motion.EaseOut), label = "load-pill-bg",
         )
-        val fg = if (active) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
+        val fg = if (active) Palette.OnFocus else Color.White.copy(alpha = 0.95f)
         // 背景随内容自适应宽度(不 fillMaxWidth, 避免在顶部 Row 里被撑成横贯长条);
         // 背景画在 content 根 Box 上, 尺寸=内容+内边距, 与可聚焦节点一致, 四周不露下层白。
         Box(
