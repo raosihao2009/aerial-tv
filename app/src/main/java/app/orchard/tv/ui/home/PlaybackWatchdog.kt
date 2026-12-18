@@ -38,6 +38,8 @@ class PlaybackWatchdog(
      * 两三个采样窗口; 用它先把转圈图顶上去, 判明只是短暂停顿再收掉。
      */
     private val onSuspect: (Boolean) -> Unit = {},
+    /** 是否已出过首帧: 未出帧且超过首帧超时窗口即判死, 不被位置半速假走骗成存活。 */
+    private val hasFirstFrame: () -> Boolean = { true },
 ) {
     private var job: Job? = null
 
@@ -152,9 +154,13 @@ class PlaybackWatchdog(
                 // 不按单轮 noFrames&&frozen 判 —— 间歇微帧/缓冲微跳会打断单轮累计, 时间窗口不会。
                 // 缓冲微涨不豁免静默挂死: 坏流仍能拉到一点切片但零帧、位置不走, 说明解码器已挂;
                 // 存活只认位置推进/出帧(alive 与 lastAliveAt 口径), 缓冲拉取不计进展。
+                // 首帧通道: 起流/重载后一直没渲染出第一帧, 即使位置半速假走、解码器计数器有残留
+                // 读数, 超时后也判死救场 —— 不能只凭位置推进就当存活挂住不出画。
+                val noFirstFrame = !hasFirstFrame()
                 val dead = countersOk && (idle ||
                     noFrameStreak >= NOFRAME_STREAK_NEED ||
-                    (lastAliveAt > 0L && now - lastAliveAt > DEAD_WINDOW_MS))
+                    (lastAliveAt > 0L && now - lastAliveAt > DEAD_WINDOW_MS) ||
+                    (noFirstFrame && age > FIRST_FRAME_DEADLINE_MS))
                 // 计数做衰减而不是一票清零: 一轮读数抖动(缓冲微涨/位置微跳)不至于打断连续判定,
                 // 但持续正常播放时计数仍会自己退到 0, 不会长期挂着加载图。
                 deadStreak = if (dead) deadStreak + 1 else (deadStreak - 1).coerceAtLeast(0)
@@ -174,7 +180,7 @@ class PlaybackWatchdog(
                 // 周期诊断: 每 5 轮(约 10s)记一条采样读数, 便于事后核对是哪条链路被什么打断, 不参与判定。
                 diagTick++
                 if (diagTick % 5 == 0) {
-                    DiagLog.i("直播预览: 看门狗观察 $sourceId age=${age}ms pos=$pos posBuf=$buf posD=$posDelta bufD=$bufDelta rendered=$renderedDelta alive=$alive bad=$bad stuck=$stuckStreak dead=$deadStreak buffering=$buffering state=$playerState playing=$playWhenReady")
+                    DiagLog.i("直播预览: 看门狗观察 $sourceId age=${age}ms pos=$pos posBuf=$buf posD=$posDelta bufD=$bufDelta rendered=$renderedDelta alive=$alive bad=$bad stuck=$stuckStreak dead=$deadStreak buffering=$buffering state=$playerState playing=$playWhenReady firstFrame=${!noFirstFrame}")
                 }
 
                 // 静默挂死兜底: 连续 DEAD_FALLBACK_SAMPLES 个窗口没动静, 复核位置仍不走就直接救场。
@@ -262,5 +268,7 @@ class PlaybackWatchdog(
         const val DEAD_FALLBACK_SAMPLES = 2
         // 连续这么多(每 2s)窗口零出帧即判死: 位置半速假走不算存活, 6s 吐不出帧说明解码器已挂。
         const val NOFRAME_STREAK_NEED = 3
+        // 起流/重载后一直未出首帧: 预热后超过这个窗口即判死, 不被位置假走/解码器计数器残留放过。
+        const val FIRST_FRAME_DEADLINE_MS = 12_000L
     }
 }

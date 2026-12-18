@@ -64,6 +64,7 @@ import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.apps.BiliLiveApi
 import app.orchard.tv.apps.LiveQualityOptions
 import app.orchard.tv.system.DiagLog
+import app.orchard.tv.system.DeviceClass
 import app.orchard.tv.system.NetKind
 import app.orchard.tv.system.SystemProbe
 import kotlinx.coroutines.Dispatchers
@@ -141,6 +142,8 @@ fun ChannelFocusPreview(
     val forceSoftware = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     // 一次性: 4003 降软解重启 effect 时, 绕过"已在当前源"的跳过分支, 强制重建 player。
     val pendingSoftwareRebuild = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    // 解码器资源被回收(4006)后释放旧实例重建一次; 重建后仍 4006 不再重 build, 落到换源兜底。
+    val reclaimRebuild = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     // 每次真正离开前台(ON_STOP)自增: 正在取流/加载的那条协程跟着取消, 免得在后台悄悄起播。
     var stopTick by remember { mutableStateOf(0) }
     // 上一次消费的画质重载信号; 信号变化时旧流地址缓存是别的档位, 要清掉重新解析
@@ -709,6 +712,7 @@ fun ChannelFocusPreview(
                     hintShown.set(false)
                 }
             },
+            hasFirstFrame = { frameShown || lastFirstFrameAt > 0L },
         )
         wd.start(scope)
         watchdogRef.value = wd
@@ -1098,6 +1102,7 @@ fun ChannelFocusPreview(
         }
 
         pendingSoftwareRebuild.set(false)
+        reclaimRebuild.set(false)
         DiagLog.i("预览 effect 进入 id=${source.id} url=${source.url} player=${if (player != null) "已绑定" else "无"}")
         // 切源过渡: 保留上一路末帧的模糊截图与宽高比垫在留边处, 新流模糊帧/宽高比就绪后再覆盖。
         // 这里不再清成 null/0: 清掉后加载期留边会透出下层壁纸, 且尺寸未知分支把旧帧拽满整屏(拉伸)。
@@ -1495,6 +1500,16 @@ fun ChannelFocusPreview(
                     val offline = withContext(Dispatchers.IO) { checkIfOffline(source, context) }
                     // 是否有旧源在播(player 还不是当前 exo)
                     val hasOld = player != null && player !== exo
+                    // 解码器资源被回收(4006): 解码器实例被系统回收而非流内容解不了。先释放旧实例
+                    // 整 player 重建一次, 不落到 1004 挂死; 重建后仍 4006 不再重 build, 走换源兜底。
+                    val reclaim = error.errorCode == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
+                    if (reclaim && !reclaimRebuild.get()) {
+                        DiagLog.i("播放器错误: 解码器资源被回收(4006), 释放旧实例重建重试 url=${uriTail(httpProbe?.url)}")
+                        reclaimRebuild.set(true)
+                        pendingSoftwareRebuild.set(true)
+                        restartSignal++
+                        return@launch
+                    }
                     // 运行时硬解失败(4003): 解码器初始化检查不出来, 出帧中途才挂。第一次先降软解
                     // 重建一次(选择器切到只挑 c2.android/OMX.google); 已在软解上仍失败再判死换源。
                     val decodeFail = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED
@@ -2172,7 +2187,7 @@ private suspend fun resolveCandidates(source: LiveSource, context: android.conte
         when {
             source.url.endsWith(".m3u8") -> listOf(source.url)
             source.isBilibiliStream ->
-                extractBilibiliRoomId(source.url)?.let { fetchBilibiliHlsCandidates(it, source.id) } ?: emptyList()
+                extractBilibiliRoomId(source.url)?.let { fetchBilibiliHlsCandidates(it, source.id, context) } ?: emptyList()
             else -> listOf(source.url)
         }
     } catch (e: Exception) { emptyList() }
@@ -2359,7 +2374,7 @@ private val hevcDecoderSupported: Boolean by lazy {
     }.getOrDefault(true)
 }
 
-private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<String> = runCatching {
+private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String, context: android.content.Context): List<String> = runCatching {
     val targetQn = bilibiliQn(sourceId)
     val bodyData = BiliLiveApi.playInfo(roomId, requestQn(sourceId)) ?: return@runCatching emptyList()
     // 检测下播：live_status != 1 表示未开播
@@ -2426,16 +2441,23 @@ private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<Str
     }
     LiveQualityOptions.setOptions(sourceId, BiliLiveApi.acceptedQn(bodyData))
     if (all.isEmpty()) return@runCatching emptyList()
-    // 选档规则与原实现一致: 自动档取默认序第一路; qn=0 取最高; 指定档取不超过上限的最高。
+    // low-end 盒子(4 核/2GB 内, 如 DBBOX-A2)软解 1080p AVC 吃不下: 自动档先取低清路, 避开一上来
+    // 就撞 1080p 高码率 flv 触发解码器 4003/4006; 手动指定档仍尊重用户选择, 不强制降压。
+    val lowEnd = DeviceClass.lowEnd(context)
+    val autoLowFirst = targetQn == LiveQualityOptions.AUTO_QN && lowEnd
+    // 选档规则: 自动档取默认序第一路(low-end 自动档取最低清); qn=0 取最高; 指定档取不超过上限的最高。
     val selected = when {
-        targetQn == LiveQualityOptions.AUTO_QN -> all.firstOrNull()
+        targetQn == LiveQualityOptions.AUTO_QN ->
+            if (autoLowFirst) all.minByOrNull { it.qn } else all.firstOrNull()
         targetQn == 0 -> all.maxByOrNull { it.qn }
         else -> all.filter { it.qn <= targetQn }.maxByOrNull { it.qn } ?: all.maxByOrNull { it.qn }
     }
     val selectedQn = selected?.qn ?: -1
-    // 候选顺序: 选中档在前(先换备用节点, 不降压画质), 其它档按 qn 降序兜底; 同组内直连(FLV/fmp4)优先于 HLS。
+    // 候选顺序: 选中档在前(先换备用节点); 兜底档普通盒子按 qn 降序, low-end 自动档按 qn 升序; 同组直连优先。
     val head = all.filter { it.qn == selectedQn }.sortedByDescending { it.direct }
-    val tail = all.filter { it.qn != selectedQn }.sortedByDescending { it.qn }.sortedByDescending { it.direct }
+    val tail = all.filter { it.qn != selectedQn }
+        .let { if (autoLowFirst) it.sortedBy { it.qn } else it.sortedByDescending { it.qn } }
+        .sortedByDescending { it.direct }
     val ordered = head + tail
     LiveQualityOptions.setActiveQn(sourceId, ordered.first().qn)
     // 账号登录态与实际下发档位打点(只记键名/长度/档位, 不记 cookie 原值): 复测用来区分是
@@ -2462,7 +2484,7 @@ private fun fetchBilibiliHlsCandidates(roomId: Long, sourceId: String): List<Str
     DiagLog.i(
         "直播预览: 账号 loggedIn=${BiliAccount.loggedIn} uid=${BiliAccount.uid ?: "-"} " +
             "cookieLen=$cookieLen valLen=[$valLen] quote=$hasQuote pct=$hasPct nav=$nav " +
-            "accept_qn=${BiliLiveApi.acceptedQn(bodyData)} 选中=$selectedQn"
+            "accept_qn=${BiliLiveApi.acceptedQn(bodyData)} 选中=$selectedQn lowEnd=$lowEnd 低清优先=$autoLowFirst"
     )
     // 兜底: nav 明确判未登录才清本地失效登录态; fail(网络/解析异常)绝不清, 避免误登出。
     if (nav == "anon" && BiliAccount.loggedIn) {

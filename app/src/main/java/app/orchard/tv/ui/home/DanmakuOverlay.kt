@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -172,11 +173,15 @@ fun DanmakuOverlay(sourceUrl: String?) {
         val rollTracks = (availH / trackHpx).toInt().coerceIn(2, ROLL_TRACKS)
         val rollTrackH = availH / rollTracks
         entries.forEach { entry ->
-            when (entry.mode) {
-                2 -> FixedDm(entry, trackTop = true, availH = availH)
-                3 -> FixedDm(entry, trackTop = false, availH = availH)
-                else -> RollingDm(entry, containerW, rollTrackH, rollTracks) { id ->
-                    entries.removeAll { it.id == id }
+            // 显式固定条目节点: 否则中间条目被清理后后面条目位置前移, Compose 按位置复用节点,
+            // 内部 Animatable 被重置, 残留弹幕从右缘重新滚一遍(看着像中途消失又重走)。
+            key(entry.id) {
+                when (entry.mode) {
+                    2 -> FixedDm(entry, trackTop = true, availH = availH)
+                    3 -> FixedDm(entry, trackTop = false, availH = availH)
+                    else -> RollingDm(entry, containerW, rollTrackH, rollTracks) { id ->
+                        entries.removeAll { it.id == id }
+                    }
                 }
             }
         }
