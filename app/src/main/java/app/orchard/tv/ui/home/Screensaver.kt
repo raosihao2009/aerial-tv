@@ -669,7 +669,7 @@ private fun PhotoSaver(
     val reduced = LocalReducedMotion.current
     val pool = remember(Wallpapers.items) {
         // The owner's own photos when there are any, else the daily ones (issue #27).
-        val pictures = Wallpapers.items.filter { it.kind == WallpaperKind.Photo }
+        val pictures = Wallpapers.orderedPhotos()
             .ifEmpty { Wallpapers.items.filter { it.kind == WallpaperKind.Daily } }
         val rest = (pictures.ifEmpty { Wallpapers.items.filter { it.kind == WallpaperKind.Builtin } }).shuffled()
         if (first == null) rest else listOf(first) + rest.filter { it.id != first.id }

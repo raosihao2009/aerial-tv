@@ -749,6 +749,7 @@
   .toast {
     position: fixed; z-index: 30; left: 50%; bottom: calc(var(--tabbar) + 16px); transform: translate(-50%, 12px);
     background: rgba(30,30,30,.92); color: #fff; padding: 10px 18px; border-radius: 22px; font-size: 15px; max-width: calc(100% - 32px);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     opacity: 0; transition: opacity .2s ease, transform .3s var(--ease-out); pointer-events: none;
     -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
   }
@@ -991,7 +992,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1548;
+const PAGE_VER = 1549;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -1061,6 +1062,142 @@ const pageVerCheck = (r) => {
 try { fetch(base + 'api/diag-hook', { method: 'POST', body: 'pv=' + PAGE_VER }); } catch (e0) {}
 const $ = s => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+
+/* 壁纸图片/视频手机端本地缓存: 内存热缓存 + IndexedDB 持久化 Blob。
+   图片: 卡片缩略图、详情/hero 大图、视频海报; 视频: hero 与详情预览流。
+   图片 URL 带源图 stamp, 源图一变 URL 就变, 旧缓存自然失效; IDB 不可用或写失败时退化为纯内存/流式。 */
+const wpMem = new Map(); // url -> objectURL
+let wpDbPromise = null;
+// 视频: 单段 ≤100MB 才落本地缓存; 视频缓存总量上限 1024MB, 超量按最旧 LRU 淘汰。
+const WP_VIDEO_MAX = 100 * 1024 * 1024;
+const WP_VIDEO_CAP = 1024 * 1024 * 1024;
+function wpDb() {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  if (!wpDbPromise) {
+    wpDbPromise = new Promise(resolve => {
+      const req = indexedDB.open('aerial-wp-img', 2);
+      req.onupgradeneeded = () => {
+        try {
+          const db = req.result;
+          if (!db.objectStoreNames.contains('img')) db.createObjectStore('img');
+          if (!db.objectStoreNames.contains('video')) db.createObjectStore('video');
+        } catch (_) {}
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    });
+  }
+  return wpDbPromise;
+}
+async function wpDbGet(url) {
+  const db = await wpDb(); if (!db) return null;
+  return new Promise(resolve => {
+    let tx; try { tx = db.transaction('img', 'readonly'); } catch (_) { return resolve(null); }
+    const g = tx.objectStore('img').get(url);
+    g.onsuccess = () => resolve(g.result || null);
+    g.onerror = () => resolve(null);
+  });
+}
+async function wpDbPut(url, blob) {
+  const db = await wpDb(); if (!db) return;
+  return new Promise(resolve => {
+    let tx; try { tx = db.transaction('img', 'readwrite'); } catch (_) { return resolve(); }
+    const p = tx.objectStore('img').put(blob, url);
+    p.onsuccess = () => resolve(); p.onerror = () => resolve();
+  });
+}
+// 取图片缓存 blobURL: 内存命中直接给; 否则查 IDB; 都没有返回 null。
+async function wpResolve(url) {
+  if (wpMem.has(url)) return wpMem.get(url);
+  const blob = await wpDbGet(url);
+  if (blob) { const u = URL.createObjectURL(blob); wpMem.set(url, u); return u; }
+  return null;
+}
+// 把图片塞进 img(或 video poster): 优先本地缓存, 未命中再 fetch 落盘; 失败回退直连 URL。
+function wpImg(img, url, isPoster) {
+  const apply = (u) => { if (isPoster) img.poster = u; else img.src = u; };
+  wpResolve(url).then(blobURL => {
+    if (blobURL) { apply(blobURL); return; }
+    fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(blob => {
+      wpDbPut(url, blob);
+      if (wpMem.has(url)) URL.revokeObjectURL(wpMem.get(url));
+      const u = URL.createObjectURL(blob); wpMem.set(url, u); apply(u);
+    }).catch(() => apply(url));
+  }).catch(() => apply(url));
+}
+
+/* ---- 视频持久缓存: 先流式起播不卡首帧, 后台按阈值落盘; 命中缓存直接用本地 Blob。 ---- */
+async function wpVideoDbGet(url) {
+  const db = await wpDb(); if (!db) return null;
+  return new Promise(resolve => {
+    let tx; try { tx = db.transaction('video', 'readonly'); } catch (_) { return resolve(null); }
+    const g = tx.objectStore('video').get(url);
+    g.onsuccess = () => resolve(g.result || null);
+    g.onerror = () => resolve(null);
+  });
+}
+// 视频总量 LRU 淘汰: 汇总现有字节, 装不下时按最旧保存时间逐条删除。
+async function wpVideoEvict(need) {
+  const db = await wpDb(); if (!db) return;
+  return new Promise(resolve => {
+    let tx; try { tx = db.transaction('video', 'readwrite'); } catch (_) { return resolve(); }
+    const store = tx.objectStore('video');
+    const recs = []; let total = 0;
+    const cur = store.openCursor();
+    cur.onsuccess = () => {
+      const c = cur.result;
+      if (c) {
+        recs.push({ key: c.key, size: (c.value && c.value.size) || 0, at: (c.value && c.value.at) || 0 });
+        total += recs[recs.length - 1].size; c.continue();
+      } else {
+        recs.sort((a, b) => a.at - b.at);
+        let i = 0;
+        while (total + need > WP_VIDEO_CAP && i < recs.length) { total -= recs[i].size; store.delete(recs[i].key); i++; }
+        resolve();
+      }
+    };
+    cur.onerror = () => resolve();
+  });
+}
+async function wpVideoDbPut(url, blob) {
+  const db = await wpDb(); if (!db) return;
+  await wpVideoEvict(blob.size);
+  return new Promise(resolve => {
+    let tx; try { tx = db.transaction('video', 'readwrite'); } catch (_) { return resolve(); }
+    const p = tx.objectStore('video').put({ blob, size: blob.size, at: Date.now() }, url);
+    p.onsuccess = () => resolve(); p.onerror = () => resolve();
+  });
+}
+async function wpVideoResolve(url) {
+  if (wpMem.has(url)) return wpMem.get(url);
+  const rec = await wpVideoDbGet(url);
+  if (rec && rec.blob) { const u = URL.createObjectURL(rec.blob); wpMem.set(url, u); return u; }
+  return null;
+}
+function wpVideo(video, url, sizeBytes) {
+  wpVideoResolve(url).then(local => {
+    if (local) { video.src = local; return; }
+    video.src = url; // 先流式起播, 不等待落盘
+    const known = Number(sizeBytes) || 0;
+    if (known > WP_VIDEO_MAX) return; // 已知超限, 不落盘
+    fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(blob => {
+      if (blob.size > WP_VIDEO_MAX) return; // 实际超限, 不落盘
+      wpVideoDbPut(url, blob);
+      if (wpMem.has(url)) URL.revokeObjectURL(wpMem.get(url));
+      wpMem.set(url, URL.createObjectURL(blob));
+    }).catch(() => {});
+  }).catch(() => { video.src = url; });
+}
+// 壁纸对象按 id 查找(聚合卡 rotate/合集不在列表里, 返回 null)。
+function wpById(id) { return (state.wallpapers || []).find(x => x.id === id); }
+// 拼 thumb 地址: 大图带 w/h, 任意尺寸都挂源图 stamp 破缓存。
+function wpThumbUrl(w, hd) {
+  const id = encodeURIComponent(w.id);
+  const parts = []; if (hd) { parts.push('w=1280', 'h=720'); } if (w.stamp != null) parts.push('stamp=' + w.stamp);
+  return `${base}thumb/${id}${parts.length ? '?' + parts.join('&') : ''}`;
+}
+// 拼视频流地址。
+function wpVideoUrl(w) { return `${base}video/${encodeURIComponent(w.id)}`; }
 /* 字节数自适应单位: 1024 进制, 小文件不再显示成 0.0 MB。 */
 function formatBytes(n) {
   n = Number(n) || 0;
@@ -1901,7 +2038,10 @@ const EXTRA = {
         sw_saver_place: "屏保显示地点", sw_saver_place_sub: "航拍屏保左下角的地名, 照片屏保的图片标题。",
         power_off: "电视待机", power_off_confirm: "现在就让这台电视待机?", power_off_done: "已待机", power_off_fail: "没能待机",
         live_icon_h: "图标", live_icon_avatar: "主播头像", live_icon_builtin: "卡片自带", live_icon_own: "我换的图片",
-        wallpaper_add: "添加壁纸" },
+        wallpaper_add: "添加壁纸",
+        wp_collection_hint: "勾选要加入的壁纸，编号顺序即播放顺序。",
+        wp_collection_min: "至少选择两项才能保存。",
+        toast_collection_saved: "已保存合集顺序" },
   en: { st_on: "On", st_off: "Off", play_still: "When still", play_always: "Always", tab_other: "Other", tab_more: "Personalise", tab_other_about: "Software update", tab_other_backup: "Backup & restore", tab_other_feedback: "Feedback",
         weather_place: "Weather location", weather_place_hint: "The weather in the greeting row and on the screensaver comes from here.",
         bili_login: "Sign in", bili_logout: "Sign out", bili_scan: "Scan with the Bilibili app",
@@ -1935,7 +2075,10 @@ const EXTRA = {
         sw_saver_place: "Place on the screensaver", sw_saver_place_sub: "The place name bottom left on the aerial screensaver, and the picture's title on the photo screensaver.",
         power_off: "TV standby", power_off_confirm: "Put this TV into standby now?", power_off_done: "In standby", power_off_fail: "Could not switch to standby",
         live_icon_h: "Icon", live_icon_avatar: "Streamer avatar", live_icon_builtin: "Built-in", live_icon_own: "Your picture",
-        wallpaper_add: "Add wallpaper" },
+        wallpaper_add: "Add wallpaper",
+        wp_collection_hint: "Pick the wallpapers to include; the number is the play order.",
+        wp_collection_min: "Pick at least two to save.",
+        toast_collection_saved: "Collection order saved" },
   ru: { st_on: "Вкл", st_off: "Выкл", play_still: "В покое", play_always: "Всегда", tab_other: "Другое", tab_more: "Персонализация", tab_other_about: "Обновление ПО", tab_other_backup: "Резервная копия", tab_other_feedback: "Обратная связь",
         weather_place: "Местоположение погоды", weather_place_hint: "Погода в приветствии и на заставке берётся отсюда.",
         bili_login: "Войти", bili_logout: "Выйти", bili_scan: "Сканируйте приложением Bilibili",
@@ -2410,6 +2553,10 @@ const Danmaku = {
   buvid: '0',
   msgBytes: 0,
   added: 0,
+  received: 0,
+  blocked: 0,
+  reconnectTimer: null,
+  summaryTimer: null,
   // 连接序号: attach/detach/换房时递增, 旧 ws 在途消息与异步解压完成后据此丢弃, 不混入当前房。
   seq: 0,
   // 最近弹幕指纹(uid|text) → 时间戳, 用来挡 ws 重连/重复推送导致的同一条弹幕重复上屏。
@@ -2426,7 +2573,7 @@ const Danmaku = {
   },
   detach() {
     this.seq++;
-    this.closeWs(); this.clearHeartbeat();
+    this.closeWs(); this.clearHeartbeat(); this.clearReconnect(); this.clearSummary();
     this.seen.clear();
     if (this.layer) this.layer.innerHTML = '';
     this.layer = null; this.roomId = null; this.attachedUrl = null;
@@ -2437,7 +2584,7 @@ const Danmaku = {
     this.restart();
   },
   restart() {
-    this.closeWs(); this.clearHeartbeat();
+    this.closeWs(); this.clearHeartbeat(); this.clearReconnect(); this.clearSummary();
     if (!this.enabled) return;
     this.connect();
   },
@@ -2462,19 +2609,39 @@ const Danmaku = {
       ws.binaryType = 'arraybuffer';
       this.ws = ws;
       const self = this;
-      ws.onopen = function () { if (self.seq !== mySeq) return; reportFeDiag('dm-ws', 'open host=' + h.host); self.sendAuth(info.token); self.heartbeat = setInterval(function () { self.sendHeartbeat(); }, 30000); };
+      ws.onopen = function () { if (self.seq !== mySeq) return; reportFeDiag('dm-ws', 'open host=' + h.host); self.sendAuth(info.token); self.heartbeat = setInterval(function () { self.sendHeartbeat(); }, 30000); self.startSummary(); };
       ws.onmessage = function (ev) { if (self.seq !== mySeq) return; self.msgBytes += (ev.data && ev.data.byteLength) || 0; self.onMessage(ev.data); };
-      ws.onclose = function () { if (self.seq !== mySeq) return; reportFeDiag('dm-ws', 'close bytes=' + self.msgBytes); self.clearHeartbeat(); };
-      ws.onerror = function () { if (self.seq !== mySeq) return; self.clearHeartbeat(); };
+      ws.onclose = function () { if (self.seq !== mySeq) return; reportFeDiag('dm-ws', 'close bytes=' + self.msgBytes); self.clearHeartbeat(); self.scheduleReconnect(); };
+      ws.onerror = function () { if (self.seq !== mySeq) return; self.clearHeartbeat(); self.scheduleReconnect(); };
     } catch (e) { reportFeDiag('dm-conn', 'ex=' + (e && e.message || e)); }
   },
   sendAuth(token) {
-    const body = JSON.stringify({ uid: this.uid, roomid: this.roomId, protover: 2, buvid: this.buvid, platform: 'web', type: 2, key: token });
+    const body = JSON.stringify({ uid: this.uid, roomid: this.roomId, protover: 2, buvid: this.buvid, platform: 'web', type: 2, clientver: '1.14.3', key: token });
     this.ws && this.ws.send(dmBuildFrame(7, 1, dmStrBytes(body)));
   },
   sendHeartbeat() { this.ws && this.ws.send(dmBuildFrame(2, 1, new Uint8Array(0))); },
   closeWs() { try { this.ws && this.ws.close(); } catch (e) {} this.ws = null; },
   clearHeartbeat() { if (this.heartbeat) { clearInterval(this.heartbeat); this.heartbeat = null; } },
+  clearReconnect() { if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; } },
+  clearSummary() { if (this.summaryTimer) { clearInterval(this.summaryTimer); this.summaryTimer = null; } },
+  startSummary() {
+    this.clearSummary();
+    const mySeq = this.seq;
+    this.summaryTimer = setInterval(() => {
+      if (this.seq !== mySeq) return;
+      reportFeDiag('dm-summary', `收到=${this.received} 屏蔽=${this.blocked} 在屏=${this.layer ? this.layer.children.length : 0} 上屏=${this.added}`);
+    }, 5000);
+  },
+  // 断线/报错 5s 后重连, 对齐原生端重连口径; 换房/ detach/关闭弹幕时 seq 翻转或 enabled=false, 重连自动放弃。
+  scheduleReconnect() {
+    this.clearReconnect();
+    const mySeq = this.seq;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.seq !== mySeq || !this.enabled) return;
+      this.connect();
+    }, 5000);
+  },
   onMessage(data) { if (data instanceof ArrayBuffer) this.parsePayload(new Uint8Array(data)); },
 
   parsePayload(bytes) {
@@ -2519,6 +2686,7 @@ const Danmaku = {
       fontSize: num(meta ? meta[2] : null, 25),
     };
     if (!m.text) return;
+    this.received++;
     // 同 uid 同文字在 60s 内重复到达(重连补发/重复帧)只上屏一次。
     const fp = m.uid + '|' + m.text;
     const now = Date.now();
@@ -2529,7 +2697,7 @@ const Danmaku = {
   },
 
   addDanmaku(m) {
-    if (this.blocked(m)) return;
+    if (this.blocked(m)) { this.blocked++; return; }
     const layer = this.layer;
     if (!layer) { reportFeDiag('dm-add', 'no layer'); return; }
     this.added++;
@@ -2538,7 +2706,7 @@ const Danmaku = {
     const item = document.createElement('div');
     item.className = 'dm-item' + (m.mode === 2 ? ' dm-top' : m.mode === 3 ? ' dm-bottom' : '');
     item.textContent = m.text;
-    item.style.fontSize = dmFontPx(m.fontSize) + 'px';
+    item.style.fontSize = dmFontPx(m.fontSize, layer.clientHeight) + 'px';
     item.style.opacity = dmOpacity();
     item.style.color = '#' + (m.color >>> 0).toString(16).padStart(6, '0');
     const track = this.freeTrack(m.mode);
@@ -2598,10 +2766,19 @@ function dmDuration() {
   const t = Math.max(0, Math.min(4, s - 1)) / 4;
   return Math.round(16000 - t * 11000);
 }
-function dmFontPx(biliSize) {
+function dmFontPx(biliSize, stageH) {
   const pct = dmPrefInt('danmakuFont', 100);
   const fs = Number(biliSize) || 25;
-  return Math.round(18 * (fs / 25) * pct / 100);
+  // 以电视端中字基准为参照(电视全屏舞台高 1080、中字基准 18sp, 与电视端 fontSizeSp 同口径),
+  // 手机端按自身舞台高相对参照舞台的比例缩放, 不再写死绝对 px; 档位(fs/25)与字号滑块口径双端一致。
+  // 比例兜底下限防止极小舞台把字压到不可读, 上限避免大字铺满舞台。
+  const REF_STAGE_H = 1080;
+  const REF_BASE = 18;
+  const h = stageH || 173;
+  const ratio = Math.max(h / REF_STAGE_H, 0.62);
+  const base = REF_BASE * ratio;
+  const px = base * (fs / 25) * pct / 100;
+  return Math.max(8, Math.min(20, Math.round(px)));
 }
 function dmOpacity() {
   const pct = dmPrefInt('danmakuOpacity', 80);
@@ -3001,18 +3178,23 @@ function card(w) {
   b.dataset.cat = wpCatOf(w.kind);
   b.setAttribute('aria-selected', w.id === state.selected ? 'true' : 'false');
   b.innerHTML = `<div class="pic"><img loading="lazy" alt=""><span class="check">${ICON.check}</span></div><div class="t"><span class="tt"></span></div>`;
-  b.querySelector('img').src = `${base}thumb/${encodeURIComponent(w.id)}`;
+  wpImg(b.querySelector('img'), wpThumbUrl(w, false), false);
   b.querySelector('.tt').textContent = w.title;
   b.onclick = async () => {
     if (w.id === state.selected) return;
     try { take(await api('api/wallpaper', { id: w.id })); toast(t('toast_wallpaper')); } catch (e) { toast(t('toast_set_fail')); }
   };
-  // 轮播聚合卡(我的照片定时换 / 我的视频轮播)不是单张可改项, 不挂铅笔入口。
+  // 轮播聚合卡(我的照片定时换 / 我的视频轮播): 铅笔进合集成员与顺序编排弹窗; 单片可改项进改名详情。
   const aggregate = w.id === 'videos:mine' || w.id === 'photos:rotate';
   const editable = w.kind === 'photo' || (w.kind === 'video' && !aggregate);
   if (editable) {
     const p = el('button', 'badge'); p.innerHTML = ICON.pencil; p.setAttribute('aria-label', t('aria_rename'));
     p.onclick = e => { e.stopPropagation(); wallpaperSheet(w); };
+    b.querySelector('.pic').appendChild(p);
+  }
+  if (aggregate) {
+    const p = el('button', 'badge'); p.innerHTML = ICON.pencil; p.setAttribute('aria-label', t('aria_rename'));
+    p.onclick = e => { e.stopPropagation(); collectionSheet(w); };
     b.querySelector('.pic').appendChild(p);
   }
   return b;
@@ -3026,11 +3208,11 @@ function wallpaperSheet(w) {
     if (w.id.startsWith('video:') || w.id === 'videos:mine') {
       const v = el('video'); v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto';
       v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
-      v.poster = `${base}thumb/${encodeURIComponent(w.id)}?w=1280&h=720`;
-      v.src = `${base}video/${encodeURIComponent(w.id)}`;
+      wpImg(v, wpThumbUrl(w, true), true);
+      wpVideo(v, wpVideoUrl(w), w.size);
       big.appendChild(v);
     } else {
-      const img = el('img'); img.alt = ''; img.src = `${base}thumb/${encodeURIComponent(w.id)}?w=1280&h=720`;
+      const img = el('img'); img.alt = ''; wpImg(img, wpThumbUrl(w, true), false);
       big.appendChild(img);
     }
     body.appendChild(big);
@@ -3069,6 +3251,80 @@ function wallpaperSheet(w) {
     const cancel = el('button', 'psolo', t('cancel'));
     cancel.onclick = closeSheet;
     body.appendChild(cancel);
+  });
+}
+
+/* 合集编排: 顶部合集大图 + 名称, 下面同款卡片网格勾选并排定播放顺序; 至少两项才能保存。 */
+function collectionSheet(w) {
+  const cands = w.id === 'videos:mine'
+    ? (state.wallpapers || []).filter(x => x.kind === 'video' && x.id.startsWith('video:'))
+    : (state.wallpapers || []).filter(x => x.kind === 'photo');
+  const order = (w.id === 'videos:mine' ? (state.videoOrder || []) : (state.photoOrder || []))
+    .filter(id => cands.some(c => c.id === id));
+  // 默认全选: 已有保存顺序按它排; 首次(或回退全量)则按候选原序全选。
+  let selected = order.length ? order.slice() : cands.map(c => c.id);
+
+  openSheet(body => {
+    // 顶部大图(合集视频为视频流, 其余为静态图) + 居中名称, 与壁纸详情同款。
+    const big = el('div', 'wpbig');
+    if (w.id === 'videos:mine') {
+      const v = el('video'); v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto';
+      v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+      wpImg(v, wpThumbUrl(w, true), true);
+      wpVideo(v, wpVideoUrl(w), w.size);
+      big.appendChild(v);
+    } else {
+      const img = el('img'); img.alt = ''; wpImg(img, wpThumbUrl(w, true), false);
+      big.appendChild(img);
+    }
+    body.appendChild(big);
+    body.appendChild(el('div', 'wpbig-name', w.title));
+    body.appendChild(el('p', 'foot', t('wp_collection_hint')));
+
+    const gridWrap = el('div', '');
+    function paintGrid() {
+      gridWrap.replaceChildren();
+      const grid = el('div', 'kgrid');
+      for (const c of cands) {
+        const tile = el('button', 'kcard'); tile.type = 'button';
+        const pos = selected.indexOf(c.id);
+        tile.setAttribute('aria-checked', pos >= 0 ? 'true' : 'false');
+        const img = el('img'); img.alt = ''; wpImg(img, wpThumbUrl(c, false), false);
+        const pic = el('div', 'kpic'); pic.appendChild(img);
+        const num = el('span', 'knum', pos >= 0 ? String(pos + 1) : '');
+        const cap = el('span', 'kc', c.title);
+        tile.append(pic, num, cap);
+        tile.onclick = () => {
+          const now = selected.slice();
+          const p = now.indexOf(c.id);
+          if (p >= 0) now.splice(p, 1); else now.push(c.id);
+          selected = now; paintGrid();
+        };
+        grid.appendChild(tile);
+      }
+      gridWrap.appendChild(grid);
+    }
+    paintGrid();
+    body.appendChild(gridWrap);
+
+    // 操作卡: 保存 / 取消并列; 不足两项点保存只给灰底提示, 不落库。
+    const actionCard = el('div', 'list pcard');
+    const wrap = el('div', 'prows');
+    const row = el('div', 'prow cols-2');
+    const save = el('button', 'pact soft', t('save')); save.type = 'button';
+    const cancel = el('button', 'pact soft', t('cancel')); cancel.type = 'button';
+    save.onclick = async () => {
+      if (selected.length < 2) { toast(t('wp_collection_min')); return; }
+      save.disabled = true;
+      try {
+        const next = await api('api/wallpaper/collection', { id: w.id, members: selected.join('\n') });
+        if (!next.saved) { toast(t('wp_collection_min')); save.disabled = false; return; }
+        take(next); toast(t('toast_collection_saved')); closeSheet('collection-save');
+      } catch (err) { toast(t('toast_set_fail')); save.disabled = false; }
+    };
+    cancel.onclick = () => closeSheet('collection-cancel');
+    row.append(save, cancel); wrap.appendChild(row); actionCard.appendChild(wrap);
+    body.appendChild(actionCard);
   });
 }
 /* —— 手机端内嵌直播: 壳只做无 CORS 解析, 网页 video + hls.js 解码显示, 画面落在 DOM 层 —— */
@@ -4264,17 +4520,18 @@ function renderWallpapers() {
   if (hero) {
     hero.querySelectorAll('img,video').forEach(n => n.remove());
     const sel = state.selected || '';
+    const selW = wpById(sel) || { id: sel };
     // 用户视频(单片或合集轮播): 大图内嵌本机 mp4, 静音循环自动播放, 封面帧盖住首帧解码前的占位; 其余(航拍 / 照片 / 每日 / 内置)取高清静态帧。
     if (sel.startsWith('video:') || sel === 'videos:mine') {
       const v = el('video');
       v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto';
       v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
-      v.poster = `${base}thumb/${encodeURIComponent(sel)}?w=1280&h=720`;
-      v.src = `${base}video/${encodeURIComponent(sel)}`;
+      wpImg(v, wpThumbUrl(selW, true), true);
+      wpVideo(v, wpVideoUrl(selW), selW.size);
       hero.insertBefore(v, hero.firstChild);
     } else {
       const img = el('img'); img.id = 'heroImg'; img.alt = '';
-      img.src = `${base}thumb/${encodeURIComponent(sel)}?w=1280&h=720`;
+      wpImg(img, wpThumbUrl(selW, true), false);
       hero.insertBefore(img, hero.firstChild);
     }
   }
@@ -4537,8 +4794,7 @@ async function sendVideos(files, btn) {
   toast(t('toast_videos_added', { n: added, failed: files.length - added }));
 }
 $('#powerOff').onclick = async () => {
-  // 系统原生 confirm 会在标题里带上「网址为 https://… 的网页显示」, 与页面风格也不搭, 改用页面自己的弹层。
-  if (!(await confirmSheet(t('power_off_confirm'), t('power_off'), false))) return;
+  // 不再弹二级确认: 点按直接待机, 结果用灰底提示反馈。
   try { const next = await api('api/power/off', {}); toast(t(next.saved ? 'power_off_done' : 'power_off_fail')); } catch (e) { toast(t('power_off_fail')); }
 };
 
@@ -5084,6 +5340,7 @@ function renderTabs() {
 const PREFS_HOST = { home: '#prefsHome', live: '#prefsLive', look: '#prefsLook', weather: '#wxItems', family: '#prefsFamily' };
 function renderPrefs() {
   if (!prefs) return;
+  const y0 = scrollY();
   const about = $('#prefsAbout');
   // B站账号卡带独立登录态/二维码/轮询: 整页重建前先摘出保留, 避免点别的选项把它销毁重拉、按钮跟着闪一下。
   let keptBili = null;
@@ -5125,6 +5382,9 @@ function renderPrefs() {
     moreRestorePending = false;
     const y = scrolls['more'];
     if (y) requestAnimationFrame(() => requestAnimationFrame(() => setScrollY(y)));
+  } else {
+    // 同页改设置后重建个性化列表: 锚定漂移时把纵向位拉回原位, 不把浏览位置带到下方。
+    requestAnimationFrame(() => requestAnimationFrame(() => setScrollY(y0)));
   }
 }
 
@@ -5216,6 +5476,8 @@ function anchorEl() {
 let lastKbLogAt = 0;
 // 当前是否有文本输入框聚焦: 点输入框先收起底部导航, 不等输入法弹起; 失焦后交回键盘状态判定。
 let kbFocused = false;
+// 键盘是否曾经弹起过: 区分"刚聚焦待起键盘"和"键盘已收起但焦点残留"两种 kbUp=false 场景。
+let kbWasUp = false;
 // 判定是不是会弹软键盘的文本输入框: 排除 range/checkbox/button/file 等不弹键盘的控件。
 function isTextInput(el) {
   if (!el) return false;
@@ -5245,6 +5507,15 @@ function syncKeyboard() {
   const h = curViewH();
   const kb = Math.max(0, baseInnerH - h);
   const kbUp = kb > 100;
+  if (kbUp) kbWasUp = true;
+  // 系统收键盘不会让输入框失焦: 键盘收起后焦点仍残留文本框, 主动 blur, 去掉聚焦蓝框并还原导航。
+  // 待起键盘阶段 kbWasUp 仍为 false, 不会误 blur 刚聚焦的输入框。
+  if (!kbUp && kbWasUp && kbFocused) {
+    const ae = document.activeElement;
+    if (isTextInput(ae)) { try { ae.blur(); } catch (e) {} }
+    kbFocused = false;
+    kbWasUp = false;
+  }
   // 真正键盘升起, 或正聚焦在文本框(待起键盘)都算键盘态: 底部导航收起。
   const on = kbUp || kbFocused;
   document.documentElement.classList.toggle('keyboard', on);
@@ -5269,6 +5540,7 @@ function onFocusIn(e) {
   const el = e.target || document.activeElement;
   if (isTextInput(el)) {
     kbFocused = true;
+    kbWasUp = false;
     document.documentElement.classList.add('keyboard');
   }
   revealFocused();
@@ -5874,7 +6146,7 @@ $('#logBtn').onclick = async () => {
 };
 /* More tab: backup. 浏览器要等电视那头把 zip 打完、回了响应头, 才肯弹下载框; 这段十几秒里
    下载框会先冒出来再干等, 看着就像卡死。所以先在这一页把打包跑起来, 全程显示用时, 打完之后
-   按钮才变成真下载链接 —— 那时候点它, 电视直接把现成的包发出来, 确认下载即刻开始。 */
+   按钮才变成真下载链接 —— 不自动拉起浏览器, 由用户手动点按下载现成的包。 */
 let packReady = false, packBusy = false;
 $('#backupBtn').href = '#';
 
@@ -5900,8 +6172,7 @@ async function packBackup() {
         b.textContent = t('backup_save') + ' · ' + size + ' · ' + sec + 's';
         b.href = base + 'api/backup';
         b.download = name;
-        // 打包完成即自动弹下载框, 不用再点一次按钮。
-        triggerDownload(base + 'api/backup', name);
+        // 打完包不自动拉起浏览器; 按钮已是真下载链接, 由用户手动点按下载。
         return;
       }
       if (d.state === 'failed') throw new Error(d.error || 'failed');
@@ -6606,6 +6877,9 @@ function render() {
   const json = JSON.stringify(state);
   if (json === stateJson) return;
   stateJson = json;
+  // 同页数据刷新: 下面各段批量替换 DOM, 期间浏览器滚动锚定可能漂移, 把浏览位置带到下方;
+  // 先记下纵向位, 重建完成双帧后拉回原位(切页/分组定位那种有意改滚动不受此影响)。
+  const y0 = scrollY();
   renderWallpapers();
   renderMore();
   renderInputs();
@@ -6613,6 +6887,7 @@ function render() {
   renderLive();
   // 个性化页签(含隐藏卡片名单)与应用/直播菜单联动: 隐藏、显示后三处一起刷新。
   renderPrefs();
+  requestAnimationFrame(() => requestAnimationFrame(() => setScrollY(y0)));
 }
 
 initLangSwitch();

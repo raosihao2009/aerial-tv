@@ -67,9 +67,17 @@ private const val TOP_ROW = 12
  * 发送入口在直播控制条; 未登录发送被拒绝。
  */
 @Composable
-fun DanmakuOverlay(sourceUrl: String?) {
+fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
     val entries = remember { mutableStateListOf<DmEntry>() }
     val clientRef = remember { mutableStateOf<DanmakuClient?>(null) }
+    // 播放器活跃闸门(决定 ws 连/断): 播放器存在、非待机壁纸态、有源才保持长连; 播放器释放/离台/
+    // 销毁/切源间隙 active=false, 立即停连清弹幕, 弹幕生命周期与播放器绑定, 不在后台或空画面留孤儿连接。
+    val activeRef = remember { mutableStateOf(true) }
+    activeRef.value = active
+    // 画面就绪闸门(决定弹幕是否上屏): 切房/重载加载期(frameShown=false 或 loading=true)收到的弹幕不上屏,
+    // 避免新直播间画面还在缓冲、弹幕已经先飘出来。ready 经 holder 读, 供 remember 闭包实时取最新值。
+    val readyRef = remember { mutableStateOf(true) }
+    readyRef.value = ready
     val rollFreeAt = remember { LongArray(ROLL_TRACKS) }
     val topFreeAt = remember { LongArray(TOP_TRACKS) }
     val bottomFreeAt = remember { LongArray(BOTTOM_TRACKS) }
@@ -92,6 +100,8 @@ fun DanmakuOverlay(sourceUrl: String?) {
     val onDanmaku: (DanmakuMsg) -> Unit = remember {
         { msg ->
             recvCount.longValue++
+            // 播放器不活跃或画面未就绪时丢弃弹幕, 不上屏; 链路是否保持连接由 active 闸门管。
+            if (!activeRef.value || !readyRef.value) return@remember
             val mi = msg.mode.coerceIn(0, 3); modeRecv[mi]++
             // 同 uid 同文字在 60s 内重复到达(重连补发/重复帧)只上屏一次。
             val fp = "${msg.uid}|${msg.text}"
@@ -124,11 +134,11 @@ fun DanmakuOverlay(sourceUrl: String?) {
         }
     }
 
-    DisposableEffect(roomId, AerialSettings.danmakuOn) {
+    DisposableEffect(roomId, AerialSettings.danmakuOn, active) {
         clientRef.value?.stop(); clientRef.value = null
         entries.clear()
         var client: DanmakuClient? = null
-        if (AerialSettings.danmakuOn && roomId != null) {
+        if (AerialSettings.danmakuOn && roomId != null && active) {
             val rid = roomId
             val listener = object : DanmakuListener {
                 override fun onDanmaku(msg: DanmakuMsg) = onDanmaku(msg)
@@ -139,6 +149,11 @@ fun DanmakuOverlay(sourceUrl: String?) {
             client!!.start()
         }
         onDispose { client?.stop(); clientRef.value = null }
+    }
+
+    // 播放器转入不活跃或画面未就绪(切房、原地重载、缓冲挂起、离台、待机)时清掉在屏旧弹幕, 不留残留。
+    LaunchedEffect(active, ready) {
+        if (!active || !ready) entries.clear()
     }
 
     LaunchedEffect(AerialSettings.danmakuOn) {

@@ -114,6 +114,9 @@ fun ChannelFocusPreview(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
+    // 可观察的前台暂停镜像: st.paused 是 @Volatile 不驱动重组, 这里镜像一份 mutableStateOf 供弹幕
+    // active 闸门读取并触发连接 effect 重启; ON_PAUSE/ON_RESUME/ON_STOP/ON_START 同步翻转。
+    var pausedUi by remember { mutableStateOf(false) }
     // 累计下载字节(DataSource 包装统计), 用于心跳快照估算实际吞吐码率, 对照 BT 同房档位。
     val loadBytes = java.util.concurrent.atomic.AtomicLong(0)
     // 渲染视图: SurfaceView(默认, 硬件直出更锐) 或 TextureView(兜底回退)。类型用 Any? 容纳两种。
@@ -2000,6 +2003,7 @@ fun ChannelFocusPreview(
             when (e) {
                 Lifecycle.Event.ON_PAUSE -> {
                     st.paused = true
+                    pausedUi = true
                     // 延迟暂停: 如果300ms内onResume来了(只是HOME回弹), 不暂停
                     pauseJob?.cancel()
                     pauseJob = scope.launch {
@@ -2011,6 +2015,7 @@ fun ChannelFocusPreview(
                     // HOME回弹回来了: 取消延迟暂停, 恢复播放
                     pauseJob?.cancel()
                     st.paused = false
+                    pausedUi = false
                     if (player?.playbackState == androidx.media3.common.Player.STATE_READY) {
                         player?.playWhenReady = true
                     }
@@ -2019,6 +2024,7 @@ fun ChannelFocusPreview(
                     // 真正进入其他app: 立即销毁, 连同还在加载的那条协程(它一取消就会释放手里的 player)
                     DiagLog.i("预览 ON_STOP id=${playingSourceId ?: source?.id}")
                     stopTick++
+                    pausedUi = true
                     pauseJob?.cancel()
                     watchdogRef.value?.stop()
                     cancelStallWatch()
@@ -2034,6 +2040,7 @@ fun ChannelFocusPreview(
                     // 从其他app回到桌面: 播放器已销毁, 重新加载
                     DiagLog.i("预览 ON_START id=${playingSourceId ?: source?.id}")
                     st.paused = false
+                    pausedUi = false
                     setLoading(true, "ON_START 回前台")
                     restartSignal++
                 }
@@ -2165,7 +2172,13 @@ fun ChannelFocusPreview(
             }
         }
         // 弹幕叠加层: 接 B 站直播弹幕, 叠在视频层之上; 开关/档位/屏蔽走 AerialSettings。
-        DanmakuOverlay(source?.url)
+        // active 跟播放器生命周期(存在/非待机/有源/非暂停), ready 跟画面就绪(出帧/非加载), 弹幕与播放器深度绑定。
+        val dmActive = player != null && !idleWallpaper && source != null && !pausedUi
+        DanmakuOverlay(
+            source?.url,
+            active = dmActive,
+            ready = frameShown && !st.loading,
+        )
         // 加载指示在顶部条胶囊(DmControlBar 的 LoadingPill), 不在本组件层内画。
         // 回退提示(和全局提示同款: 从屏底滑上来, 消失时滑下去)
         st.toastMessage?.let {

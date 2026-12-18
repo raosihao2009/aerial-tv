@@ -413,6 +413,19 @@ class PhoneServer private constructor(private val context: Context, private val 
                     }
                     json(state().put("saved", saved))
                 }
+                session.method == Method.POST && path == "/api/wallpaper/collection" -> {
+                    val f = form(session)
+                    val id = f["id"].orEmpty()
+                    val members = f["members"]?.split('\n')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+                    val kind = when (id) {
+                        Wallpapers.VIDEOS -> WallpaperKind.Video
+                        Wallpapers.ROTATE_PHOTOS -> WallpaperKind.Photo
+                        else -> null
+                    }
+                    var saved = false
+                    if (kind != null) onMain { saved = Wallpapers.setCollection(kind, members) }
+                    json(state().put("saved", saved))
+                }
                 path.startsWith("/tile/") -> tile(java.net.URLDecoder.decode(path.removePrefix("/tile/"), "UTF-8"), own = session.parameters["art"]?.firstOrNull() == "own", previewCustom = session.parameters["custom"]?.firstOrNull() == "1")
                 // 儿童与长辈窗口里的卡片封面: 候选表里有直播卡片, 不在 loaded/pinned 里, /tile/ 找不到它们。
                 path.startsWith("/kids/art/") -> kidsArt(java.net.URLDecoder.decode(path.removePrefix("/kids/art/"), "UTF-8"))
@@ -797,7 +810,8 @@ class PhoneServer private constructor(private val context: Context, private val 
         val list = JSONArray()
         val selected = Wallpapers.selectedId
         Wallpapers.items.forEach { w ->
-            list.put(JSONObject().put("id", w.id).put("kind", w.kind.name.lowercase()).put("title", w.title).put("caption", w.caption ?: ""))
+            val size = if (w.kind == WallpaperKind.Video) Wallpapers.videoSizeBytes(w.id) else 0L
+            list.put(JSONObject().put("id", w.id).put("kind", w.kind.name.lowercase()).put("title", w.title).put("caption", w.caption ?: "").put("stamp", Wallpapers.pictureStamp(w)).put("size", size))
         }
         return JSONObject()
             // 页面版本握手: 手机端可能还开着上一版 index.html, 高频状态轮询都带上本机版本号,
@@ -812,6 +826,8 @@ class PhoneServer private constructor(private val context: Context, private val 
             .put("videos", JSONArray().apply {
                 ScreensaverVideos.all(context).forEach { put(JSONObject().put("id", it.id).put("name", it.name)) }
             })
+            .put("videoOrder", JSONArray().apply { Wallpapers.orderedVideos().forEach { put(Wallpapers.VIDEO_PREFIX + it.id) } })
+            .put("photoOrder", JSONArray().apply { Wallpapers.orderedPhotos().forEach { put(it.id) } })
             .put("videoRoom", ScreensaverVideos.room(context))
             .put("focusStyle", AerialSettings.focusStyle.key)
             .put("kids", kidsState())

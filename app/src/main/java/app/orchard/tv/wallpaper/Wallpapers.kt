@@ -150,7 +150,74 @@ object Wallpapers {
     /** The films [id] plays behind Home: all the owner's videos, or the one chosen. Call off the main thread. */
     fun videoFilms(id: String = selectedId): List<ScreensaverVideo> {
         val all = ScreensaverVideos.all(app)
-        return if (id.startsWith(VIDEO_PREFIX)) all.filter { it.id == id.removePrefix(VIDEO_PREFIX) } else all
+        return when {
+            id.startsWith(VIDEO_PREFIX) -> all.filter { it.id == id.removePrefix(VIDEO_PREFIX) }
+            id == VIDEOS -> orderedVideos()
+            else -> all
+        }
+    }
+
+    // ---- 合集(我的视频·轮播 / 我的照片·定时换)的成员子集与顺序 ----
+
+    private const val VIDEO_COLLECTION = "video_collection"
+    private const val PHOTO_COLLECTION = "photo_collection"
+
+    /** 保存的有序成员裸 id（视频去 video: 前缀，照片去 photo: 前缀）；可能含已失效项。 */
+    private fun collectionIds(key: String): List<String> =
+        prefs.getString(key, null)?.split('\n')?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct() ?: emptyList()
+
+    private fun saveCollection(key: String, ids: List<String>) {
+        prefs.edit { putString(key, ids.joinToString("\n")) }
+    }
+
+    /** 「我的视频·轮播」当前生效的有序影片：按保存顺序；失效剔除，不足两张回退全量。 */
+    fun orderedVideos(): List<ScreensaverVideo> {
+        val all = ScreensaverVideos.all(app)
+        if (all.isEmpty()) return all
+        val byId = all.associateBy { it.id }
+        val kept = collectionIds(VIDEO_COLLECTION).mapNotNull { byId[it] }
+        return if (kept.size >= 2) kept else all
+    }
+
+    /** 「我的照片·定时换」当前生效的有序照片：按保存顺序；失效剔除，不足两张回退全量。 */
+    fun orderedPhotos(): List<Wallpaper> {
+        val all = items.filter { it.kind == WallpaperKind.Photo }
+        if (all.isEmpty()) return all
+        val byId = all.associateBy { it.id.removePrefix("photo:") }
+        val kept = collectionIds(PHOTO_COLLECTION).mapNotNull { byId[it] }
+        return if (kept.size >= 2) kept else all
+    }
+
+    /**
+     * 保存合集的成员子集与顺序。[fullIds] 为前端传来的完整壁纸 id（video:&lt;id&gt; / photo:&lt;id&gt;）；
+     * 校验都在候选内且至少两张。返回是否保存成功。须在主线程调用。
+     */
+    fun setCollection(kind: WallpaperKind, fullIds: List<String>): Boolean {
+        val clean = fullIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (clean.size < 2) return false
+        return when (kind) {
+            WallpaperKind.Video -> {
+                val valid = ScreensaverVideos.all(app).map { VIDEO_PREFIX + it.id }.toSet()
+                if (!clean.all { it in valid }) return false
+                saveCollection(VIDEO_COLLECTION, clean.map { it.removePrefix(VIDEO_PREFIX) })
+                synchronized(thumbs) { thumbs.remove(VIDEOS) }
+                rebuildList(); true
+            }
+            WallpaperKind.Photo -> {
+                val valid = items.filter { it.kind == WallpaperKind.Photo }.map { it.id }.toSet()
+                if (!clean.all { it in valid }) return false
+                saveCollection(PHOTO_COLLECTION, clean.map { it.removePrefix("photo:") })
+                synchronized(thumbs) { thumbs.remove(ROTATE_PHOTOS) }
+                rebuildList(); true
+            }
+            else -> false
+        }
+    }
+
+    /** Full bytes of the single film [id] plays; 0 for the rotate aggregate or non-video. Call off the main thread. */
+    fun videoSizeBytes(id: String): Long {
+        if (!id.startsWith(VIDEO_PREFIX)) return 0L
+        return ScreensaverVideos.all(app).firstOrNull { it.id == id.removePrefix(VIDEO_PREFIX) }?.file?.length() ?: 0L
     }
 
     /** Whether the frame the videos last stopped on is one of [id]'s films. */
@@ -298,7 +365,7 @@ object Wallpapers {
     /** The concrete wallpaper the selection points at today. */
     fun resolve(id: String = selectedId): Wallpaper? = when (id) {
         LATEST_DAILY -> items.firstOrNull { it.kind == WallpaperKind.Daily }
-        ROTATE_PHOTOS -> items.filter { it.kind == WallpaperKind.Photo }.sortedBy { it.id }.let { photos ->
+        ROTATE_PHOTOS -> orderedPhotos().let { photos ->
             if (photos.isEmpty()) resolve(LATEST_DAILY) else photos[Math.floorMod(photoSlot(), photos.size)]
         }
         // Inputs are listed after Home starts; until then the input is taken on trust.
@@ -503,13 +570,15 @@ object Wallpapers {
     private var bakedKey: String? = null
 
     /** Changes with the picture behind [wp], the screen size, and Aerial's version (the baking may change). */
+    fun pictureStamp(wp: Wallpaper): Long = when (wp.kind) {
+        WallpaperKind.Daily, WallpaperKind.Photo -> fileFor(wp)?.lastModified() ?: 0L
+        WallpaperKind.Live -> liveFrame.lastModified()
+        WallpaperKind.Video -> if (videoFrameIsOf(wp.id)) videoFrame.lastModified() else 0L
+        else -> 0L
+    }
+
     private fun bakedKey(wp: Wallpaper): String {
-        val stamp = when (wp.kind) {
-            WallpaperKind.Daily, WallpaperKind.Photo -> fileFor(wp)?.lastModified() ?: 0L
-            WallpaperKind.Live -> liveFrame.lastModified()
-            WallpaperKind.Video -> if (videoFrameIsOf(wp.id)) videoFrame.lastModified() else 0L
-            else -> 0L
-        }
+        val stamp = pictureStamp(wp)
         // "clear": a film's picture baked unshaded, not one kept from when it was shaded.
         val film = if (wp.kind == WallpaperKind.Live || wp.kind == WallpaperKind.Video) "|clear" else ""
         return "${wp.id}|$stamp|${screenW}x$screenH|${BuildConfig.VERSION_CODE}$film"
