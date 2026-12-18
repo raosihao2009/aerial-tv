@@ -991,7 +991,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1544;
+const PAGE_VER = 1546;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -5214,6 +5214,17 @@ function anchorEl() {
   return (f && (f.tagName === 'INPUT' || f.tagName === 'TEXTAREA')) ? f : null;
 }
 let lastKbLogAt = 0;
+// 当前是否有文本输入框聚焦: 点输入框先收起底部导航, 不等输入法弹起; 失焦后交回键盘状态判定。
+let kbFocused = false;
+// 判定是不是会弹软键盘的文本输入框: 排除 range/checkbox/button/file 等不弹键盘的控件。
+function isTextInput(el) {
+  if (!el) return false;
+  const tag = el.tagName;
+  if (tag === 'TEXTAREA') return true;
+  if (tag !== 'INPUT') return false;
+  const t = (el.getAttribute('type') || 'text').toLowerCase();
+  return ['text', 'search', 'url', 'tel', 'email', 'password', 'number'].indexOf(t) >= 0;
+}
 // 键盘态主动把操作块底部对齐到键盘上方(留 10px): 双向滚动, 超出下滚、留白上移。
 // 此前只在超出可视底时兜底补滚, 留白时保持浏览器 autofocus 自动位置, 停在视口中上部, 底部空一大截。
 function alignToKeyboard() {
@@ -5233,10 +5244,12 @@ function alignToKeyboard() {
 function syncKeyboard() {
   const h = curViewH();
   const kb = Math.max(0, baseInnerH - h);
-  const on = kb > 100;
+  const kbUp = kb > 100;
+  // 真正键盘升起, 或正聚焦在文本框(待起键盘)都算键盘态: 底部导航收起。
+  const on = kbUp || kbFocused;
   document.documentElement.classList.toggle('keyboard', on);
-  // 键盘态把主滚动区高度压到可视高: 否则容器仍按全高算, 底部被键盘遮、滚动对齐按全高错位。
-  if (mainEl) mainEl.style.height = on ? h + 'px' : '';
+  // 压主滚动区高度: 只在键盘真正升起时; 仅聚焦待起阶段不压, 避免布局提前收缩。
+  if (mainEl) mainEl.style.height = kbUp ? h + 'px' : '';
   if (on) {
     // 视口压缩后延迟一帧对齐, 等布局/浏览器自动滚动落定。
     setTimeout(alignToKeyboard, 60);
@@ -5251,6 +5264,22 @@ function revealFocused() {
   // 等键盘把视口压下来后再对齐, 避免按收起态高度算位置。
   setTimeout(alignToKeyboard, 120);
 }
+// 聚焦文本框: 先把底部导航滑出屏, 不等输入法弹起再隐藏(避免一帧 nav 贴在键盘上方)。
+function onFocusIn(e) {
+  const el = e.target || document.activeElement;
+  if (isTextInput(el)) {
+    kbFocused = true;
+    document.documentElement.classList.add('keyboard');
+  }
+  revealFocused();
+}
+// 离开文本框: 清聚焦标记, 由 syncKeyboard 按键盘是否收起决定还原导航。
+function onFocusOut(e) {
+  if (isTextInput(e.target)) {
+    kbFocused = false;
+    syncKeyboard();
+  }
+}
 // 兜底: 键盘态拦截主滚动区触摸滑动, 个别 WebView 不吃 touch-action 时也滚不动; 不挡点击。
 if (mainEl) {
   mainEl.addEventListener('touchmove', (e) => {
@@ -5262,7 +5291,8 @@ if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', syncKeyboard);
   window.visualViewport.addEventListener('scroll', syncKeyboard);
 }
-document.addEventListener('focusin', revealFocused);
+document.addEventListener('focusin', onFocusIn);
+document.addEventListener('focusout', onFocusOut);
 
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(measureHead);
 if (window.ResizeObserver) { const h = document.querySelector('header'); if (h) new ResizeObserver(measureHead).observe(h); }
