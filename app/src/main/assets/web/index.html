@@ -990,7 +990,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1542;
+const PAGE_VER = 1543;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -5202,6 +5202,33 @@ function curViewH() {
   const vv = window.visualViewport;
   return vv ? vv.height : window.innerHeight;
 }
+// 贴底锚点: 聚焦输入框所在 live-stage 的最后一排按钮(弹幕开关/设置/沉浸), 没有则退回输入框本身。
+function anchorEl() {
+  const f = document.activeElement;
+  const stage = f && f.closest ? f.closest('.live-stage') : null;
+  if (stage) {
+    const row = stage.querySelector('.stage-row:last-of-type');
+    if (row) return row;
+  }
+  return (f && (f.tagName === 'INPUT' || f.tagName === 'TEXTAREA')) ? f : null;
+}
+let lastKbLogAt = 0;
+// 键盘态主动把操作块底部对齐到键盘上方(留 10px): 双向滚动, 超出下滚、留白上移。
+// 此前只在超出可视底时兜底补滚, 留白时保持浏览器 autofocus 自动位置, 停在视口中上部, 底部空一大截。
+function alignToKeyboard() {
+  const viewH = curViewH();
+  const anchor = anchorEl();
+  if (!mainEl || !anchor) return;
+  const r = anchor.getBoundingClientRect();
+  const targetBottom = viewH - 10;
+  const delta = r.bottom - targetBottom;
+  if (Math.abs(delta) > 1) mainEl.scrollTop += delta;
+  const now = Date.now();
+  if (now - lastKbLogAt > 800) {
+    lastKbLogAt = now;
+    try { reportFeDiag('dm-keyboard', `anchor=${anchor.className || anchor.tagName} viewH=${viewH|0} kb=${Math.max(0, baseInnerH - viewH)|0} rectB=${r.bottom|0} delta=${delta|0} mainH=${mainEl.clientHeight} scrollTop=${mainEl.scrollTop|0}`); } catch (e) {}
+  }
+}
 function syncKeyboard() {
   const h = curViewH();
   const kb = Math.max(0, baseInnerH - h);
@@ -5209,19 +5236,19 @@ function syncKeyboard() {
   document.documentElement.classList.toggle('keyboard', on);
   // 键盘态把主滚动区高度压到可视高: 否则容器仍按全高算, 底部被键盘遮、滚动对齐按全高错位。
   if (mainEl) mainEl.style.height = on ? h + 'px' : '';
+  if (on) {
+    // 视口压缩后延迟一帧对齐, 等布局/浏览器自动滚动落定。
+    setTimeout(alignToKeyboard, 60);
+  } else {
+    // 收起态重置基准高: 避免只增不减导致基准漂移、kb 偏大。
+    baseInnerH = window.innerHeight;
+  }
 }
 function revealFocused() {
   const el = document.activeElement;
   if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
   // 等键盘把视口压下来后再对齐, 避免按收起态高度算位置。
-  setTimeout(() => {
-    const viewH = curViewH();
-    const r = el.getBoundingClientRect();
-    // 底部贴键盘上方(留 10px), 不再居中: 居中会把输入框上方的预览卡片挤出可视区。
-    const over = r.bottom - (viewH - 10);
-    if (over > 0 && mainEl) mainEl.scrollTop += over;
-    try { reportFeDiag('dm-keyboard', `focus=${el.tagName} viewH=${viewH|0} kb=${Math.max(0, baseInnerH-viewH)|0} rectB=${r.bottom|0} mainH=${mainEl ? mainEl.clientHeight : 0} scrollTop=${mainEl ? mainEl.scrollTop|0 : 0}`); } catch (e) {}
-  }, 120);
+  setTimeout(alignToKeyboard, 120);
 }
 window.addEventListener('resize', () => { baseInnerH = Math.max(baseInnerH, window.innerHeight); syncKeyboard(); });
 if (window.visualViewport) {
