@@ -559,7 +559,8 @@
   nav button[aria-selected="true"] { color: var(--tint); }
   /* 键盘弹起: 导航整体下移出屏, 不贴在键盘上方占位置(避免被顶起的观感); 滚动区不再给导航留底位。 */
   html.keyboard nav { transform: translateY(100%); pointer-events: none; }
-  html.keyboard main { padding-bottom: 16px; }
+  /* 键盘弹起: 滚动区锁死, 只允许点击不允许滑动(触摸手势/回弹一并禁掉)。 */
+  html.keyboard main { padding-bottom: 16px; overflow-y: hidden; touch-action: none; }
 
   /* Bottom sheet. Enters on the drawer curve; leaves faster than it came. */
   .back { display: inline-flex; align-items: center; gap: 3px; font-size: 17px; margin: 0 0 6px -2px; }
@@ -990,7 +991,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1543;
+const PAGE_VER = 1544;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -5249,6 +5250,12 @@ function revealFocused() {
   if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
   // 等键盘把视口压下来后再对齐, 避免按收起态高度算位置。
   setTimeout(alignToKeyboard, 120);
+}
+// 兜底: 键盘态拦截主滚动区触摸滑动, 个别 WebView 不吃 touch-action 时也滚不动; 不挡点击。
+if (mainEl) {
+  mainEl.addEventListener('touchmove', (e) => {
+    if (document.documentElement.classList.contains('keyboard')) e.preventDefault();
+  }, { passive: false });
 }
 window.addEventListener('resize', () => { baseInnerH = Math.max(baseInnerH, window.innerHeight); syncKeyboard(); });
 if (window.visualViewport) {
