@@ -137,11 +137,14 @@ fun VideoWallpaper(
         delay(START_AFTER_MS)
         idle = true
     }
-    // 壁纸出声开关运行中切换: 只同步已在播播放器的增益; 音频轨放开/禁用在 open() 构造时定一次,
-    // 运行中不重选轨道(低性能盒子上重连音频轨会导致声音断续、主线程卡顿)。遮罩彻底揭下前保持静音。
+    // 壁纸出声开关运行中切换: 同步已在播播放器的增益, 并同步放开/禁用音频轨。
+    // 冷启动构造时若开关是关的, AUDIO 轨被禁用; 运行中翻到开若只提音量而不放开轨, 轨仍禁用、选中 0, 依然无声。
+    // 遮罩彻底揭下前保持静音。
     LaunchedEffect(AerialSettings.wallpaperSoundOn, BootVeil.settled) {
         player?.let { p ->
             p.volume = if (BootVeil.settled) AerialSettings.wallpaperSoundGain else 0f
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !AerialSettings.wallpaperSoundOn).build()
             DiagLog.i("视频壁纸声音切换 声音=${AerialSettings.wallpaperSoundOn} 揭幕=${BootVeil.settled} 音量=${p.volume}")
         }
     }
