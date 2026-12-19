@@ -416,7 +416,8 @@
   /* 壁纸声音按钮: 挂在壁纸标题行右侧, 与直播顶部「离开直播 / 直播名」同款横排胶囊, 蓝色描边浅底。 */
   .wp-sound { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border: 1px solid rgba(0,122,255,.40); border-radius: 10px; background: rgba(0,122,255,.10); color: var(--tint); font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer; }
   .wp-sound:active { opacity: .7; }
-  .wp-sound svg { width: 16px; height: 16px; flex: none; }
+  .wp-sound .wp-sound-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .wp-sound svg { width: 16px; height: 16px; display: block; }
   .wp-sound .wp-sound-label { font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
   /* 壁纸卡片带: 横滑视口贯通到屏边(外层 wrap 负 margin 抵消 main 的 16px padding)。
@@ -1014,7 +1015,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1556;
+const PAGE_VER = 1557;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -4613,7 +4614,7 @@ function renderWallpapers() {
     if (sndOnHead && wpHead) {
       let soundOn = !!(state && state.wallpaperSoundOn);
       const sndBtn = el('button', 'wp-sound'); sndBtn.type = 'button';
-      const sndIcon = el('span');
+      const sndIcon = el('span', 'wp-sound-icon');
       const sndLabel = el('span', 'wp-sound-label', '壁纸声音（TV）');
       const syncSnd = () => { sndIcon.innerHTML = soundOn ? LIVE_SVG_SOUND : LIVE_SVG_MUTE; };
       syncSnd();
