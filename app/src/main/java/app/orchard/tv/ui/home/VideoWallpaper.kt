@@ -138,10 +138,11 @@ fun VideoWallpaper(
         idle = true
     }
     // 壁纸出声开关运行中切换: 只同步已在播播放器的增益; 音频轨放开/禁用在 open() 构造时定一次,
-    // 运行中不重选轨道(低性能盒子上重连音频轨会导致声音断续、主线程卡顿)。
-    LaunchedEffect(AerialSettings.wallpaperSoundOn) {
+    // 运行中不重选轨道(低性能盒子上重连音频轨会导致声音断续、主线程卡顿)。遮罩未揭前保持静音。
+    LaunchedEffect(AerialSettings.wallpaperSoundOn, BootVeil.revealed) {
         player?.let { p ->
-            p.volume = AerialSettings.wallpaperSoundGain
+            p.volume = if (BootVeil.revealed) AerialSettings.wallpaperSoundGain else 0f
+            DiagLog.i("视频壁纸声音切换 声音=${AerialSettings.wallpaperSoundOn} 揭幕=${BootVeil.revealed} 音量=${p.volume}")
         }
     }
     // 不跟开屏抢: 视频壁纸照常起播(它得在揭开时就已经有画面, 否则揭开后是一片黑 SurfaceView),
@@ -174,7 +175,8 @@ fun VideoWallpaper(
         if (first >= 0) filmShapes[films[first].id]?.let { shape = it }
         return ExoPlayer.Builder(context).build().apply {
             // 动态壁纸出声: 关=静音; 开=满音量一半; 构造时按当前开关放开/禁用音频轨, 运行中不再重选。
-            volume = AerialSettings.wallpaperSoundGain
+            // 开屏遮罩未揭前壁纸先静音, 揭开后再恢复音量, 避免遮罩期间漏出壁纸声音。
+            volume = if (BootVeil.revealed) AerialSettings.wallpaperSoundGain else 0f
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !AerialSettings.wallpaperSoundOn).build()
             repeatMode = Player.REPEAT_MODE_ALL
@@ -187,7 +189,9 @@ fun VideoWallpaper(
                     rendered = true
                     failures = 0
                     showing = isPlaying
-                    DiagLog.i("视频壁纸首帧 播放=${isPlaying} pos=${currentPosition} 音轨=${currentTracks.groups.count { it.type == C.TRACK_TYPE_AUDIO }}")
+                    val audio = currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                    val audioSel = audio.sumOf { g -> (0 until g.length).count { g.isTrackSelected(it) } }
+                    DiagLog.i("视频壁纸首帧 播放=${isPlaying} pos=${currentPosition} 音轨组=${audio.size} 选中=${audioSel} 音量=${volume}")
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -200,7 +204,7 @@ fun VideoWallpaper(
                         Player.STATE_IDLE -> "IDLE"; Player.STATE_BUFFERING -> "BUFFERING"
                         Player.STATE_READY -> "READY"; Player.STATE_ENDED -> "ENDED"; else -> "?"
                     }
-                    DiagLog.i("视频壁纸状态 ${st} 播放=${isPlaying} pos=${currentPosition} dur=${duration} vol=${volume}")
+                    DiagLog.i("视频壁纸状态 ${st} 播放=${isPlaying} 加载=${isLoading} pos=${currentPosition} 缓冲=${bufferedPosition} dur=${duration} vol=${volume}")
                 }
 
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -218,7 +222,14 @@ fun VideoWallpaper(
                 // through every film after it (TCL MT9655, issue #1158). Each film's poster now.
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                     val id = mediaItem?.mediaId ?: return
-                    DiagLog.i("视频壁纸换片 id=${id} reason=${reason} idx=${currentMediaItemIndex}/${mediaItemCount}")
+                    val reasonText = when (reason) {
+                        Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> "REPEAT"
+                        Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> "AUTO"
+                        Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED -> "LIST"
+                        Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> "SEEK"
+                        else -> reason.toString()
+                    }
+                    DiagLog.i("视频壁纸换片 id=${id} reason=${reasonText} idx=${currentMediaItemIndex}/${mediaItemCount}")
                     filmShapes[id]?.let { shape = it; videoScalingMode = scalingFor(it) }
                     if (copyGlassPossible || reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
                     scope.launch {
@@ -253,7 +264,7 @@ fun VideoWallpaper(
                 first.coerceAtLeast(0),
                 if (first >= 0) spot?.second ?: 0L else 0L,
             )
-            DiagLog.i("视频壁纸打开 影片=${films.size} 首=${films.firstOrNull()?.id} 声音=${AerialSettings.wallpaperSoundOn} 音量=${AerialSettings.wallpaperSoundGain}")
+            DiagLog.i("视频壁纸打开 片单=[${films.joinToString(",") { it.id }}] 首=${films.firstOrNull()?.id} 声音=${AerialSettings.wallpaperSoundOn} 音量=${AerialSettings.wallpaperSoundGain} 音频禁用=${!AerialSettings.wallpaperSoundOn}")
             surface?.let { setVideoSurfaceView(it) }
             prepare()
         }
@@ -400,14 +411,36 @@ fun VideoWallpaper(
             release()
         }
     }
-    // 开屏遮罩揭开: 停滞的影片接着走(此前只渲了第一帧)。
+    // 开屏遮罩揭开: 停滞的影片接着走(此前只渲了第一帧), 并把遮罩期间压到 0 的音量恢复。
     LaunchedEffect(BootVeil.revealed) {
-        if (BootVeil.revealed) player?.let { if (it.playWhenReady.not()) it.playWhenReady = true }
+        if (BootVeil.revealed) player?.let { p ->
+            if (p.playWhenReady.not()) p.playWhenReady = true
+            p.volume = AerialSettings.wallpaperSoundGain
+        }
     }
     LaunchedEffect(keep) {
         if (!keep && !play && player != null && cover.value == 0f) letGo()
         // Home in sight again: on the screensaver's last picture, if one of these videos played there.
         if (keep && player == null) VideoSaverFrames.apply()
+    }
+    // 播放停滞巡检: 播放中但进度连续两轮几乎不前进, 打点"疑似停滞"(只读不改状态), 供真机定位"有时停住"。
+    LaunchedEffect(player) {
+        var lastPos = -1L
+        var stuck = 0
+        while (true) {
+            delay(5000)
+            val p = player ?: return@LaunchedEffect
+            if (!p.isLoading && p.isPlaying) {
+                val pos = p.currentPosition
+                if (lastPos >= 0 && pos - lastPos < 100) {
+                    stuck++
+                    if (stuck >= 2) DiagLog.i("视频壁纸疑似停滞 播放中 pos=${pos} 缓冲=${p.bufferedPosition} 加载=${p.isLoading}")
+                } else stuck = 0
+                lastPos = pos
+            } else {
+                lastPos = p.currentPosition; stuck = 0
+            }
+        }
     }
     DisposableEffect(Unit) { onDispose { release() } }
 
