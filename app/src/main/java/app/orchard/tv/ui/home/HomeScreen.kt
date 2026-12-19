@@ -340,6 +340,7 @@ fun HomeScreen(
     val dmSettingsReq = remember { FocusRequester() }
     val dmSendReq = remember { FocusRequester() }
     val dmAutoImmersiveReq = remember { FocusRequester() }
+    val wallpaperSoundReq = remember { FocusRequester() }
     val appContext = LocalContext.current
     val firmwareInputPanel = remember {
         SystemProbe.tclInputPanel(appContext) != null || SystemProbe.coocaaInputPanel(appContext) ||
@@ -499,6 +500,8 @@ fun HomeScreen(
     val homeDmSource = remember(vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
         vm.liveSources.firstOrNull { it.id == (vm.pendingLiveSourceId ?: vm.currentLiveSourceId) }
     }
+    // 壁纸声音按钮: 仅纯壁纸桌面显示; 屏保、直播预览(聚焦直播卡起流全程)一律隐藏, 与直播专用顶部按钮同口径。
+    val wallpaperSoundVisible = !vm.screensaverVisible && !channelPreviewVisible && Wallpapers.moves()
     val dmVisible = overlay == Overlay.None && channelPreviewVisible &&
         focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden
     // 顶部条首个焦点: 弹幕开关可聚焦时落最左弹幕开关; 弹幕组不可用(非B站/浮层/沉浸隐藏)兜底控制中心胶囊。
@@ -1383,9 +1386,12 @@ fun HomeScreen(
                     source = previewSource,
                     gateOpen = { vm.bootStable },
                     onFallback = {
-                        // 非下播(网络抖动/解码失败/卡顿升级)的兜底: 优先挑一个仍开播的源, 列表里没有
-                        // 开播源再退到第一个; 不再固定死磕可能已下播的 preset_2。
-                        val fb = vm.liveSources.firstOrNull { it.liveStatus == 1 } ?: vm.liveSources.firstOrNull()
+                        // 非下播(网络抖动/解码失败/卡顿升级)的兜底: 优先挑一个仍开播且不是当前失败源的,
+                        // 列表里没有别的开播源再退到第一个别的源; 只剩自己时不切, 返回 null 走"备用源"文案,
+                        // 避免提示「央视网」暂时无法播放，请观看「央视网」这种把自己当兜底的重复文案。
+                        val curId = previewSource?.id
+                        val fb = vm.liveSources.firstOrNull { it.liveStatus == 1 && it.id != curId }
+                            ?: vm.liveSources.firstOrNull { it.id != curId }
                         fb?.let { vm.pickLiveSource(it.id) }
                         fb?.name
                     },
@@ -1970,6 +1976,8 @@ fun HomeScreen(
             dmSettings = dmSettingsReq,
             dmSend = dmSendReq,
             dmAutoImmersive = dmAutoImmersiveReq,
+            wallpaperSoundReq = wallpaperSoundReq,
+            wallpaperSoundVisible = wallpaperSoundVisible,
             downTo = focusedKey?.let { requester(it) },
             rightNeighbor = pillRequester,
             barAlpha = pillAlpha,
@@ -2011,7 +2019,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .diagLayer("pill")
                         .focusProperties {
-                            left = dmAutoImmersiveReq
+                            left = if (wallpaperSoundVisible) wallpaperSoundReq else dmAutoImmersiveReq
                             val key = focusedKey
                             if (key != null && apps.indexOfFirst { it.key == key } in 0 until columns) down = requester(key)
                         }

@@ -232,6 +232,8 @@ fun LiveWallpaper(
             // (Media3's default, only where the change is seamless), TCL MT5879 went from 60 to
             // 120 Hz for a 29.97 fps film, and every frame of Home had 8.3 ms instead of 16.7.
             videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
+            // 动态壁纸出声: 关=静音, 开=满音量一成; 运行中切换由下面的 effect 同步到已在播播放器。
+            volume = AerialSettings.wallpaperSoundGain
             addListener(object : Player.Listener {
                 override fun onRenderedFirstFrame() {
                     rendered = true
@@ -422,6 +424,10 @@ fun LiveWallpaper(
     // the video plane where PixelCopy reads it (TCL MT5879); else a key frame from the film's file,
     // opened ahead (see FrameReader; Xiaomi MiTV-MFTR0).
     var glassSample by remember { mutableStateOf<GlassSample?>(null) }
+    // 壁纸出声开关运行中切换: 把已在播播放器的增益同步过去(开=一成, 关=静音)。
+    LaunchedEffect(AerialSettings.wallpaperSoundOn) {
+        player?.volume = AerialSettings.wallpaperSoundGain
+    }
     LaunchedEffect(live.film, play, showing) {
         val id = live.film?.id ?: return@LaunchedEffect
         if (!play || !showing) return@LaunchedEffect

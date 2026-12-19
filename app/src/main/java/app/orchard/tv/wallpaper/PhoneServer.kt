@@ -182,7 +182,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                     json(JSONObject().put("ok", true))
                 }
                 path.startsWith("/thumb/") -> thumb(path.removePrefix("/thumb/").substringBefore('?'), session.parameters)
-                path.startsWith("/video/") -> videoFile(java.net.URLDecoder.decode(path.removePrefix("/video/").substringBefore('?'), "UTF-8"))
+                path.startsWith("/video/") -> videoFile(session, java.net.URLDecoder.decode(path.removePrefix("/video/").substringBefore('?'), "UTF-8"))
                 session.method == Method.POST && path.startsWith("/live-icon/") -> {
                     val id = path.removePrefix("/live-icon/").substringBefore('?')
                     val files = HashMap<String, String>()
@@ -323,6 +323,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                         }
                         "danmakuOn" -> { onMain { AerialSettings.chooseDanmakuOn(on) }; true }
                         "autoImmersiveOn" -> { onMain { AerialSettings.chooseAutoImmersiveOn(on) }; true }
+                        "wallpaperSoundOn" -> { onMain { AerialSettings.chooseWallpaperSound(on) }; true }
                         "danmakuBlockTop" -> { onMain { AerialSettings.chooseDanmakuBlockTop(on) }; true }
                         "danmakuBlockBottom" -> { onMain { AerialSettings.chooseDanmakuBlockBottom(on) }; true }
                         "danmakuBlockColor" -> { onMain { AerialSettings.chooseDanmakuBlockColor(on) }; true }
@@ -849,6 +850,7 @@ class PhoneServer private constructor(private val context: Context, private val 
             .put("danmakuBlockColor", AerialSettings.danmakuBlockColor)
             .put("danmakuBlockWords", JSONArray().apply { AerialSettings.danmakuBlockWords.forEach { put(it) } })
             .put("autoImmersiveOn", AerialSettings.autoImmersiveOn)
+            .put("wallpaperSoundOn", AerialSettings.wallpaperSoundOn)
             .put("wallpapers", list)
             .put("apps", JSONArray().apply {
                 // Pinned inputs first, then apps by the name Home shows. [default] is the name a
@@ -1198,9 +1200,9 @@ class PhoneServer private constructor(private val context: Context, private val 
         }
     }
 
-    /** 把本机用户视频的完整 mp4 流式交给手机页大图内嵌播放; 合集轮播取电视当前停的那片, 兜底首片。 */
-    private fun videoFile(raw: String): Response {
-        val films = ScreensaverVideos.all(context)
+    /** 把本机用户视频的 mp4 交给手机页大图内嵌播放; 合集轮播只取当前生效成员子集, 并支持 Range 分段(206)。 */
+    private fun videoFile(session: IHTTPSession, raw: String): Response {
+        val films = if (raw == Wallpapers.VIDEOS) Wallpapers.orderedVideos() else ScreensaverVideos.all(context)
         val film = when {
             raw == Wallpapers.VIDEOS -> {
                 val spot = Wallpapers.videoSpot()?.first
@@ -1209,7 +1211,35 @@ class PhoneServer private constructor(private val context: Context, private val 
             else -> films.firstOrNull { it.id == raw.removePrefix(Wallpapers.VIDEO_PREFIX) }
         }
         val file = film?.file?.takeIf { it.isFile && it.length() > 0 } ?: return text(Response.Status.NOT_FOUND, "")
-        return newFixedLengthResponse(Response.Status.OK, "video/mp4", FileInputStream(file), file.length()).apply {
+        val total = file.length()
+
+        val range = session.headers["range"]
+        if (range != null && range.startsWith("bytes=")) {
+            val spec = range.removePrefix("bytes=")
+            val dash = spec.indexOf('-')
+            val startRaw = if (dash > 0) spec.substring(0, dash) else null
+            val endRaw = if (dash >= 0 && dash < spec.length - 1) spec.substring(dash + 1) else null
+            var start = startRaw?.toLongOrNull()
+            var end = endRaw?.toLongOrNull()
+            if (start == null && end != null) start = (total - end).coerceAtLeast(0) // 末段: bytes=-N
+            if (end == null) end = total - 1
+            if (start != null && end >= start && start < total) {
+                val e = minOf(end, total - 1)
+                val length = e - start + 1
+                val stream = FileInputStream(file).apply { channel.position(start) }
+                return newFixedLengthResponse(Response.Status.PARTIAL_CONTENT, "video/mp4", stream, length).apply {
+                    addHeader("Content-Range", "bytes $start-$e/$total")
+                    addHeader("Accept-Ranges", "bytes")
+                    addHeader("Cache-Control", "max-age=600")
+                }
+            }
+            return newFixedLengthResponse(Response.Status.RANGE_NOT_SATISFIABLE, "video/mp4", ByteArrayInputStream(ByteArray(0)), 0).apply {
+                addHeader("Content-Range", "bytes */$total")
+                addHeader("Accept-Ranges", "bytes")
+            }
+        }
+
+        return newFixedLengthResponse(Response.Status.OK, "video/mp4", FileInputStream(file), total).apply {
             addHeader("Cache-Control", "max-age=600")
             addHeader("Accept-Ranges", "bytes")
         }

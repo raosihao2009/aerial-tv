@@ -333,10 +333,11 @@
   .psld.muted input[type=range] { opacity: .45; }
   .psld .val { min-width: 46px; text-align: right; color: var(--secondary); font-variant-numeric: tabular-nums; }
   .mutebtn {
-    appearance: none; border: 0; border-radius: 9px; padding: 6px 10px; font-size: 13px; flex: none;
-    background: var(--fill); color: inherit; cursor: pointer;
+    appearance: none; border: 0; width: 30px; height: 30px; border-radius: 9px; flex: none;
+    display: grid; place-items: center; background: var(--fill); color: inherit; cursor: pointer;
   }
-  .mutebtn[aria-checked="true"] { background: var(--tint); color: #fff; font-weight: 600; }
+  .mutebtn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .mutebtn[aria-checked="true"] { background: var(--tint); color: #fff; }
   /* 儿童与长辈窗口: 上面是两页卡片的切换键, 下面一排三张带封面和勾选编号。 */
   .ptabs { display: flex; gap: 4px; background: var(--fill); border-radius: 10px; padding: 3px; margin: 8px 0 10px; }
   .ptabs button {
@@ -344,7 +345,7 @@
     font-size: 14px; color: var(--secondary); cursor: pointer;
   }
   .ptabs button[aria-checked="true"] { background: var(--card); color: var(--label); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
-  .kgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .kgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
   .kcard { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0; border: 0; background: none; border-radius: 0; min-width: 0; }
   .kcard .kpic { width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: var(--fill); }
   .kcard .kpic img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .5; }
@@ -405,9 +406,20 @@
   .hero .cap small { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
   .hero .cap b { font-size: 20px; font-weight: 600; }
   /* 壁纸详情弹窗里的大图与居中名称。 */
-  .wpbig { border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--fill); width: 62%; margin: 0 auto 10px; }
+  .wpbig { position: relative; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--fill); width: 62%; margin: 0 auto 10px; }
   .wpbig img, .wpbig video { display: block; width: 100%; height: 100%; object-fit: cover; }
   .wpbig-name { text-align: center; font-weight: 600; font-size: 17px; color: var(--label); margin: 2px 0 12px; }
+  /* 壁纸声音角标按钮: 压在大预览右上角, 不带红绿圆点; 两行标题"电视端/壁纸声音"。 */
+  .wp-sound-btn {
+    position: absolute; top: 10px; right: 10px; z-index: 2;
+    display: flex; align-items: center; gap: 7px; padding: 7px 10px;
+    border: 0; border-radius: 10px; cursor: pointer;
+    background: rgba(0,0,0,.5); color: #fff; backdrop-filter: blur(6px);
+  }
+  .wp-sound-btn svg { width: 18px; height: 18px; flex: none; }
+  .wp-sound-btn .wp-sound-lines { display: flex; flex-direction: column; line-height: 1.15; }
+  .wp-sound-btn .wp-sound-lines b { font-size: 11px; font-weight: 600; }
+  .wp-sound-btn .wp-sound-lines span { font-size: 10px; opacity: .85; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
   /* 壁纸卡片带: 横滑视口贯通到屏边(外层 wrap 负 margin 抵消 main 的 16px padding)。
      首尾内缩不放在容器 padding / 前置 spacer / 首项 margin 上——该 WebView 初始布局会裁掉
@@ -992,7 +1004,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1549;
+const PAGE_VER = 1550;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -1175,6 +1187,10 @@ async function wpVideoResolve(url) {
   return null;
 }
 function wpVideo(video, url, sizeBytes) {
+  // 起播失败 / 卡顿打点: 真机复测时从诊断导出里看 error code、readyState 与流地址, 定位视频壁纸播不起来。
+  const src = () => (video.currentSrc || url).slice(0, 48);
+  video.addEventListener('error', () => reportFeDiag('wp-video', 'err code=' + (video.error && video.error.code) + ' ready=' + video.readyState + ' src=' + src() + ' size=' + (sizeBytes || 0)));
+  video.addEventListener('stalled', () => reportFeDiag('wp-video', 'stalled ready=' + video.readyState + ' src=' + src()));
   wpVideoResolve(url).then(local => {
     if (local) { video.src = local; return; }
     video.src = url; // 先流式起播, 不等待落盘
@@ -2039,7 +2055,10 @@ const EXTRA = {
         power_off: "电视待机", power_off_confirm: "现在就让这台电视待机?", power_off_done: "已待机", power_off_fail: "没能待机",
         live_icon_h: "图标", live_icon_avatar: "主播头像", live_icon_builtin: "卡片自带", live_icon_own: "我换的图片",
         wallpaper_add: "添加壁纸",
-        wp_collection_hint: "勾选要加入的壁纸，编号顺序即播放顺序。",
+        wp_collection_title_video: "选择轮播的壁纸",
+        wp_collection_title_photo: "选择定时换的壁纸",
+        wp_collection_hint_video: "勾选要加入的壁纸，编号顺序即轮播的顺序。",
+        wp_collection_hint_photo: "勾选要加入的壁纸，编号顺序即定时换的顺序。",
         wp_collection_min: "至少选择两项才能保存。",
         toast_collection_saved: "已保存合集顺序" },
   en: { st_on: "On", st_off: "Off", play_still: "When still", play_always: "Always", tab_other: "Other", tab_more: "Personalise", tab_other_about: "Software update", tab_other_backup: "Backup & restore", tab_other_feedback: "Feedback",
@@ -2076,7 +2095,10 @@ const EXTRA = {
         power_off: "TV standby", power_off_confirm: "Put this TV into standby now?", power_off_done: "In standby", power_off_fail: "Could not switch to standby",
         live_icon_h: "Icon", live_icon_avatar: "Streamer avatar", live_icon_builtin: "Built-in", live_icon_own: "Your picture",
         wallpaper_add: "Add wallpaper",
-        wp_collection_hint: "Pick the wallpapers to include; the number is the play order.",
+        wp_collection_title_video: "Pick cycling wallpapers",
+        wp_collection_title_photo: "Pick switching wallpapers",
+        wp_collection_hint_video: "Check wallpapers to include; the number is the cycle order.",
+        wp_collection_hint_photo: "Check wallpapers to include; the number is the switch order.",
         wp_collection_min: "Pick at least two to save.",
         toast_collection_saved: "Collection order saved" },
   ru: { st_on: "Вкл", st_off: "Выкл", play_still: "В покое", play_always: "Всегда", tab_other: "Другое", tab_more: "Персонализация", tab_other_about: "Обновление ПО", tab_other_backup: "Резервная копия", tab_other_feedback: "Обратная связь",
@@ -3206,7 +3228,7 @@ function wallpaperSheet(w) {
   openSheet(body => {
     const big = el('div', 'wpbig');
     if (w.id.startsWith('video:') || w.id === 'videos:mine') {
-      const v = el('video'); v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto';
+      const v = el('video'); v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto'; v.controls = false;
       v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
       wpImg(v, wpThumbUrl(w, true), true);
       wpVideo(v, wpVideoUrl(w), w.size);
@@ -3214,6 +3236,26 @@ function wallpaperSheet(w) {
     } else {
       const img = el('img'); img.alt = ''; wpImg(img, wpThumbUrl(w, true), false);
       big.appendChild(img);
+    }
+    // 动态壁纸(航拍/自己的视频)才在大预览右上角放"电视端壁纸声音"角标: 只回写电视端偏好, 手机预览自身仍静音。
+    if (w.kind === 'live' || w.kind === 'video') {
+      let soundOn = !!(state && state.wallpaperSoundOn);
+      const sndBtn = el('button', 'wp-sound-btn'); sndBtn.type = 'button';
+      const sndIcon = el('span');
+      const sndLines = el('span', 'wp-sound-lines');
+      sndLines.appendChild(el('b', '', '电视端'));
+      sndLines.appendChild(el('span', '', '壁纸声音'));
+      const syncSnd = () => { sndIcon.innerHTML = soundOn ? LIVE_SVG_SOUND : LIVE_SVG_MUTE; };
+      syncSnd();
+      sndBtn.append(sndIcon, sndLines);
+      sndBtn.onclick = e => {
+        e.stopPropagation();
+        soundOn = !soundOn;
+        if (state) state.wallpaperSoundOn = soundOn;
+        dmPostSetting('wallpaperSoundOn', soundOn ? '1' : '0');
+        syncSnd();
+      };
+      big.appendChild(sndBtn);
     }
     body.appendChild(big);
     body.appendChild(el('div', 'wpbig-name', w.title));
@@ -3254,7 +3296,7 @@ function wallpaperSheet(w) {
   });
 }
 
-/* 合集编排: 顶部合集大图 + 名称, 下面同款卡片网格勾选并排定播放顺序; 至少两项才能保存。 */
+/* 合集编排: 顶部大图, 标题/说明/勾选网格同收一张气泡, 按钮整宽独立上下排; 至少两项才能保存。 */
 function collectionSheet(w) {
   const cands = w.id === 'videos:mine'
     ? (state.wallpapers || []).filter(x => x.kind === 'video' && x.id.startsWith('video:'))
@@ -3265,10 +3307,10 @@ function collectionSheet(w) {
   let selected = order.length ? order.slice() : cands.map(c => c.id);
 
   openSheet(body => {
-    // 顶部大图(合集视频为视频流, 其余为静态图) + 居中名称, 与壁纸详情同款。
+    // 顶部大图(合集视频为视频流, 其余为静态图)。
     const big = el('div', 'wpbig');
     if (w.id === 'videos:mine') {
-      const v = el('video'); v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto';
+      const v = el('video'); v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto'; v.controls = false;
       v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
       wpImg(v, wpThumbUrl(w, true), true);
       wpVideo(v, wpVideoUrl(w), w.size);
@@ -3278,10 +3320,13 @@ function collectionSheet(w) {
       big.appendChild(img);
     }
     body.appendChild(big);
-    body.appendChild(el('div', 'wpbig-name', w.title));
-    body.appendChild(el('p', 'foot', t('wp_collection_hint')));
 
-    const gridWrap = el('div', '');
+    // 标题、说明、勾选网格同收一张气泡; 下面的按钮不再包气泡, 整宽独立上下排。
+    const isVideo = w.id === 'videos:mine';
+    const card = el('div', 'list pcard');
+    card.appendChild(el('div', 'ptitle', t(isVideo ? 'wp_collection_title_video' : 'wp_collection_title_photo')));
+    card.appendChild(el('p', 'pdesc', t(isVideo ? 'wp_collection_hint_video' : 'wp_collection_hint_photo')));
+    const gridWrap = el('div', 'pbody');
     function paintGrid() {
       gridWrap.replaceChildren();
       const grid = el('div', 'kgrid');
@@ -3305,14 +3350,12 @@ function collectionSheet(w) {
       gridWrap.appendChild(grid);
     }
     paintGrid();
-    body.appendChild(gridWrap);
+    card.appendChild(gridWrap);
+    body.appendChild(card);
 
-    // 操作卡: 保存 / 取消并列; 不足两项点保存只给灰底提示, 不落库。
-    const actionCard = el('div', 'list pcard');
-    const wrap = el('div', 'prows');
-    const row = el('div', 'prow cols-2');
-    const save = el('button', 'pact soft', t('save')); save.type = 'button';
-    const cancel = el('button', 'pact soft', t('cancel')); cancel.type = 'button';
+    // 保存: 整宽独立一颗; 不足两项只给灰底提示, 不落库。
+    const save = el('button', 'pact', t('save')); save.type = 'button';
+    save.style.marginTop = '10px';
     save.onclick = async () => {
       if (selected.length < 2) { toast(t('wp_collection_min')); return; }
       save.disabled = true;
@@ -3322,9 +3365,10 @@ function collectionSheet(w) {
         take(next); toast(t('toast_collection_saved')); closeSheet('collection-save');
       } catch (err) { toast(t('toast_set_fail')); save.disabled = false; }
     };
+    body.appendChild(save);
+    const cancel = el('button', 'psolo', t('cancel'));
     cancel.onclick = () => closeSheet('collection-cancel');
-    row.append(save, cancel); wrap.appendChild(row); actionCard.appendChild(wrap);
-    body.appendChild(actionCard);
+    body.appendChild(cancel);
   });
 }
 /* —— 手机端内嵌直播: 壳只做无 CORS 解析, 网页 video + hls.js 解码显示, 画面落在 DOM 层 —— */
@@ -3798,14 +3842,14 @@ function renderLive() {
     return;
   }
 
-  // 电视端没真正出帧在播(回桌面/未开播): 不留预览气泡与播放器, 也不按焦点/选中源兜底起流。
+  // 电视端没真正出帧在播(回桌面/未开播): 不留预览气泡与播放器, 也不按焦点/选中源兜底起流;
+  // 但下面的可选源网格照常构建, 不能因为没在播就把整页留白。
   if (!readyId) {
     destroyLivePlayback();
     liveStageBox = null; liveVideo = null; livePoster = null; livePlayBtn = null; livePlaybackId = '';
     const off = box.querySelector(':scope > .live-card'); if (off) off.remove();
     if (window.Android && Android.stopLive) Android.stopLive();
     reportFeDiag('live-no-ready', `focus=${focusId} selected=${selectedId} pending=${pendingId} cands=${liveCands.length}`);
-    return;
   }
 
   // 清掉网格/隐藏卡片; 复用分支保留旧 stage 节点, 其余场景连同旧 stage 一起移除重建。
@@ -4524,7 +4568,7 @@ function renderWallpapers() {
     // 用户视频(单片或合集轮播): 大图内嵌本机 mp4, 静音循环自动播放, 封面帧盖住首帧解码前的占位; 其余(航拍 / 照片 / 每日 / 内置)取高清静态帧。
     if (sel.startsWith('video:') || sel === 'videos:mine') {
       const v = el('video');
-      v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto';
+      v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto'; v.controls = false;
       v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
       wpImg(v, wpThumbUrl(selW, true), true);
       wpVideo(v, wpVideoUrl(selW), selW.size);
@@ -5110,10 +5154,11 @@ function prefCard(it, after, save, startAction) {
   } else if (it.kind === 'slider') {
     const row = el('div', 'item psld');
     if (it.muted) row.classList.add('muted');
-    const mute = el('button', 'mutebtn', it.muted ? t('unmute') : t('mute'));
+    const mute = el('button', 'mutebtn');
     mute.type = 'button';
-    mute.setAttribute('aria-checked', it.muted ? 'true' : 'false');
+    mute.setAttribute('aria-checked', String(it.muted));
     mute.setAttribute('aria-label', it.muted ? t('unmute') : t('mute'));
+    mute.innerHTML = it.muted ? LIVE_SVG_MUTE : LIVE_SVG_SOUND;
     mute.onclick = () => changed(it.key + 'Muted', it.muted ? '0' : '1');
     const min = it.min ?? 0, max = it.max ?? 100;
     const wrap = el('div', 'rg');

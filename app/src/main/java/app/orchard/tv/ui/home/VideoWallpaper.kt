@@ -137,6 +137,10 @@ fun VideoWallpaper(
         delay(START_AFTER_MS)
         idle = true
     }
+    // 壁纸出声开关运行中切换: 同步已在播播放器的增益(音频轨放开需重建播放器, 下次起播生效)。
+    LaunchedEffect(AerialSettings.wallpaperSoundOn) {
+        player?.volume = AerialSettings.wallpaperSoundGain
+    }
     // 不跟开屏抢: 视频壁纸照常起播(它得在揭开时就已经有画面, 否则揭开后是一片黑 SurfaceView),
     // 真正和动画抢硬件解码的是焦点上的直播预览, 那道门在 ChannelFocusPreview 里。
     val play = moving && (idle || AerialSettings.wallpaperAlwaysMoves) || hold
@@ -166,8 +170,10 @@ fun VideoWallpaper(
         // from its first frame, not after it (TCL MT5879 showed a turned film squeezed for a moment).
         if (first >= 0) filmShapes[films[first].id]?.let { shape = it }
         return ExoPlayer.Builder(context).build().apply {
-            volume = 0f
-            trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
+            // 动态壁纸出声: 关=静音; 开=满音量一成, 并放开原本被禁用的音频轨。
+            volume = AerialSettings.wallpaperSoundGain
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !AerialSettings.wallpaperSoundOn).build()
             repeatMode = Player.REPEAT_MODE_ALL
             // Filled to the edges whatever its shape: a wallpaper has no bars.
             videoScalingMode = scalingFor(shape)

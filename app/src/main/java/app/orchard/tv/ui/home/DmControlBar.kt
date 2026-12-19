@@ -146,6 +146,10 @@ internal fun DmControlBar(
     onToast: (String) -> Unit = {},
     /** 直播正在加载: 最右追加一颗不可聚焦的加载胶囊; UI 隐藏(沉浸)时保留在右上原位。 */
     loading: Boolean = false,
+    /** 动态壁纸态(航拍/自己的视频)才显示的壁纸声音胶囊焦点; 非壁纸态不进焦点树。 */
+    wallpaperSoundReq: FocusRequester? = null,
+    /** 是否动态壁纸态: 决定壁纸声音胶囊显隐。 */
+    wallpaperSoundVisible: Boolean = false,
 ) {
     var dmRoomId by remember(sourceUrl) { mutableStateOf<Long?>(null) }
     // onClick 是普通 lambda, 不能在回调里取 @Composable 字符串资源, 顶层先取好。
@@ -288,7 +292,7 @@ internal fun DmControlBar(
                         switchOn = AerialSettings.autoImmersiveOn,
                         focusRequester = dmAutoImmersive,
                         left = dmSettings,
-                        right = rightNeighbor,
+                        right = if (wallpaperSoundVisible) wallpaperSoundReq else rightNeighbor,
                         down = downTo,
                         enabled = visible && !dmPanelOpen && !returningToPill && !controlCenterOpen && !restoreWindow,
                         retiring = retiring,
@@ -296,6 +300,22 @@ internal fun DmControlBar(
                         onClick = { AerialSettings.chooseAutoImmersiveOn(!AerialSettings.autoImmersiveOn) },
                     )
                 }
+            }
+            // 壁纸声音胶囊: 仅动态壁纸态显示; 红绿圆点同弹幕开关(绿=开/未静音, 红=关/静音)。
+            if (wallpaperSoundVisible) {
+                DmPill(
+                    glyph = if (AerialSettings.wallpaperSoundOn) Glyph.Speaker else Glyph.SpeakerMuted,
+                    label = "壁纸声音",
+                    trailing = if (AerialSettings.wallpaperSoundOn) "开" else "关",
+                    switchOn = AerialSettings.wallpaperSoundOn,
+                    focusRequester = wallpaperSoundReq ?: FocusRequester.Cancel,
+                    left = dmAutoImmersive,
+                    right = rightNeighbor,
+                    down = downTo,
+                    enabled = visible && !controlCenterOpen && !restoreWindow && !returningToPill,
+                    retiring = retiring,
+                    onClick = { AerialSettings.chooseWallpaperSound(!AerialSettings.wallpaperSoundOn) },
+                )
             }
             // 控制中心胶囊: 可见性与弹幕三按钮解耦; 只在控制中心盖上来时瞬时隐藏,
             // 其余显隐吃 barAlpha(一级=pillAlpha)动画淡出, 不被 pillVisible 布尔旁路。
