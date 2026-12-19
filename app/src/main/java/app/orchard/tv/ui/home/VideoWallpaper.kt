@@ -422,22 +422,54 @@ fun VideoWallpaper(
         // Home in sight again: on the screensaver's last picture, if one of these videos played there.
         if (keep && player == null) VideoSaverFrames.apply()
     }
-    // 播放停滞巡检: 播放中但进度连续两轮几乎不前进, 打点"疑似停滞"(只读不改状态), 供真机定位"有时停住"。
+    // 壁纸心跳巡检: 每 5s 打一条快照(位置/缓冲/轨编码/分辨率/音轨), 区分"缓冲不足"与"解码卡死"。
+    // 缓冲充足却连续两轮无进展判为解码卡死: 先原地重载, 仍卡再换下一片; 位置越出片长主动回卷。
     LaunchedEffect(player) {
         var lastPos = -1L
         var stuck = 0
+        var deadRounds = 0
         while (true) {
             delay(5000)
             val p = player ?: return@LaunchedEffect
-            if (!p.isLoading && p.isPlaying) {
-                val pos = p.currentPosition
-                if (lastPos >= 0 && pos - lastPos < 100) {
+            val dur = p.duration
+            val pos = p.currentPosition
+            val buf = p.bufferedPosition
+            val alive = p.playWhenReady && p.isPlaying && !p.isLoading
+            if (alive) {
+                val posDelta = if (lastPos >= 0) pos - lastPos else -1
+                // 位置越界: 主时钟已冲出片长, 视频轨已无新帧, 不空转, 换下一片。
+                if (dur > 0 && pos > dur + 500) {
+                    DiagLog.i("视频壁纸位置越界 pos=${pos} dur=${dur} 换下一片")
+                    p.seekToNextMediaItem()
+                    if (p.playbackState == Player.STATE_IDLE) p.prepare()
+                    stuck = 0; deadRounds = 0; lastPos = -1L
+                    continue
+                }
+                val ahead = buf - pos
+                if (lastPos >= 0 && posDelta < 100) {
                     stuck++
-                    if (stuck >= 2) DiagLog.i("视频壁纸疑似停滞 播放中 pos=${pos} 缓冲=${p.bufferedPosition} 加载=${p.isLoading}")
-                } else stuck = 0
+                    val healthy = ahead > 3000
+                    DiagLog.i("视频壁纸疑似停滞 pos=${pos} 位置差分=${posDelta}ms 缓冲=$buf 领先=${ahead}ms ${if (healthy) "缓冲充足" else "缓冲不足"} ${wallpaperTrackInfo(p)}")
+                    if (stuck >= 2 && healthy) {
+                        deadRounds++
+                        if (deadRounds == 1) {
+                            DiagLog.i("视频壁纸解码卡死, 原地重载第 1 次")
+                            p.seekTo(pos)
+                            p.prepare()
+                        } else {
+                            DiagLog.i("视频壁纸解码卡死仍未恢复, 换下一片")
+                            p.seekToNextMediaItem()
+                            if (p.playbackState == Player.STATE_IDLE) p.prepare()
+                            deadRounds = 0
+                        }
+                    }
+                } else {
+                    stuck = 0
+                    if (posDelta >= 100) deadRounds = 0
+                }
                 lastPos = pos
             } else {
-                lastPos = p.currentPosition; stuck = 0
+                lastPos = pos; stuck = 0; deadRounds = 0
             }
         }
     }
@@ -496,6 +528,29 @@ private const val SHAPE_SLACK = 0.02f
  * in the app (AerialStream.keyFrameOfFile); null where it cannot be (not MP4, not H.264 or HEVC,
  * no software decoder, a green frame).
  */
+/** 选中视频轨编码/分辨率/码率 + 音频轨选中数, 供壁纸心跳快照对照是否走硬解、音轨是否在位。 */
+private fun wallpaperTrackInfo(p: ExoPlayer): String = runCatching {
+    var vCodec = "?"; var vRes = "?"; var vBr: Int = -1; var aSel = -1
+    for (g in p.currentTracks.groups) {
+        for (i in 0 until g.length) {
+            if (!g.isTrackSelected(i)) continue
+            val f = g.getTrackFormat(i)
+            if (g.type == C.TRACK_TYPE_VIDEO) {
+                vCodec = when {
+                    f.sampleMimeType?.contains("hevc") == true || f.sampleMimeType?.contains("h265") == true -> "hevc"
+                    f.sampleMimeType?.contains("av1") == true -> "av1"
+                    else -> "avc"
+                }
+                if (f.width > 0 && f.height > 0) vRes = "${f.width}x${f.height}"
+                vBr = f.bitrate
+            } else if (g.type == C.TRACK_TYPE_AUDIO) {
+                aSel = (0 until g.length).count { g.isTrackSelected(it) }
+            }
+        }
+    }
+    "codec=$vCodec $vRes br=$vBr 音轨选中=$aSel"
+}.getOrElse { "轨信息读取失败: ${it.javaClass.simpleName}" }
+
 internal suspend fun keyFrameOfVideo(context: android.content.Context, id: String, atMs: Long, w: Int, h: Int): Pair<Bitmap, Long>? {
     val film = withContext(Dispatchers.IO) { ScreensaverVideos.all(context).firstOrNull { it.id == id } } ?: return null
     val started = android.os.SystemClock.elapsedRealtime()

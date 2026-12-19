@@ -1580,6 +1580,9 @@ fun ChannelFocusPreview(
                         DiagLog.i("直播预览: 错误重试无健康候选, 交回重载/兜底 id=${source.id}")
                     } else {
                         DiagLog.i("直播预览: 错误重试换候选 id=${source.id} file=${uriTail(nextUrl)}")
+                        // 坏 HTTP 标记只属于刚报错的这一路候选; 换到健康候选后不带入新一路,
+                        // 避免残留标记把后续候选连坐判成"整批坏 HTTP"清池重拉。
+                        lastErrorIsBadHttp = false
                         // 换到健康候选: 给新一路独立冷启动预算, 总时长封顶; 首路死路不再吃光窗口。
                         streamDeadline.set(
                             minOf(System.currentTimeMillis() + ROUTE_TIMEOUT_MS, startMs + TOTAL_CAP_MS)
@@ -1761,6 +1764,11 @@ fun ChannelFocusPreview(
                 firstRunBadAttempts++
                 if (lastErrorIsBadHttp) {
                     // 坏 HTTP 状态: 同批签名/节点多半整批被拒, 第一路就清缓存重拉, 不空试剩余旧地址。
+                    val pool = streamCache[cacheKey]
+                    val nowSec = System.currentTimeMillis() / 1000L
+                    val total = pool?.items?.size ?: 0
+                    val healthy = pool?.items?.count { !StreamHealth.cooling(it.url) && !it.expired(nowSec) } ?: 0
+                    DiagLog.i("直播预览: 坏HTTP清池前 池内=$total 健康=$healthy 冷却/过期=${total - healthy}")
                     streamCache.remove(cacheKey)
                     firstRunBadAttempts = 0
                     DiagLog.event("直播预览: 首起播遇坏 HTTP 状态, 清旧候选重新取流")
