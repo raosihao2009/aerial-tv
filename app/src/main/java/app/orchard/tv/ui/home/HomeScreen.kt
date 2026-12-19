@@ -504,9 +504,14 @@ fun HomeScreen(
     val wallpaperSoundVisible = !vm.screensaverVisible && !channelPreviewVisible && Wallpapers.moves()
     val dmVisible = overlay == Overlay.None && channelPreviewVisible &&
         focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden
-    // 顶部条首个焦点: 弹幕开关可聚焦时落最左弹幕开关; 弹幕组不可用(非B站/浮层/沉浸隐藏)兜底控制中心胶囊。
+    // 顶部条首个焦点: 按可见性取最左按钮 —— B站直播卡落最左弹幕开关; 纯壁纸态落壁纸声音胶囊;
+    // 其余(非B站/浮层/沉浸隐藏)兜底控制中心胶囊。任何场景首次/归还到顶部条都不直接落最右胶囊。
     val dmToggleFocusable = dmVisible && homeDmSource?.isBilibiliStream == true
-    val topBarReq: FocusRequester = if (dmToggleFocusable) dmToggleReq else pillRequester
+    val topBarReq: FocusRequester = when {
+        dmToggleFocusable -> dmToggleReq
+        wallpaperSoundVisible -> wallpaperSoundReq
+        else -> pillRequester
+    }
     // 渐显渐隐四方向对齐: 开/关同一条 EaseInOut 对称曲线, 时长给足, 不再 EaseOut 前冲导致
     // 打开一帧跳变、淡入看不出; 弹幕三按钮与控制中心胶囊都吃这一条 barAlpha 节奏。
     val pillAlpha by androidx.compose.animation.core.animateFloatAsState(
@@ -908,7 +913,7 @@ fun HomeScreen(
             // 例外: 浮层垫在个性化面板下, 焦点由面板自己还回去, 这里不碰胶囊。
             var tries = 0
             while (tries < 3) {
-                runCatching { pillRequester.requestFocus() }
+                runCatching { topBarReq.requestFocus() }
                 withFrameNanos { }
                 tries++
             }

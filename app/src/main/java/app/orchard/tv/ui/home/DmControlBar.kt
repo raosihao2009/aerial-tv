@@ -301,18 +301,18 @@ internal fun DmControlBar(
                     )
                 }
             }
-            // 壁纸声音胶囊: 仅动态壁纸态显示; 红绿圆点同弹幕开关(绿=开/未静音, 红=关/静音)。
+            // 壁纸声音胶囊: 仅动态壁纸态显示; 开/静音由图标(Speaker/SpeakerMuted)区分, 不再画红绿圆点。
+            // 可聚焦门控独立于弹幕组 visible(壁纸态弹幕组恒隐, 复用它会导致本胶囊不可聚焦)。
             if (wallpaperSoundVisible) {
                 DmPill(
                     glyph = if (AerialSettings.wallpaperSoundOn) Glyph.Speaker else Glyph.SpeakerMuted,
                     label = "壁纸声音",
                     trailing = if (AerialSettings.wallpaperSoundOn) "开" else "关",
-                    switchOn = AerialSettings.wallpaperSoundOn,
                     focusRequester = wallpaperSoundReq ?: FocusRequester.Cancel,
                     left = dmAutoImmersive,
                     right = rightNeighbor,
                     down = downTo,
-                    enabled = visible && !controlCenterOpen && !restoreWindow && !returningToPill,
+                    enabled = wallpaperSoundVisible && !controlCenterOpen && !restoreWindow && !returningToPill,
                     retiring = retiring,
                     onClick = { AerialSettings.chooseWallpaperSound(!AerialSettings.wallpaperSoundOn) },
                 )
