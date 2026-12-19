@@ -28,10 +28,14 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.mediacodec.DefaultMediaCodecAdapterFactory
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import app.orchard.tv.ui.components.FilmSlot
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.ui.BootVeil
 import app.orchard.tv.system.DiagLog
+import app.orchard.tv.system.DeviceClass
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.wallpaper.AerialStream
 import app.orchard.tv.wallpaper.ScreensaverVideos
@@ -59,6 +63,12 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class HomeVideo {
     internal var player: ExoPlayer? = null
+
+    /** 本会话被判本机解码扛不住的片 id: 组片单时过滤, 掉队判死后移出轮播列表。 */
+    internal val badFilms = java.util.concurrent.ConcurrentLinkedQueue<String>()
+
+    /** 记录当前播放器实际选用的解码器名(硬解/软解), 打点读取。 */
+    internal var codecTracker: WallpaperCodecTracker? = null
 
     fun skip(step: Int) {
         val p = player ?: return
@@ -161,14 +171,34 @@ fun VideoWallpaper(
         player?.release()
         player = null
         home.player = null
+        home.codecTracker = null
         showing = false
         Wallpapers.dropFilmFrost()
     }
 
     suspend fun open(): ExoPlayer? {
-        val films = withContext(Dispatchers.IO) { Wallpapers.videoFilms() }
-        if (films.isEmpty()) return null
-        // Where the picture on screen came from, so moving again does not cut to another place.
+        val allFilms = withContext(Dispatchers.IO) { Wallpapers.videoFilms() }
+        if (allFilms.isEmpty()) return null
+        val bad = home.badFilms
+        // 低性能盒子: 播放前读宽高, 超 1080p 的高负载片直接拉黑(本地单轨无低清备选, 吃力时不必反复卡死)。
+        val lowEnd = DeviceClass.lowEnd(context)
+        val playable = withContext(Dispatchers.IO) {
+            allFilms.filter { f ->
+                if (f.id in bad) return@filter false
+                if (lowEnd) {
+                    val (w, h) = filmSize(f.file)
+                    if (w > 1920 || h > 1080) {
+                        bad.add(f.id)
+                        DiagLog.i("视频壁纸高负载片预判拉黑 ${f.id} ${w}x${h}")
+                        return@filter false
+                    }
+                }
+                true
+            }
+        }
+        // 全部被拉黑时回退全片单, 不至于一片都不播。
+        val films = playable.ifEmpty { allFilms }
+        // Where the picture on screen, so moving again does not cut to another place.
         val spot = Wallpapers.videoSpot()
         val first = films.indexOfFirst { it.id == spot?.first }
         var rendered = false
@@ -176,7 +206,11 @@ fun VideoWallpaper(
         // The first film's shape, where it has played before: the view and the scaling are right
         // from its first frame, not after it (TCL MT5879 showed a turned film squeezed for a moment).
         if (first >= 0) filmShapes[films[first].id]?.let { shape = it }
-        return ExoPlayer.Builder(context).build().apply {
+        val tracker = WallpaperCodecTracker(context)
+        home.codecTracker = tracker
+        return ExoPlayer.Builder(context)
+            .setRenderersFactory(tracker.setEnableDecoderFallback(true))
+            .build().apply {
             val exo = this
             // 动态壁纸出声: 关=静音; 开=满音量一半; 构造时按当前开关放开/禁用音频轨, 运行中不再重选。
             // 遮罩彻底揭下前壁纸先静音, 揭下后再恢复音量, 避免遮罩期间漏出壁纸声音。
@@ -195,7 +229,7 @@ fun VideoWallpaper(
                     showing = isPlaying
                     val audio = currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
                     val audioSel = audio.sumOf { g -> (0 until g.length).count { g.isTrackSelected(it) } }
-                    DiagLog.i("视频壁纸首帧 播放=${isPlaying} pos=${currentPosition} 音轨组=${audio.size} 选中=${audioSel} 音量=${volume} ${wallpaperTrackInfo(exo)}")
+                    DiagLog.i("视频壁纸首帧 播放=${isPlaying} pos=${currentPosition} 音轨组=${audio.size} 选中=${audioSel} 音量=${volume} ${wallpaperTrackInfo(exo, tracker.videoDecoder)}")
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -432,6 +466,14 @@ fun VideoWallpaper(
         var lastPos = -1L
         var stuck = 0
         var deadRounds = 0
+        // 判本片在本机解码扛不住: 记入会话黑名单并从轮播列表移除, 避免下一轮播回再反复卡死。
+        fun dropCurrentFilm(p: ExoPlayer, reason: String) {
+            val id = p.currentMediaItem?.mediaId ?: return
+            if (id !in home.badFilms) home.badFilms.add(id)
+            DiagLog.i("视频壁纸 $reason 片 $id 移出轮播(剩 ${p.mediaItemCount - 1} 片)")
+            if (p.mediaItemCount > 1) p.removeMediaItem(p.currentMediaItemIndex)
+            if (p.playbackState == Player.STATE_IDLE) p.prepare()
+        }
         while (true) {
             delay(5000)
             val p = player ?: return@LaunchedEffect
@@ -441,11 +483,10 @@ fun VideoWallpaper(
             val alive = p.playWhenReady && p.isPlaying && !p.isLoading
             if (alive) {
                 val posDelta = if (lastPos >= 0) pos - lastPos else -1
-                // 位置越界: 主时钟已冲出片长, 视频轨已无新帧, 不空转, 换下一片。
+                // 位置越界: 主时钟已冲出片长, 视频轨已无新帧, 不空转, 移出本片换下一片。
                 if (dur > 0 && pos > dur + 500) {
                     DiagLog.i("视频壁纸位置越界 pos=${pos} dur=${dur} 换下一片")
-                    p.seekToNextMediaItem()
-                    if (p.playbackState == Player.STATE_IDLE) p.prepare()
+                    dropCurrentFilm(p, "越界")
                     stuck = 0; deadRounds = 0; lastPos = -1L
                     continue
                 }
@@ -453,7 +494,7 @@ fun VideoWallpaper(
                 if (lastPos >= 0 && posDelta < 100) {
                     stuck++
                     val healthy = ahead > 3000
-                    DiagLog.i("视频壁纸疑似停滞 pos=${pos} 位置差分=${posDelta}ms 缓冲=$buf 领先=${ahead}ms ${if (healthy) "缓冲充足" else "缓冲不足"} ${wallpaperTrackInfo(p)}")
+                    DiagLog.i("视频壁纸疑似停滞 pos=${pos} 位置差分=${posDelta}ms 缓冲=$buf 领先=${ahead}ms ${if (healthy) "缓冲充足" else "缓冲不足"} ${wallpaperTrackInfo(p, home.codecTracker?.videoDecoder)}")
                     if (stuck >= 2 && healthy) {
                         deadRounds++
                         if (deadRounds == 1) {
@@ -461,9 +502,8 @@ fun VideoWallpaper(
                             p.seekTo(pos)
                             p.prepare()
                         } else {
-                            DiagLog.i("视频壁纸解码卡死仍未恢复, 换下一片")
-                            p.seekToNextMediaItem()
-                            if (p.playbackState == Player.STATE_IDLE) p.prepare()
+                            DiagLog.i("视频壁纸解码卡死仍未恢复, 移出本片")
+                            dropCurrentFilm(p, "解码卡死")
                             deadRounds = 0
                         }
                     }
@@ -533,7 +573,7 @@ private const val SHAPE_SLACK = 0.02f
  * no software decoder, a green frame).
  */
 /** 选中视频轨编码/分辨率/码率 + 音频轨格式/采样率/声道/码率 + 解码器名, 对照是否走硬解、音轨是否在位、码率是否超盒子吞吐。 */
-private fun wallpaperTrackInfo(p: ExoPlayer): String = runCatching {
+private fun wallpaperTrackInfo(p: ExoPlayer, decoderName: String?): String = runCatching {
     var vCodec = "?"; var vRes = "?"; var vBr: Int = -1
     var aMime = "?"; var aRate = -1; var aCh = -1; var aBr: Int = -1; var aSel = -1
     for (g in p.currentTracks.groups) {
@@ -566,25 +606,44 @@ private fun wallpaperTrackInfo(p: ExoPlayer): String = runCatching {
         }
     }
     val dur = if (p.duration != C.TIME_UNSET) "${p.duration}ms" else "?"
-    "codec=$vCodec $vRes br=$vBr audio=$aMime ${aRate}Hz ${aCh}ch abr=$aBr 选中=$aSel 片长=$dur dec=${decoderLabel(p)}"
+    val dec = decoderName?.let { n ->
+        val sw = n.startsWith("OMX.google.") || n.startsWith("c2.android.") || n.startsWith("c2.google.")
+        (if (sw) "软解:" else "硬解:") + n
+    } ?: "?"
+    "codec=$vCodec $vRes br=$vBr audio=$aMime ${aRate}Hz ${aCh}ch abr=$aBr 选中=$aSel 片长=$dur dec=$dec"
 }.getOrElse { "轨信息读取失败: ${it.javaClass.simpleName}" }
 
-/** 反射读 MediaCodecRenderer 的解码器名(OMX=硬解, c2.android=软解); 读不到返回 ?。仅打点用, 全程兜底。 */
-private fun decoderLabel(p: ExoPlayer): String = runCatching {
-    for (i in 0 until p.rendererCount) {
-        val renderer = p.getRenderer(i)
-        var cls: Class<*>? = renderer.javaClass
-        while (cls != null) {
-            for (f in cls.declaredFields) {
-                f.isAccessible = true
-                val v = runCatching { f.get(renderer) }.getOrNull()
-                if (v is String && (v.startsWith("OMX") || v.startsWith("c2."))) return v
-            }
-            cls = cls.superclass
+/** 壁纸解码器工厂: 创建解码器时记下视频轨实际选用的解码器名, 供打点区分硬解(OMX 厂牌)与软解(c2.android/OMX.google)。 */
+internal class WallpaperCodecTracker(context: android.content.Context) : DefaultRenderersFactory(context) {
+    @Volatile var videoDecoder: String? = null
+
+    private val adapterFactory = object : MediaCodecAdapter.Factory {
+        private val delegate = DefaultMediaCodecAdapterFactory(context)
+        override fun createAdapter(config: MediaCodecAdapter.Configuration): MediaCodecAdapter {
+            val name = config.codecInfo.name
+            val mime = runCatching {
+                config.mediaFormat?.getString(android.media.MediaFormat.KEY_MIME) ?: ""
+            }.getOrDefault("")
+            if (mime.startsWith("video/")) videoDecoder = name
+            return delegate.createAdapter(config)
         }
     }
-    "?"
-}.getOrElse { "?" }
+
+    override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory = adapterFactory
+}
+
+/** 读本地片宽高(读不到返回 0,0); 仅在 IO 线程调用。 */
+private fun filmSize(file: java.io.File): Pair<Int, Int> = runCatching {
+    val retriever = android.media.MediaMetadataRetriever()
+    try {
+        retriever.setDataSource(file.absolutePath)
+        val w = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+        val h = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+        w to h
+    } finally {
+        runCatching { retriever.release() }
+    }
+}.getOrDefault(0 to 0)
 
 internal suspend fun keyFrameOfVideo(context: android.content.Context, id: String, atMs: Long, w: Int, h: Int): Pair<Bitmap, Long>? {
     val film = withContext(Dispatchers.IO) { ScreensaverVideos.all(context).firstOrNull { it.id == id } } ?: return null
