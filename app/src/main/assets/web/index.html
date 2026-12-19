@@ -409,15 +409,18 @@
   .wpbig { position: relative; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--fill); width: 62%; margin: 0 auto 10px; }
   .wpbig img, .wpbig video { display: block; width: 100%; height: 100%; object-fit: cover; }
   .wpbig-name { text-align: center; font-weight: 600; font-size: 17px; color: var(--label); margin: 2px 0 12px; }
-  /* 壁纸声音角标按钮: 压在大预览右上角, 不带红绿圆点; 两行标题"电视端/壁纸声音"。 */
+  /* 壁纸视频封面覆盖层: 盖住起播前的原生占位/灰三角, 出帧后 .off 渐隐; 与视频同尺寸铺满。 */
+  .wp-poster { position: absolute; inset: 0; z-index: 1; display: block; background: var(--fill); transition: opacity .2s; }
+  .wp-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .wp-poster.off { opacity: 0; pointer-events: none; }
+  /* 壁纸声音角标按钮: 压在主界面大预览右上角, 无底色; 纵向排列: 图标在上, 下接"电视端/壁纸声音"两行。 */
   .wp-sound-btn {
     position: absolute; top: 10px; right: 10px; z-index: 2;
-    display: flex; align-items: center; gap: 7px; padding: 7px 10px;
-    border: 0; border-radius: 10px; cursor: pointer;
-    background: rgba(0,0,0,.5); color: #fff; backdrop-filter: blur(6px);
+    display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px;
+    border: 0; cursor: pointer; background: transparent; color: #fff;
   }
   .wp-sound-btn svg { width: 18px; height: 18px; flex: none; }
-  .wp-sound-btn .wp-sound-lines { display: flex; flex-direction: column; line-height: 1.15; }
+  .wp-sound-btn .wp-sound-lines { display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
   .wp-sound-btn .wp-sound-lines b { font-size: 11px; font-weight: 600; }
   .wp-sound-btn .wp-sound-lines span { font-size: 10px; opacity: .85; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
@@ -1004,7 +1007,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1551;
+const PAGE_VER = 1552;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -1206,6 +1209,24 @@ function wpVideo(video, url, sizeBytes) {
 }
 // 壁纸对象按 id 查找(聚合卡 rotate/合集不在列表里, 返回 null)。
 function wpById(id) { return (state.wallpapers || []).find(x => x.id === id); }
+
+// 壁纸视频: 封面覆盖层盖住起播前的原生占位/灰三角, 出帧后撤层(复用直播 stage-poster 思路)。
+function wpMountVideo(container, w, sizeBytes) {
+  const v = el('video');
+  v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto'; v.controls = false;
+  v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+  const poster = el('div', 'wp-poster');
+  const pimg = el('img'); pimg.alt = ''; pimg.draggable = false;
+  wpImg(pimg, wpThumbUrl(w, true), false);
+  poster.appendChild(pimg);
+  container.append(v, poster);
+  let cleared = false;
+  const clear = () => { if (cleared) return; cleared = true; poster.classList.add('off'); };
+  v.addEventListener('playing', clear);
+  v.addEventListener('canplay', () => { if (v.videoWidth > 0) clear(); });
+  wpVideo(v, wpVideoUrl(w), sizeBytes);
+  return v;
+}
 // 拼 thumb 地址: 大图带 w/h, 任意尺寸都挂源图 stamp 破缓存。
 function wpThumbUrl(w, hd) {
   const id = encodeURIComponent(w.id);
@@ -3228,34 +3249,10 @@ function wallpaperSheet(w) {
   openSheet(body => {
     const big = el('div', 'wpbig');
     if (w.id.startsWith('video:') || w.id === 'videos:mine') {
-      const v = el('video'); v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto'; v.controls = false;
-      v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
-      wpImg(v, wpThumbUrl(w, true), true);
-      wpVideo(v, wpVideoUrl(w), w.size);
-      big.appendChild(v);
+      wpMountVideo(big, w, w.size);
     } else {
       const img = el('img'); img.alt = ''; wpImg(img, wpThumbUrl(w, true), false);
       big.appendChild(img);
-    }
-    // 动态壁纸(航拍/自己的视频)才在大预览右上角放"电视端壁纸声音"角标: 只回写电视端偏好, 手机预览自身仍静音。
-    if (w.kind === 'live' || w.kind === 'video') {
-      let soundOn = !!(state && state.wallpaperSoundOn);
-      const sndBtn = el('button', 'wp-sound-btn'); sndBtn.type = 'button';
-      const sndIcon = el('span');
-      const sndLines = el('span', 'wp-sound-lines');
-      sndLines.appendChild(el('b', '', '电视端'));
-      sndLines.appendChild(el('span', '', '壁纸声音'));
-      const syncSnd = () => { sndIcon.innerHTML = soundOn ? LIVE_SVG_SOUND : LIVE_SVG_MUTE; };
-      syncSnd();
-      sndBtn.append(sndIcon, sndLines);
-      sndBtn.onclick = e => {
-        e.stopPropagation();
-        soundOn = !soundOn;
-        if (state) state.wallpaperSoundOn = soundOn;
-        dmPostSetting('wallpaperSoundOn', soundOn ? '1' : '0');
-        syncSnd();
-      };
-      big.appendChild(sndBtn);
     }
     body.appendChild(big);
     body.appendChild(el('div', 'wpbig-name', w.title));
@@ -3310,16 +3307,13 @@ function collectionSheet(w) {
     // 顶部大图(合集视频为视频流, 其余为静态图)。
     const big = el('div', 'wpbig');
     if (w.id === 'videos:mine') {
-      const v = el('video'); v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto'; v.controls = false;
-      v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
-      wpImg(v, wpThumbUrl(w, true), true);
-      wpVideo(v, wpVideoUrl(w), w.size);
-      big.appendChild(v);
+      wpMountVideo(big, w, w.size);
     } else {
       const img = el('img'); img.alt = ''; wpImg(img, wpThumbUrl(w, true), false);
       big.appendChild(img);
     }
     body.appendChild(big);
+    body.appendChild(el('div', 'wpbig-name', w.title));
 
     // 标题、说明、勾选网格同收一张气泡; 下面的按钮不再包气泡, 整宽独立上下排。
     const isVideo = w.id === 'videos:mine';
@@ -4562,21 +4556,38 @@ function wpCatOf(kind) {
 function renderWallpapers() {
   const hero = $('#hero');
   if (hero) {
-    hero.querySelectorAll('img,video').forEach(n => n.remove());
+    hero.querySelectorAll('img,video,.wp-poster').forEach(n => n.remove());
     const sel = state.selected || '';
     const selW = wpById(sel) || { id: sel };
     // 用户视频(单片或合集轮播): 大图内嵌本机 mp4, 静音循环自动播放, 封面帧盖住首帧解码前的占位; 其余(航拍 / 照片 / 每日 / 内置)取高清静态帧。
     if (sel.startsWith('video:') || sel === 'videos:mine') {
-      const v = el('video');
-      v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto'; v.controls = false;
-      v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
-      wpImg(v, wpThumbUrl(selW, true), true);
-      wpVideo(v, wpVideoUrl(selW), selW.size);
-      hero.insertBefore(v, hero.firstChild);
+      wpMountVideo(hero, selW, selW.size);
     } else {
       const img = el('img'); img.id = 'heroImg'; img.alt = '';
       wpImg(img, wpThumbUrl(selW, true), false);
       hero.insertBefore(img, hero.firstChild);
+    }
+    // 主界面大预览右上角的壁纸声音开关: 仅动态壁纸(航拍/自己的视频/合集轮播)显示; 只回写电视端偏好, 手机预览自身仍静音。
+    hero.querySelectorAll('.wp-sound-btn').forEach(n => n.remove());
+    const sndOnHero = selW.kind === 'live' || sel.startsWith('video:') || sel === 'videos:mine';
+    if (sndOnHero) {
+      let soundOn = !!(state && state.wallpaperSoundOn);
+      const sndBtn = el('button', 'wp-sound-btn'); sndBtn.type = 'button';
+      const sndIcon = el('span');
+      const sndLines = el('span', 'wp-sound-lines');
+      sndLines.appendChild(el('b', '', '电视端'));
+      sndLines.appendChild(el('span', '', '壁纸声音'));
+      const syncSnd = () => { sndIcon.innerHTML = soundOn ? LIVE_SVG_SOUND : LIVE_SVG_MUTE; };
+      syncSnd();
+      sndBtn.append(sndIcon, sndLines);
+      sndBtn.onclick = e => {
+        e.stopPropagation();
+        soundOn = !soundOn;
+        if (state) state.wallpaperSoundOn = soundOn;
+        dmPostSetting('wallpaperSoundOn', soundOn ? '1' : '0');
+        syncSnd();
+      };
+      hero.appendChild(sndBtn);
     }
   }
   $('#heroTitle').textContent = titleOf(state.selected);
