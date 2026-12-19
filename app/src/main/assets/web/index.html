@@ -400,21 +400,25 @@
   .hero img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .hero video { display: block; width: 100%; height: 100%; object-fit: cover; }
   .hero .cap {
-    position: absolute; left: 0; right: 0; bottom: 0; padding: 32px 16px 12px; color: #fff;
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; padding: 32px 16px 12px; color: #fff;
     background: linear-gradient(to top, rgba(0,0,0,.6), rgba(0,0,0,0));
   }
   .hero .cap small { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
-  .hero .cap b { font-size: 20px; font-weight: 600; }
-  .hero .cap .cap-sound { display: inline-flex; align-items: center; vertical-align: middle; margin-left: 7px; background: none; border: 0; padding: 0; color: #fff; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .hero .cap .cap-line { display: flex; align-items: center; gap: 7px; }
+  .hero .cap b { font-size: 20px; font-weight: 600; line-height: 1.2; }
+  .hero .cap .cap-sound { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; background: none; border: 0; padding: 0; color: #fff; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .hero .cap .cap-sound svg { height: 20px; width: 20px; display: block; }
   /* 壁纸详情弹窗里的大图与居中名称。 */
   .wpbig { position: relative; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--fill); width: 62%; margin: 0 auto 10px; }
   .wpbig img, .wpbig video { display: block; width: 100%; height: 100%; object-fit: cover; }
   .wpbig-name { text-align: center; font-weight: 600; font-size: 17px; color: var(--label); margin: 2px 0 12px; }
+  /* 详情页预览右下角声音开关: 与主页大预览标题旁按钮状态互通, 半透明深底白图标。 */
+  .wpbig .wpbig-snd { position: absolute; right: 8px; bottom: 8px; z-index: 2; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: rgba(0,0,0,.45); color: #fff; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .wpbig .wpbig-snd svg { width: 18px; height: 18px; display: block; }
   /* 壁纸视频封面覆盖层: 盖住起播前的原生占位/灰三角, 出帧后 .off 渐隐; 与视频同尺寸铺满。 */
-  .wp-poster { position: absolute; inset: 0; z-index: 1; display: block; background: var(--fill); transition: opacity .2s; }
+  .wp-poster { position: absolute; inset: 0; z-index: 1; pointer-events: none; display: block; background: var(--fill); transition: opacity .2s; }
   .wp-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .wp-poster.off { opacity: 0; pointer-events: none; }
+  .wp-poster.off { opacity: 0; }
   /* 壁纸声音按钮: 挂在壁纸标题行右侧, 与直播顶部「离开直播 / 直播名」同款横排胶囊, 蓝色描边浅底。 */
   .wp-sound { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border: 1px solid rgba(0,122,255,.40); border-radius: 10px; background: rgba(0,122,255,.10); color: var(--tint); font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer; }
   .wp-sound:active { opacity: .7; }
@@ -911,7 +915,7 @@
   <!-- 壁纸与屏保是同一个分类, 内部两个子块: 壁纸(大图 + 横排) 与屏保(类型设置), 各带一条色标标题。 -->
   <div class="pgroup" id="prefsWallpaper" data-g="wallpaper" hidden>
     <div class="pgroup-head" id="wpHead"><span class="gh-badge"></span><span class="gh-title"></span></div>
-    <div class="hero" id="hero"><img id="heroImg" alt=""><div class="cap"><small data-i18n="current_wp"></small><b id="heroTitle"></b><button class="cap-sound" id="heroSound" type="button" hidden></button></div></div>
+    <div class="hero" id="hero"><img id="heroImg" alt=""><div class="cap"><small data-i18n="current_wp"></small><div class="cap-line"><b id="heroTitle"></b><button class="cap-sound" id="heroSound" type="button" hidden></button></div></div></div>
     <!-- 我的照片 / 动态 / 每日精选 / 更多: 四颗只有字的小选项卡, 选谁就显示谁那一排。 -->
     <div class="gtabs wtabs" id="wtabs" role="tablist"></div>
     <div id="sections"></div>
@@ -1021,7 +1025,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1561;
+const PAGE_VER = 1562;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -1232,6 +1236,24 @@ function wpCollectionMembers(w) {
   return members.length >= 2 ? members : null;
 }
 
+// 详情页预览右下角挂声音开关: 与主页大预览标题旁按钮状态互通, 同步所有预览视频静音态。
+function attachPreviewSound(container) {
+  const btn = el('button', 'wpbig-snd');
+  btn.type = 'button';
+  btn.dataset.sndToggle = '';
+  const paint = () => { btn.innerHTML = wpPreviewMuted ? LIVE_SVG_MUTE : LIVE_SVG_SOUND; };
+  paint();
+  btn.onclick = e => {
+    e.stopPropagation();
+    wpPreviewMuted = !wpPreviewMuted;
+    try { localStorage.setItem('wpPreviewMuted', wpPreviewMuted ? '1' : '0'); } catch (_) {}
+    syncPreviewSound();
+    paint();
+  };
+  container.appendChild(btn);
+  return btn;
+}
+
 // 壁纸视频: 原生 poster 占位 + 封面覆盖层双保险, 盖住起播前的原生灰底/播放三角, 出帧后撤层(复用直播 stage-poster 思路)。
 // 合集聚合卡按 videoOrder 成员在前端自行轮播(ended 切下一片); 单片维持静音循环。
 function wpMountVideo(container, w, sizeBytes) {
@@ -1263,19 +1285,23 @@ function wpMountVideo(container, w, sizeBytes) {
       const m = members[idx];
       // 换成员后沿用当前预览静音状态; 已 ended 的 video 换 src 后不会自动起播, 需主动 play。
       v.muted = wpPreviewMuted;
+      reportFeDiag('wp-video', `member ${idx}/${members.length} id=${m.id} size=${m.size || 0} muted=${wpPreviewMuted} ready=${v.readyState}`);
       wpVideo(v, wpVideoUrl(m), m.size);
       const p = v.play();
-      if (p && p.catch) p.catch(() => {});
+      if (p && p.catch) p.catch(err => reportFeDiag('wp-video', `play reject id=${m.id} err=${String(err && err.message || err)}`));
     };
-    const nextMember = () => {
+    const nextMember = reason => {
       if (switching) return;
       switching = true;
+      reportFeDiag('wp-video', `next reason=${reason} cur=${cur} total=${members.length}`);
       setTimeout(() => { switching = false; loadMember((cur + 1) % members.length); }, 200);
     };
-    v.addEventListener('ended', nextMember);
-    v.addEventListener('error', nextMember);
+    v.addEventListener('ended', () => nextMember('ended'));
+    v.addEventListener('error', () => nextMember('error'));
+    v.addEventListener('playing', () => reportFeDiag('wp-video', `playing id=${w.id} ready=${v.readyState} muted=${v.muted} time=${Math.round(v.currentTime || 0)}/${Math.round(v.duration || 0)}`));
     loadMember(0);
   } else {
+    reportFeDiag('wp-video', `single id=${w.id} size=${sizeBytes || 0} muted=${wpPreviewMuted}`);
     wpVideo(v, wpVideoUrl(w), sizeBytes);
   }
   return v;
@@ -3009,6 +3035,11 @@ let livePauseRetryAt = 0;
 let liveMuted = (function () { try { return localStorage.getItem('liveMuted') !== '0'; } catch (e) { return true; } })();
 /* 壁纸预览自身静音偏好: hero 视频壁纸在手机端的静音/有声, 仅影响手机预览、不回写电视端; 默认静音避开自动播放策略, '1'=静音/'0'=有声。 */
 let wpPreviewMuted = (function () { try { return localStorage.getItem('wpPreviewMuted') !== '0'; } catch (e) { return true; } })();
+/* 同步所有壁纸预览视频(主页大预览 + 详情页预览)的静音态, 并刷新同款声音按钮图标; 主页/详情两处状态互通。 */
+function syncPreviewSound() {
+  document.querySelectorAll('video[data-wp]').forEach(v => { v.muted = wpPreviewMuted; });
+  document.querySelectorAll('[data-snd-toggle]').forEach(b => { b.innerHTML = wpPreviewMuted ? LIVE_SVG_MUTE : LIVE_SVG_SOUND; });
+}
 /* 当前试播候选的通路(kind), 供看门狗/打点归类, 避免实例销毁后反推成 direct。 */
 let liveCurKind = '';
 /* 会话级 FLV 不可靠记忆: 本机 WebView 上 FLV 被判死(frames=0)后, 后续候选把 FLV 沉到 HLS 之后,
@@ -3040,7 +3071,7 @@ let liveNameEl = null;
 const LIVE_SVG_SOUND = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M18.5 5.5a9.4 9.4 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
 const LIVE_SVG_MUTE = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="m16.5 9.5 5 5M21.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
 /* 老式电视机图标: 标注"该设置作用于电视端", 替换原先文案里的（TV）字样。 */
-const TV_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="12" rx="2.5"/><rect x="5" y="10" width="14" height="6" rx="1"/><circle cx="12" cy="16.5" r="0.8" fill="currentColor" stroke="none"/></svg>';
+const TV_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="7" x2="5.8" y2="3.4"/><line x1="13" y1="7" x2="15.2" y2="3.4"/><circle cx="5.8" cy="3.4" r="0.7" fill="currentColor" stroke="none"/><circle cx="15.2" cy="3.4" r="0.7" fill="currentColor" stroke="none"/><rect x="2.5" y="7" width="16" height="11" rx="2.5"/><rect x="4.5" y="9" width="9.5" height="7" rx="1.2"/><circle cx="17.6" cy="9.6" r="0.9"/><rect x="16.7" y="11.7" width="1.8" height="1.1" rx="0.55"/><circle cx="17.6" cy="14.9" r="1.7"/><ellipse cx="7" cy="18.7" rx="1.1" ry="0.7"/><ellipse cx="14" cy="18.7" rx="1.1" ry="0.7"/></svg>';
 function syncLiveMuteIcon() {
   if (liveMuteWrap && liveMuteBtn) {
     const muted = !!(liveVideo && liveVideo.muted);
@@ -3315,6 +3346,7 @@ function wallpaperSheet(w) {
     const big = el('div', 'wpbig');
     if (w.id.startsWith('video:') || w.id === 'videos:mine') {
       wpMountVideo(big, w, w.size);
+      attachPreviewSound(big);
     } else {
       const img = el('img'); img.alt = ''; wpImg(img, wpThumbUrl(w, true), false);
       big.appendChild(img);
@@ -3380,6 +3412,7 @@ function collectionSheet(w) {
       const which = bigWhich();
       if (isVideo) {
         wpMountVideo(big, which, which.size);
+        attachPreviewSound(big);
       } else {
         const img = el('img'); img.alt = ''; wpImg(img, wpThumbUrl(which, true), false);
         big.appendChild(img);
@@ -4691,6 +4724,7 @@ function renderWallpapers() {
     if (heroSound) {
       if (heroMoving) {
         heroSound.hidden = false;
+        heroSound.dataset.sndToggle = '';
         const syncHeroSound = () => {
           heroSound.innerHTML = wpPreviewMuted ? LIVE_SVG_MUTE : LIVE_SVG_SOUND;
           heroSound.setAttribute('aria-label', wpPreviewMuted ? t('unmute') : t('mute'));
@@ -4700,7 +4734,7 @@ function renderWallpapers() {
           e.stopPropagation();
           wpPreviewMuted = !wpPreviewMuted;
           try { localStorage.setItem('wpPreviewMuted', wpPreviewMuted ? '1' : '0'); } catch (_) {}
-          const hv = hero.querySelector('video'); if (hv) hv.muted = wpPreviewMuted;
+          syncPreviewSound();
           syncHeroSound();
         };
       } else {

@@ -187,10 +187,20 @@ fun VideoWallpaper(
                     rendered = true
                     failures = 0
                     showing = isPlaying
+                    DiagLog.i("视频壁纸首帧 播放=${isPlaying} pos=${currentPosition} 音轨=${currentTracks.groups.count { it.type == C.TRACK_TYPE_AUDIO }}")
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     showing = isPlaying && rendered
+                    DiagLog.i("视频壁纸播放态 isPlaying=${isPlaying} rendered=${rendered} pos=${currentPosition} vol=${volume}")
+                }
+
+                override fun onPlaybackStateChanged(state: Int) {
+                    val st = when (state) {
+                        Player.STATE_IDLE -> "IDLE"; Player.STATE_BUFFERING -> "BUFFERING"
+                        Player.STATE_READY -> "READY"; Player.STATE_ENDED -> "ENDED"; else -> "?"
+                    }
+                    DiagLog.i("视频壁纸状态 ${st} 播放=${isPlaying} pos=${currentPosition} dur=${duration} vol=${volume}")
                 }
 
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -208,6 +218,7 @@ fun VideoWallpaper(
                 // through every film after it (TCL MT9655, issue #1158). Each film's poster now.
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                     val id = mediaItem?.mediaId ?: return
+                    DiagLog.i("视频壁纸换片 id=${id} reason=${reason} idx=${currentMediaItemIndex}/${mediaItemCount}")
                     filmShapes[id]?.let { shape = it; videoScalingMode = scalingFor(it) }
                     if (copyGlassPossible || reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
                     scope.launch {
@@ -221,7 +232,7 @@ fun VideoWallpaper(
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    DiagLog.i("视频壁纸失败 (${error.errorCodeName})")
+                    DiagLog.i("视频壁纸失败 (${error.errorCodeName}) id=${currentMediaItem?.mediaId} pos=${currentPosition} 累计=${failures}")
                     // Behind an app or a screensaver the decoder is theirs: no retry.
                     if (!keepNow) return
                     // The picture rather than the black video plane until a frame comes again; the
@@ -242,6 +253,7 @@ fun VideoWallpaper(
                 first.coerceAtLeast(0),
                 if (first >= 0) spot?.second ?: 0L else 0L,
             )
+            DiagLog.i("视频壁纸打开 影片=${films.size} 首=${films.firstOrNull()?.id} 声音=${AerialSettings.wallpaperSoundOn} 音量=${AerialSettings.wallpaperSoundGain}")
             surface?.let { setVideoSurfaceView(it) }
             prepare()
         }
