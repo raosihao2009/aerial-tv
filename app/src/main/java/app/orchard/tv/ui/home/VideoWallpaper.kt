@@ -35,9 +35,9 @@ import app.orchard.tv.ui.components.FilmSlot
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.ui.BootVeil
 import app.orchard.tv.system.DiagLog
-import app.orchard.tv.system.DeviceClass
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.wallpaper.AerialStream
+import app.orchard.tv.wallpaper.FilmOptimizer
 import app.orchard.tv.wallpaper.ScreensaverVideos
 import app.orchard.tv.wallpaper.Wallpapers
 import kotlinx.coroutines.Dispatchers
@@ -69,6 +69,9 @@ class HomeVideo {
 
     /** 记录当前播放器实际选用的解码器名(硬解/软解), 打点读取。 */
     internal var codecTracker: WallpaperCodecTracker? = null
+
+    /** 壁纸是否在播: 后台降档靠它让路(ExoPlayer 只能在主线程读, 所以在这里留一份标志)。 */
+    @Volatile internal var playing: Boolean = false
 
     fun skip(step: Int) {
         val p = player ?: return
@@ -172,6 +175,7 @@ fun VideoWallpaper(
         player = null
         home.player = null
         home.codecTracker = null
+        home.playing = false
         showing = false
         Wallpapers.dropFilmFrost()
     }
@@ -181,15 +185,19 @@ fun VideoWallpaper(
         if (allFilms.isEmpty()) return null
         val bad = home.badFilms
         // 低性能盒子: 播放前读宽高, 超 1080p 的高负载片直接拉黑(本地单轨无低清备选, 吃力时不必反复卡死)。
-        val lowEnd = DeviceClass.lowEnd(context)
         val playable = withContext(Dispatchers.IO) {
+            val profile = FilmOptimizer.profile(context)
             allFilms.filter { f ->
                 if (f.id in bad) return@filter false
-                if (lowEnd) {
-                    val (w, h) = filmSize(f.file)
-                    if (w > 1920 || h > 1080) {
-                        bad.add(f.id)
-                        DiagLog.i("视频壁纸高负载片预判拉黑 ${f.id} ${w}x${h}")
+                val (w, h) = filmSize(f.file)
+                // 6.67 起: 超本机档位的片不再只是"这一会话不播", 而是立刻交给后台按硬件降档 ——
+                // 转完原地替换、移出黑名单, 下一轮组片单就放回来, 播的是降过档的片。
+                // 本机放得动的(非低端机的 1440p)照放不误, 只是顺手交给后台压到档位内。
+                if (FilmOptimizer.needs(w, h, 0, profile)) {
+                    FilmOptimizer.enqueue(context, f.id)
+                    if (maxOf(w, h) > profile.maxLong) {
+                        if (f.id !in bad) bad.add(f.id)
+                        DiagLog.i("视频壁纸高负载片预判拉黑 ${f.id} ${w}x${h}(已交后台降档)")
                         return@filter false
                     }
                 }
@@ -233,6 +241,7 @@ fun VideoWallpaper(
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    home.playing = isPlaying
                     showing = isPlaying && rendered
                     DiagLog.i("视频壁纸播放态 isPlaying=${isPlaying} rendered=${rendered} pos=${currentPosition} vol=${volume}")
                 }
@@ -466,11 +475,16 @@ fun VideoWallpaper(
         var lastPos = -1L
         var stuck = 0
         var deadRounds = 0
+        // 换片(REPEAT/AUTO)后位置从 0 重新数, 上一片尾的基线不能沿用: 否则差分是大负数,
+        // 会被当成"停滞"误报(6.66 真机日志里 pos 2185/3026/3864/4715 那四条就是)。
+        var watched = home.player?.currentMediaItem?.mediaId
         // 判本片在本机解码扛不住: 记入会话黑名单并从轮播列表移除, 避免下一轮播回再反复卡死。
         fun dropCurrentFilm(p: ExoPlayer, reason: String) {
             val id = p.currentMediaItem?.mediaId ?: return
             if (id !in home.badFilms) home.badFilms.add(id)
-            DiagLog.i("视频壁纸 $reason 片 $id 移出轮播(剩 ${p.mediaItemCount - 1} 片)")
+            // 规格看着达标却还是掉队(如 1080p 高码率): 让后台强压一档, 下次就不再是这片原样。
+            FilmOptimizer.enqueue(context, id, force = true)
+            DiagLog.i("视频壁纸 $reason 片 $id 移出轮播(剩 ${p.mediaItemCount - 1} 片, 已交后台强压)")
             if (p.mediaItemCount > 1) p.removeMediaItem(p.currentMediaItemIndex)
             if (p.playbackState == Player.STATE_IDLE) p.prepare()
         }
@@ -480,6 +494,11 @@ fun VideoWallpaper(
             val dur = p.duration
             val pos = p.currentPosition
             val buf = p.bufferedPosition
+            val now = p.currentMediaItem?.mediaId
+            if (now != watched) {
+                watched = now
+                lastPos = -1L; stuck = 0; deadRounds = 0
+            }
             val alive = p.playWhenReady && p.isPlaying && !p.isLoading
             if (alive) {
                 val posDelta = if (lastPos >= 0) pos - lastPos else -1

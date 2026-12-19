@@ -31,5 +31,10 @@ class AerialApp : Application() {
         Thread {
             runCatching { app.orchard.tv.system.StorageTrim.run(this) }
         }.apply { this.name = "storage-trim"; isDaemon = true }.start()
+        // 6.67 起的存量片补降档: 6.67 之前上传的片也按本机硬件转成放得动的规格, 转好原地替换。
+        // 后台低优先级、一片一片来, 不挡启动; 已达标/已转过/试过三次仍失败的片直接跳过。
+        Thread {
+            runCatching { app.orchard.tv.wallpaper.FilmOptimizer.migrate(this) }
+        }.apply { this.name = "film-optimize-migrate"; isDaemon = true }.start()
     }
 }

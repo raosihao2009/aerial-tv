@@ -829,8 +829,15 @@ class PhoneServer private constructor(private val context: Context, private val 
             .put("screensaver", Wallpapers.screensaver.key)
             .put("canSleep", HomeGuardService.canSleep)
             .put("screensaverFollows", Wallpapers.screensaverFollows)
+            // 视频附上规格与降档状态: 手机页在卡片上标出降到的画幅(6.67 起导入即按硬件降档)。
             .put("videos", JSONArray().apply {
-                ScreensaverVideos.all(context).forEach { put(JSONObject().put("id", it.id).put("name", it.name)) }
+                ScreensaverVideos.all(context).forEach { film ->
+                    val info = ScreensaverVideos.info(context, film.id)
+                    put(JSONObject().put("id", film.id).put("name", film.name)
+                        .put("res", info?.optString("opt", "").orEmpty())
+                        .put("from", info?.optString("opt_from", "").orEmpty())
+                        .put("doing", FilmOptimizer.busy(film.id)))
+                }
             })
             .put("videoOrder", JSONArray().apply { Wallpapers.orderedVideos().forEach { put(Wallpapers.VIDEO_PREFIX + it.id) } })
             .put("photoOrder", JSONArray().apply { Wallpapers.orderedPhotos().forEach { put(it.id) } })
@@ -1401,10 +1408,15 @@ class PhoneServer private constructor(private val context: Context, private val 
     private fun video(session: IHTTPSession): Response {
         val length = session.headers["content-length"]?.toLongOrNull() ?: 0L
         val name = session.parameters["name"]?.firstOrNull().orEmpty()
-        val saved = ScreensaverVideos.receive(context, session.inputStream, length, name) != null
-        if (saved) onMain { Wallpapers.videosChanged() }
+        val film = ScreensaverVideos.receive(context, session.inputStream, length, name)
+        if (film != null) {
+            onMain { Wallpapers.videosChanged() }
+            // 6.67 起: 上传的那一刻就交给后台按本机硬件降档。转码慢, 不占这次请求的时间 ——
+            // 手机页先拿到"已保存", 转完在电视上原地替换, 下一轮轮播放的就是降过档的片。
+            FilmOptimizer.enqueue(context, film.id)
+        }
         // A refused or broken film leaves unread bytes behind; do not read them as the next request.
-        return json(state().put("saved", saved)).apply { if (!saved) closeConnection(true) }
+        return json(state().put("saved", film != null)).apply { if (film == null) closeConnection(true) }
     }
 
     // NanoHTTPD writes the whole body to the cache before we see it; keep a stray or hostile

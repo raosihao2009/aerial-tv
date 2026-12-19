@@ -459,6 +459,8 @@
   .wp[aria-selected="true"] .pic { box-shadow: 0 0 0 2.5px var(--tint); }
   .wp .t { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 14px; font-weight: 500; margin: 7px 2px 0; width: 100%; white-space: nowrap; overflow: hidden; }
   .wp .t .tt { overflow: hidden; text-overflow: ellipsis; }
+  /* 视频卡片尾标: 这片的实际画幅(导入时按电视硬件降档后的), 不占标题的省略号。 */
+  .wp .t .res { flex: none; font-size: 11px; font-weight: 500; opacity: .55; letter-spacing: .2px; }
   /* 当前选中壁纸的说明: 固定在轮播条下方左侧, 不跟着卡片横滑移动。 */
   .wcap { font-size: 12px; color: var(--secondary); margin: 6px 2px 0; text-align: left; white-space: normal; overflow: visible; word-break: break-word; line-height: 1.45; }
   .check {
@@ -1025,7 +1027,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1568;
+const PAGE_VER = 1569;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3345,6 +3347,14 @@ function card(w) {
   b.innerHTML = `<div class="pic"><img loading="lazy" alt=""><span class="check">${ICON.check}</span></div><div class="t"><span class="tt"></span></div>`;
   wpImg(b.querySelector('img'), wpThumbUrl(w, false), false);
   b.querySelector('.tt').textContent = w.title;
+  // 视频卡片尾标(1080p / 1440p): 电视上实际放的就是这个画幅 —— 导入时按硬件降过档了。
+  if (w.kind === 'video') {
+    const film = (state.videos || []).find(v => 'video:' + v.id === w.id);
+    if (film && film.res) {
+      const res = el('span', 'res'); res.textContent = film.res.replace('x', '×');
+      b.querySelector('.t').appendChild(res);
+    }
+  }
   b.onclick = async () => {
     if (w.id === state.selected) return;
     try { take(await api('api/wallpaper', { id: w.id })); toast(t('toast_wallpaper')); } catch (e) { toast(t('toast_set_fail')); }
