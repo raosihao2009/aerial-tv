@@ -259,6 +259,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** 刚选中、还在等新流加载的源; 成功开播才提交为 currentLiveSourceId, 失败则丢弃 */
     var pendingLiveSourceId by mutableStateOf<String?>(null); private set
 
+    /** 手机端「离开直播」请求计数: HomeScreen 监听后把焦点从直播预览卡迁到相邻普通应用卡。 */
+    var leaveLiveFocusTick by mutableStateOf(0); private set
+
     /** 当前记忆路连续被判下播的轮次: 防抖, 避开单轮网络抖动/API限流误报后静默换源。 */
     private var offlineStreakId: String? = null
     private var offlineStreakCount = 0
@@ -585,6 +588,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 新源失败: 丢弃挂起, 选中态留在旧源 */
     fun cancelPendingLiveSource() { pendingLiveSourceId = null }
+
+    /** 手机端「离开直播」: 触发一次焦点从直播预览卡向外迁移。 */
+    fun requestLeaveLiveFocus() { leaveLiveFocusTick++ }
 
     fun onLiveSourceDeleted(id: String, verb: String = "删除") {
         val name = (liveSources + hiddenLiveSources).find { it.id == id }?.name ?: id

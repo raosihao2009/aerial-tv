@@ -137,9 +137,13 @@ fun VideoWallpaper(
         delay(START_AFTER_MS)
         idle = true
     }
-    // 壁纸出声开关运行中切换: 同步已在播播放器的增益(音频轨放开需重建播放器, 下次起播生效)。
+    // 壁纸出声开关运行中切换: 同步已在播播放器的增益, 并实时放开/禁用音频轨(不必重建播放器)。
     LaunchedEffect(AerialSettings.wallpaperSoundOn) {
-        player?.volume = AerialSettings.wallpaperSoundGain
+        player?.let { p ->
+            p.volume = AerialSettings.wallpaperSoundGain
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !AerialSettings.wallpaperSoundOn).build()
+        }
     }
     // 不跟开屏抢: 视频壁纸照常起播(它得在揭开时就已经有画面, 否则揭开后是一片黑 SurfaceView),
     // 真正和动画抢硬件解码的是焦点上的直播预览, 那道门在 ChannelFocusPreview 里。

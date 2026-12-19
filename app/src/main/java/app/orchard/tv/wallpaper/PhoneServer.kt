@@ -388,6 +388,11 @@ class PhoneServer private constructor(private val context: Context, private val 
                     onMain { AerialSettings.chooseFocusStyle(style) }
                     json(state())
                 }
+                session.method == Method.POST && path == "/api/live/leave" -> {
+                    // 手机端「离开直播」: 电视端焦点从直播预览卡迁到相邻普通应用卡。
+                    onMain { HomeViewModel.instance?.requestLeaveLiveFocus() }
+                    json(state())
+                }
                 session.method == Method.POST && path == "/api/delete" -> {
                     val id = form(session)["id"].orEmpty()
                     onMain { Wallpapers.deletePhoto(id) }

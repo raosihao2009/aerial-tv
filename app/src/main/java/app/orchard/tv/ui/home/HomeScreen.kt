@@ -776,6 +776,21 @@ fun HomeScreen(
         }
     }
 
+    // 手机端「离开直播」: 焦点从直播预览卡迁到左右相邻普通应用卡; 同排无相邻再落下方卡。
+    LaunchedEffect(vm.leaveLiveFocusTick) {
+        if (vm.leaveLiveFocusTick == 0) return@LaunchedEffect
+        val base = currentLiveIdx.takeIf { it >= 0 } ?: liveCardIdx
+        if (base < 0) return@LaunchedEffect
+        val row = base / columns
+        val left = (base - 1).takeIf { it >= 0 && it / columns == row }
+        val right = (base + 1).takeIf { it < apps.size && it / columns == row }
+        val down = (base + columns).takeIf { it < apps.size }
+        val target = listOfNotNull(left, right, down)
+            .filter { apps[it].packageName !in AerialSettings.liveAppPackages }
+            .firstOrNull() ?: return@LaunchedEffect
+        focusApp(target)
+    }
+
     // 记住上一个浮层: 从二级菜单回到一级时要用它判断焦点落点; 进入浮层的那一刻快照下原卡片。
     // 快照不能在 overlay 回 None 的同帧清掉 —— 恢复效果也在这一帧跑, 先清就读不到了;
     // 等恢复效果用完再清。

@@ -413,16 +413,14 @@
   .wp-poster { position: absolute; inset: 0; z-index: 1; display: block; background: var(--fill); transition: opacity .2s; }
   .wp-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .wp-poster.off { opacity: 0; pointer-events: none; }
-  /* 壁纸声音角标按钮: 压在主界面大预览右上角, 无底色; 纵向排列: 图标在上, 下接"电视端/壁纸声音"两行。 */
+  /* 壁纸声音角标按钮: 压在主界面大预览右上角, 无底色; 横排: 图标 + 单行"壁纸声音（TV）"。 */
   .wp-sound-btn {
     position: absolute; top: 10px; right: 10px; z-index: 2;
-    display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px;
+    display: flex; flex-direction: row; align-items: center; gap: 6px; padding: 6px 8px;
     border: 0; cursor: pointer; background: transparent; color: #fff;
   }
   .wp-sound-btn svg { width: 18px; height: 18px; flex: none; }
-  .wp-sound-btn .wp-sound-lines { display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
-  .wp-sound-btn .wp-sound-lines b { font-size: 11px; font-weight: 600; }
-  .wp-sound-btn .wp-sound-lines span { font-size: 10px; opacity: .85; }
+  .wp-sound-btn .wp-sound-lines { font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
   /* 壁纸卡片带: 横滑视口贯通到屏边(外层 wrap 负 margin 抵消 main 的 16px padding)。
      首尾内缩不放在容器 padding / 前置 spacer / 首项 margin 上——该 WebView 初始布局会裁掉
@@ -645,6 +643,12 @@
   .live-card .phead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 15px 16px 0; }
   .live-card .phead .live-title { font-size: 17px; font-weight: 600; color: var(--label); flex: none; }
   .live-card .phead .live-meta { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
+  .live-card .phead .leave-live {
+    display: inline-flex; align-items: center; font-size: 12px; font-weight: 500; color: var(--secondary);
+    padding: 3px 10px; border-radius: 10px; background: var(--fill); border: 1px solid var(--sep);
+    white-space: nowrap; cursor: pointer;
+  }
+  .live-card .phead .leave-live:active { opacity: .7; }
   .live-card .phead .stage-name {
     display: inline-flex; align-items: center; gap: 5px;
     font-size: 12px; font-weight: 500; color: var(--secondary);
@@ -709,11 +713,13 @@
   @keyframes push { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
   @keyframes pop { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
   .sheet {
-    max-height: calc(100% - env(safe-area-inset-top) - 24px); overflow-y: auto; overscroll-behavior: contain;
+    max-height: calc(100% - 24vh);
     position: absolute; left: 0; right: 0; bottom: 0; max-width: 520px; margin: 0 auto; background: var(--sheet);
     border-radius: 14px 14px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
     transform: translateY(100%); transition: transform .2s var(--ease-out);
+    display: flex; flex-direction: column; overflow: hidden;
   }
+  .sheet .sheet-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   .sheet-wrap.open .scrim { opacity: 1; transition-duration: .3s; }
   .sheet-wrap.open .sheet { transform: none; transition: transform .38s var(--ease-drawer); }
   /* 儿童与长辈的窗口矮一档(用户口径), 里面的细则和卡片自己滚。 */
@@ -996,8 +1002,10 @@
 <div class="sheet-wrap" id="sheet" hidden>
   <div class="scrim" id="scrim"></div>
   <div class="sheet" role="dialog" aria-modal="true">
-    <div class="grab"></div>
-    <div id="sheetBody"></div>
+    <div class="sheet-scroll">
+      <div class="grab"></div>
+      <div id="sheetBody"></div>
+    </div>
   </div>
 </div>
 <div class="toast" id="toast"></div>
@@ -1007,7 +1015,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1552;
+const PAGE_VER = 1553;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -1210,20 +1218,24 @@ function wpVideo(video, url, sizeBytes) {
 // 壁纸对象按 id 查找(聚合卡 rotate/合集不在列表里, 返回 null)。
 function wpById(id) { return (state.wallpapers || []).find(x => x.id === id); }
 
-// 壁纸视频: 封面覆盖层盖住起播前的原生占位/灰三角, 出帧后撤层(复用直播 stage-poster 思路)。
+// 壁纸视频: 原生 poster 占位 + 封面覆盖层双保险, 盖住起播前的原生灰底/播放三角, 出帧后撤层(复用直播 stage-poster 思路)。
 function wpMountVideo(container, w, sizeBytes) {
   const v = el('video');
   v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto'; v.controls = false;
   v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+  // 原生 poster 与视频同渲染管线, 未出帧时直接画封面、不画三角; 独立覆盖层再兜一道。
+  const posterUrl = wpThumbUrl(w, true);
+  try { v.poster = posterUrl; } catch (e) {}
   const poster = el('div', 'wp-poster');
   const pimg = el('img'); pimg.alt = ''; pimg.draggable = false;
-  wpImg(pimg, wpThumbUrl(w, true), false);
+  wpImg(pimg, posterUrl, false);
   poster.appendChild(pimg);
   container.append(v, poster);
   let cleared = false;
   const clear = () => { if (cleared) return; cleared = true; poster.classList.add('off'); };
   v.addEventListener('playing', clear);
   v.addEventListener('canplay', () => { if (v.videoWidth > 0) clear(); });
+  v.addEventListener('loadeddata', () => { if (v.videoWidth > 0) clear(); });
   wpVideo(v, wpVideoUrl(w), sizeBytes);
   return v;
 }
@@ -2258,6 +2270,7 @@ Object.assign(EXTRA.zh, {
   hide_short: '隐藏',
   live_app_on: '成为直播预览应用',
   live_app_off: '离开直播预览应用',
+  leave_live: '离开直播',
   hidden_cards_h: '隐藏的卡片',
   hidden_cards_desc: '从主屏幕隐藏的卡片都收在这里，随时可以放回。',
   hidden_apps_h: '隐藏的应用卡片',
@@ -2325,6 +2338,7 @@ Object.assign(EXTRA.en, {
   hide_short: 'Hide',
   live_app_on: 'Become a live preview app',
   live_app_off: 'Leave live preview app',
+  leave_live: 'Leave live',
   hidden_cards_h: 'Hidden cards',
   hidden_cards_desc: 'Cards hidden from Home wait here, ready to put back.',
   hidden_apps_h: 'Hidden app cards',
@@ -2976,8 +2990,8 @@ function prefsValue(key) {
 }
 /* 当前直播名称元素引用, 起流定模式后据此刷气泡底色。 */
 let liveNameEl = null;
-const LIVE_SVG_SOUND = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.4 9.4 0 0 1 0 13"/></svg>';
-const LIVE_SVG_MUTE = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="m16.5 9.5 5 5M21.5 9.5l-5 5"/></svg>';
+const LIVE_SVG_SOUND = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M18.5 5.5a9.4 9.4 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+const LIVE_SVG_MUTE = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="m16.5 9.5 5 5M21.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
 function syncLiveMuteIcon() {
   if (liveMuteWrap && liveMuteBtn) {
     const muted = !!(liveVideo && liveVideo.muted);
@@ -3063,8 +3077,9 @@ function openSheet(build, cls) {
   // 每个弹层重新定一次样式类, 上一个弹层的(比如儿童长辈那种矮窗口)不会带到下一个。
   const panel = sheet.querySelector('.sheet');
   panel.className = 'sheet' + (cls ? ' ' + cls : '');
+  const scroller = panel.querySelector('.sheet-scroll') || panel;
   // 新弹层内容从头开始, 不沿用上一次详情窗的滚动位置。
-  panel.scrollTop = 0;
+  scroller.scrollTop = 0;
   clearTimeout(openSheet.timer);
   sheet.hidden = false;
   sheetLog('open', 'open');
@@ -3073,14 +3088,14 @@ function openSheet(build, cls) {
   // 元素 hidden(display:none) 时写 scrollTop 不被采纳, 必须在显示、布局完成后的帧里再置顶一次,
   // 否则上一个详情滑到底后, 打开别的卡片详情仍会落在底部。
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    panel.scrollTop = 0; sheet.classList.add('open');
+    scroller.scrollTop = 0; sheet.classList.add('open');
     // 与灰罩同一帧起压暗壳原生栏位, 避免壳比网页遮罩快半拍。
     applyBarDim(true);
   }));
   // 抽屉滑入过渡结束、图片/字体排版稳定后再兜底置顶一次: 部分内嵌 WebView 在内层内容刚撑高时
   // 不会采纳首次写入的 scrollTop, 会把长弹窗留在底部, 看上去标题和细则卡整条不见了。
   clearTimeout(openSheet.timer);
-  openSheet.timer = setTimeout(() => { panel.scrollTop = 0; }, 280);
+  openSheet.timer = setTimeout(() => { scroller.scrollTop = 0; }, 280);
 }
 function closeSheet(src) {
   if (sheet.hidden || sheet.closing) return;
@@ -3160,12 +3175,13 @@ function confirmSheet(message, okLabel, danger) {
  */
 (() => {
   const panel = sheet.querySelector('.sheet');
+  const scroller = panel.querySelector('.sheet-scroll') || panel;
   let id = null, x0 = 0, y0 = 0, t0 = 0, dy = 0, dragging = false;
   const touch = e => [...e.changedTouches].find(t => t.identifier === id);
-  // 真正的滚动容器是弹窗本身(.sheet, overflow-y:auto); .kids-scroll 只是普通包裹层, 自己不滚。
-  // 之前误去量 kids-scroll.scrollTop(恒为 0), 会把"内容正在内部向上滚"误判成"还在顶部",
-  // 于是上滑内容被下拉手势接管、上下滑动卡住。这里统一读弹窗自身的滚动位置。
-  const scrollTop = () => panel.scrollTop;
+  // 真正的滚动容器是内层 .sheet-scroll; .kids-scroll 只是普通包裹层, 自己不滚。
+  // 之前误去量包裹层.scrollTop(恒为 0), 会把"内容正在内部向上滚"误判成"还在顶部",
+  // 于是上滑内容被下拉手势接管、上下滑动卡住。这里统一读内层滚动位置。
+  const scrollTop = () => scroller.scrollTop;
   panel.addEventListener('touchstart', e => {
     if (id !== null || e.touches.length !== 1) return;
     // 地区选择列表 / 图库网格内部自己滚, 不接管下拉关闭, 否则上滑/下拉都会被当成关闭手势。
@@ -3304,19 +3320,26 @@ function collectionSheet(w) {
   let selected = order.length ? order.slice() : cands.map(c => c.id);
 
   openSheet(body => {
-    // 顶部大图(合集视频为视频流, 其余为静态图)。
-    const big = el('div', 'wpbig');
-    if (w.id === 'videos:mine') {
-      wpMountVideo(big, w, w.size);
-    } else {
-      const img = el('img'); img.alt = ''; wpImg(img, wpThumbUrl(w, true), false);
-      big.appendChild(img);
-    }
-    body.appendChild(big);
+    const isVideo = w.id === 'videos:mine';
+    // 顶部大图跟随勾选: 新增选中预览该成员, 取消则回退到剩余选中第一项, 都空则预览合集本身。
+    let focusId = selected[0] || w.id;
+    const bigWhich = () => cands.find(x => x.id === focusId) || w;
+    const renderBig = () => {
+      let big = body.querySelector('.wpbig');
+      if (!big) { big = el('div', 'wpbig'); body.prepend(big); }
+      big.replaceChildren();
+      const which = bigWhich();
+      if (isVideo) {
+        wpMountVideo(big, which, which.size);
+      } else {
+        const img = el('img'); img.alt = ''; wpImg(img, wpThumbUrl(which, true), false);
+        big.appendChild(img);
+      }
+    };
     body.appendChild(el('div', 'wpbig-name', w.title));
+    renderBig();
 
     // 标题、说明、勾选网格同收一张气泡; 下面的按钮不再包气泡, 整宽独立上下排。
-    const isVideo = w.id === 'videos:mine';
     const card = el('div', 'list pcard');
     card.appendChild(el('div', 'ptitle', t(isVideo ? 'wp_collection_title_video' : 'wp_collection_title_photo')));
     card.appendChild(el('p', 'pdesc', t(isVideo ? 'wp_collection_hint_video' : 'wp_collection_hint_photo')));
@@ -3336,8 +3359,11 @@ function collectionSheet(w) {
         tile.onclick = () => {
           const now = selected.slice();
           const p = now.indexOf(c.id);
-          if (p >= 0) now.splice(p, 1); else now.push(c.id);
-          selected = now; paintGrid();
+          if (p >= 0) { now.splice(p, 1); focusId = now[0] || w.id; }
+          else { now.push(c.id); focusId = c.id; }
+          selected = now;
+          renderBig();
+          paintGrid();
         };
         grid.appendChild(tile);
       }
@@ -3905,8 +3931,14 @@ function renderLive() {
     stageName.prepend(liveDot);
     liveNameEl = stageName;
     paintLiveSourceMode();
+    const leaveBtn = el('button', 'leave-live'); leaveBtn.type = 'button';
+    leaveBtn.textContent = t('leave_live');
+    leaveBtn.onclick = e => {
+      e.stopPropagation();
+      fetch(base + 'api/live/leave', { method: 'POST' }).catch(() => {});
+    };
     const headMeta = el('span', 'live-meta');
-    headMeta.append(stageName);
+    headMeta.append(leaveBtn, stageName);
     phead.append(liveTitle, headMeta);
     card.appendChild(phead);
     card.appendChild(el('div', 'psub', t('live_preview_hint')));
@@ -4574,9 +4606,7 @@ function renderWallpapers() {
       let soundOn = !!(state && state.wallpaperSoundOn);
       const sndBtn = el('button', 'wp-sound-btn'); sndBtn.type = 'button';
       const sndIcon = el('span');
-      const sndLines = el('span', 'wp-sound-lines');
-      sndLines.appendChild(el('b', '', '电视端'));
-      sndLines.appendChild(el('span', '', '壁纸声音'));
+      const sndLines = el('span', 'wp-sound-lines', '壁纸声音（TV）');
       const syncSnd = () => { sndIcon.innerHTML = soundOn ? LIVE_SVG_SOUND : LIVE_SVG_MUTE; };
       syncSnd();
       sndBtn.append(sndIcon, sndLines);
@@ -5748,9 +5778,10 @@ function openKidsSheetBody() {
         b.setAttribute('aria-checked', kidsTab === i ? 'true' : 'false');
         b.onclick = () => {
           const panel = sheet.querySelector('.sheet');
-          const y = panel ? panel.scrollTop : 0;
+          const sc = panel ? (panel.querySelector('.sheet-scroll') || panel) : null;
+          const y = sc ? sc.scrollTop : 0;
           kidsTab = i; paintTabs(); paintGrid();
-          requestAnimationFrame(() => { if (panel) panel.scrollTop = y; });
+          requestAnimationFrame(() => { if (sc) sc.scrollTop = y; });
         };
         tabs.appendChild(b);
       });
@@ -5848,9 +5879,10 @@ function openKidsSheetBody() {
   // 重建会把整段列表节点换掉, 滚动位置被浏览器钳回 0; 记下原位置, 布局完成后恢复。
   window.__kidsRebuild = () => {
     const panel = sheet.querySelector('.sheet');
-    const y = panel ? panel.scrollTop : 0;
+    const sc = panel ? (panel.querySelector('.sheet-scroll') || panel) : null;
+    const y = sc ? sc.scrollTop : 0;
     const body = $('#sheetBody'); body.replaceChildren(); build(body);
-    requestAnimationFrame(() => requestAnimationFrame(() => { if (panel) panel.scrollTop = y; }));
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (sc) sc.scrollTop = y; }));
   };
 }
 

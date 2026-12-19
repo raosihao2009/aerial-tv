@@ -185,15 +185,15 @@ object AerialSettings {
     val keyVolumeGain: Float get() = if (keyVolumeMuted) 0f else keyVolume / 100f
 
     /**
-     * 动态壁纸(航拍 / 自己的视频)要不要出声。壁纸原本一路静音; 打开时也只放满音量的一成
-     * ([WALLPAPER_SOUND_GAIN]), 避免背景影片盖过直播与界面提示。
+     * 动态壁纸(航拍 / 自己的视频)要不要出声。壁纸原本一路静音; 打开时放满音量的一半
+     * ([WALLPAPER_SOUND_GAIN]), 背景影片不至于盖过直播与界面提示。
      */
     var wallpaperSoundOn by mutableStateOf(false); private set
 
-    /** 壁纸声音增益: 关=0, 开=满音量的十分之一。 */
+    /** 壁纸声音增益: 关=0, 开=满音量的二分之一。 */
     val wallpaperSoundGain: Float get() = if (wallpaperSoundOn) WALLPAPER_SOUND_GAIN else 0f
 
-    const val WALLPAPER_SOUND_GAIN = 0.1f
+    const val WALLPAPER_SOUND_GAIN = 0.5f
 
     const val DAY_MINUTES = 1440
     /** The choices for [photoMinutes]: a day, an hour, 15, 5 and 1 minutes. */
