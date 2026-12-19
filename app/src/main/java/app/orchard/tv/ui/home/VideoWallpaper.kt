@@ -177,6 +177,7 @@ fun VideoWallpaper(
         // from its first frame, not after it (TCL MT5879 showed a turned film squeezed for a moment).
         if (first >= 0) filmShapes[films[first].id]?.let { shape = it }
         return ExoPlayer.Builder(context).build().apply {
+            val exo = this
             // 动态壁纸出声: 关=静音; 开=满音量一半; 构造时按当前开关放开/禁用音频轨, 运行中不再重选。
             // 遮罩彻底揭下前壁纸先静音, 揭下后再恢复音量, 避免遮罩期间漏出壁纸声音。
             volume = if (BootVeil.settled) AerialSettings.wallpaperSoundGain else 0f
@@ -194,7 +195,7 @@ fun VideoWallpaper(
                     showing = isPlaying
                     val audio = currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
                     val audioSel = audio.sumOf { g -> (0 until g.length).count { g.isTrackSelected(it) } }
-                    DiagLog.i("视频壁纸首帧 播放=${isPlaying} pos=${currentPosition} 音轨组=${audio.size} 选中=${audioSel} 音量=${volume}")
+                    DiagLog.i("视频壁纸首帧 播放=${isPlaying} pos=${currentPosition} 音轨组=${audio.size} 选中=${audioSel} 音量=${volume} ${wallpaperTrackInfo(exo)}")
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -531,28 +532,59 @@ private const val SHAPE_SLACK = 0.02f
  * in the app (AerialStream.keyFrameOfFile); null where it cannot be (not MP4, not H.264 or HEVC,
  * no software decoder, a green frame).
  */
-/** 选中视频轨编码/分辨率/码率 + 音频轨选中数, 供壁纸心跳快照对照是否走硬解、音轨是否在位。 */
+/** 选中视频轨编码/分辨率/码率 + 音频轨格式/采样率/声道/码率 + 解码器名, 对照是否走硬解、音轨是否在位、码率是否超盒子吞吐。 */
 private fun wallpaperTrackInfo(p: ExoPlayer): String = runCatching {
-    var vCodec = "?"; var vRes = "?"; var vBr: Int = -1; var aSel = -1
+    var vCodec = "?"; var vRes = "?"; var vBr: Int = -1
+    var aMime = "?"; var aRate = -1; var aCh = -1; var aBr: Int = -1; var aSel = -1
     for (g in p.currentTracks.groups) {
         for (i in 0 until g.length) {
             if (!g.isTrackSelected(i)) continue
             val f = g.getTrackFormat(i)
-            if (g.type == C.TRACK_TYPE_VIDEO) {
-                vCodec = when {
-                    f.sampleMimeType?.contains("hevc") == true || f.sampleMimeType?.contains("h265") == true -> "hevc"
-                    f.sampleMimeType?.contains("av1") == true -> "av1"
-                    else -> "avc"
+            when (g.type) {
+                C.TRACK_TYPE_VIDEO -> {
+                    vCodec = when {
+                        f.sampleMimeType?.contains("hevc") == true || f.sampleMimeType?.contains("h265") == true -> "hevc"
+                        f.sampleMimeType?.contains("av1") == true -> "av1"
+                        else -> "avc"
+                    }
+                    if (f.width > 0 && f.height > 0) vRes = "${f.width}x${f.height}"
+                    vBr = f.bitrate
                 }
-                if (f.width > 0 && f.height > 0) vRes = "${f.width}x${f.height}"
-                vBr = f.bitrate
-            } else if (g.type == C.TRACK_TYPE_AUDIO) {
-                aSel = (0 until g.length).count { g.isTrackSelected(it) }
+                C.TRACK_TYPE_AUDIO -> {
+                    aSel = (0 until g.length).count { g.isTrackSelected(it) }
+                    aMime = when {
+                        f.sampleMimeType?.contains("mp4a") == true -> "aac"
+                        f.sampleMimeType?.contains("opus") == true -> "opus"
+                        f.sampleMimeType?.contains("ac3") == true -> "ac3"
+                        else -> f.sampleMimeType?.substringAfterLast('/') ?: "?"
+                    }
+                    aRate = f.sampleRate
+                    aCh = f.channelCount
+                    aBr = f.bitrate
+                }
             }
         }
     }
-    "codec=$vCodec $vRes br=$vBr 音轨选中=$aSel"
+    val dur = if (p.duration != C.TIME_UNSET) "${p.duration}ms" else "?"
+    "codec=$vCodec $vRes br=$vBr audio=$aMime ${aRate}Hz ${aCh}ch abr=$aBr 选中=$aSel 片长=$dur dec=${decoderLabel(p)}"
 }.getOrElse { "轨信息读取失败: ${it.javaClass.simpleName}" }
+
+/** 反射读 MediaCodecRenderer 的解码器名(OMX=硬解, c2.android=软解); 读不到返回 ?。仅打点用, 全程兜底。 */
+private fun decoderLabel(p: ExoPlayer): String = runCatching {
+    for (i in 0 until p.rendererCount) {
+        val renderer = p.getRenderer(i)
+        var cls: Class<*>? = renderer.javaClass
+        while (cls != null) {
+            for (f in cls.declaredFields) {
+                f.isAccessible = true
+                val v = runCatching { f.get(renderer) }.getOrNull()
+                if (v is String && (v.startsWith("OMX") || v.startsWith("c2."))) return v
+            }
+            cls = cls.superclass
+        }
+    }
+    "?"
+}.getOrElse { "?" }
 
 internal suspend fun keyFrameOfVideo(context: android.content.Context, id: String, atMs: Long, w: Int, h: Int): Pair<Bitmap, Long>? {
     val film = withContext(Dispatchers.IO) { ScreensaverVideos.all(context).firstOrNull { it.id == id } } ?: return null
