@@ -634,6 +634,7 @@ class SplashVeil(context: Context, withVideo: Boolean = true) : FrameLayout(cont
         runCatching { releasePlayer() }
         videoView = null
         BootVeil.revealed = true
+        BootVeil.settled = true
         (parent as? ViewGroup)?.removeView(this)
         onRevealed?.invoke()
     }
@@ -727,6 +728,13 @@ object BootVeil {
     var revealed by mutableStateOf(false)
 
     /**
+     * 遮罩已彻底从画面移除(finishNow 移除 View 之后)。与 [revealed] 不同: revealed 在遮罩
+     * 准备淡出、热启动开场时就会置真, 那时画面仍被盖着; 音量必须等遮罩真正不可见再放开,
+     * 否则开场标志动画期间会漏出壁纸声音。
+     */
+    var settled by mutableStateOf(false)
+
+    /**
      * 开机时 Activity 会先后建两次(先解锁前那次只铺一张图, 解锁后再真正启动), 所以不能靠
      * savedInstanceState 判断要不要盖开屏 —— 看这个标志: 还没显示过桌面就盖。
      */
@@ -737,6 +745,7 @@ object BootVeil {
         veil = v
         armed = false
         signaled = false
+        settled = false
         generation++
     }
 

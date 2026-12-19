@@ -138,11 +138,11 @@ fun VideoWallpaper(
         idle = true
     }
     // 壁纸出声开关运行中切换: 只同步已在播播放器的增益; 音频轨放开/禁用在 open() 构造时定一次,
-    // 运行中不重选轨道(低性能盒子上重连音频轨会导致声音断续、主线程卡顿)。遮罩未揭前保持静音。
-    LaunchedEffect(AerialSettings.wallpaperSoundOn, BootVeil.revealed) {
+    // 运行中不重选轨道(低性能盒子上重连音频轨会导致声音断续、主线程卡顿)。遮罩彻底揭下前保持静音。
+    LaunchedEffect(AerialSettings.wallpaperSoundOn, BootVeil.settled) {
         player?.let { p ->
-            p.volume = if (BootVeil.revealed) AerialSettings.wallpaperSoundGain else 0f
-            DiagLog.i("视频壁纸声音切换 声音=${AerialSettings.wallpaperSoundOn} 揭幕=${BootVeil.revealed} 音量=${p.volume}")
+            p.volume = if (BootVeil.settled) AerialSettings.wallpaperSoundGain else 0f
+            DiagLog.i("视频壁纸声音切换 声音=${AerialSettings.wallpaperSoundOn} 揭幕=${BootVeil.settled} 音量=${p.volume}")
         }
     }
     // 不跟开屏抢: 视频壁纸照常起播(它得在揭开时就已经有画面, 否则揭开后是一片黑 SurfaceView),
@@ -175,8 +175,8 @@ fun VideoWallpaper(
         if (first >= 0) filmShapes[films[first].id]?.let { shape = it }
         return ExoPlayer.Builder(context).build().apply {
             // 动态壁纸出声: 关=静音; 开=满音量一半; 构造时按当前开关放开/禁用音频轨, 运行中不再重选。
-            // 开屏遮罩未揭前壁纸先静音, 揭开后再恢复音量, 避免遮罩期间漏出壁纸声音。
-            volume = if (BootVeil.revealed) AerialSettings.wallpaperSoundGain else 0f
+            // 遮罩彻底揭下前壁纸先静音, 揭下后再恢复音量, 避免遮罩期间漏出壁纸声音。
+            volume = if (BootVeil.settled) AerialSettings.wallpaperSoundGain else 0f
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !AerialSettings.wallpaperSoundOn).build()
             repeatMode = Player.REPEAT_MODE_ALL
@@ -411,11 +411,10 @@ fun VideoWallpaper(
             release()
         }
     }
-    // 开屏遮罩揭开: 停滞的影片接着走(此前只渲了第一帧), 并把遮罩期间压到 0 的音量恢复。
+    // 开屏遮罩揭开: 停滞的影片接着走(此前只渲了第一帧); 音量由上面 settled 段在遮罩真正移除后恢复。
     LaunchedEffect(BootVeil.revealed) {
         if (BootVeil.revealed) player?.let { p ->
             if (p.playWhenReady.not()) p.playWhenReady = true
-            p.volume = AerialSettings.wallpaperSoundGain
         }
     }
     LaunchedEffect(keep) {
