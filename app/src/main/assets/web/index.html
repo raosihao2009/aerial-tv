@@ -1015,7 +1015,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1557;
+const PAGE_VER = 1558;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -1221,6 +1221,7 @@ function wpById(id) { return (state.wallpapers || []).find(x => x.id === id); }
 // 壁纸视频: 原生 poster 占位 + 封面覆盖层双保险, 盖住起播前的原生灰底/播放三角, 出帧后撤层(复用直播 stage-poster 思路)。
 function wpMountVideo(container, w, sizeBytes) {
   const v = el('video');
+  v.dataset.wp = w.id;
   v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto'; v.controls = false;
   v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
   // 原生 poster 与视频同渲染管线, 未出帧时直接画封面、不画三角; 独立覆盖层再兜一道。
@@ -4596,16 +4597,22 @@ function wpCatOf(kind) {
 function renderWallpapers() {
   const hero = $('#hero');
   if (hero) {
-    hero.querySelectorAll('img,video,.wp-poster').forEach(n => n.remove());
     const sel = state.selected || '';
     const selW = wpById(sel) || { id: sel };
-    // 用户视频(单片或合集轮播): 大图内嵌本机 mp4, 静音循环自动播放, 封面帧盖住首帧解码前的占位; 其余(航拍 / 照片 / 每日 / 内置)取高清静态帧。
-    if (sel.startsWith('video:') || sel === 'videos:mine') {
-      wpMountVideo(hero, selW, selW.size);
-    } else {
-      const img = el('img'); img.id = 'heroImg'; img.alt = '';
-      wpImg(img, wpThumbUrl(selW, true), false);
-      hero.insertBefore(img, hero.firstChild);
+    const wantVideo = sel.startsWith('video:') || sel === 'videos:mine';
+    // 轮询刷新打断正在播的预览: 选中壁纸 id 与类型未变时复用 hero 现有媒体元素, 不销毁重建, 避免回到第一帧; 切壁纸才重建。
+    const cur = hero.querySelector('video[data-wp], img[data-wp]');
+    const keep = !!cur && cur.dataset.wp === sel && ((wantVideo && cur.tagName === 'VIDEO') || (!wantVideo && cur.tagName === 'IMG'));
+    if (!keep) {
+      hero.querySelectorAll('img,video,.wp-poster').forEach(n => n.remove());
+      // 用户视频(单片或合集轮播): 大图内嵌本机 mp4, 静音循环自动播放, 封面帧盖住首帧解码前的占位; 其余(航拍 / 照片 / 每日 / 内置)取高清静态帧。
+      if (wantVideo) {
+        wpMountVideo(hero, selW, selW.size);
+      } else {
+        const img = el('img'); img.id = 'heroImg'; img.alt = ''; img.dataset.wp = sel;
+        wpImg(img, wpThumbUrl(selW, true), false);
+        hero.insertBefore(img, hero.firstChild);
+      }
     }
     // 壁纸声音开关: 挂在壁纸标题行右侧(直播顶部同款横排胶囊, 蓝色描边浅底), 仅动态壁纸(航拍/自己的视频/合集轮播)显示; 只回写电视端偏好, 手机预览自身仍静音。
     const wpHead = $('#wpHead');
