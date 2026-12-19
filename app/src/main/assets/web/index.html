@@ -413,14 +413,16 @@
   .wp-poster { position: absolute; inset: 0; z-index: 1; display: block; background: var(--fill); transition: opacity .2s; }
   .wp-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .wp-poster.off { opacity: 0; pointer-events: none; }
-  /* 壁纸声音角标按钮: 压在主界面大预览右上角, 无底色; 横排: 图标 + 单行"壁纸声音（TV）"。 */
+  /* 壁纸声音按钮: 挂在壁纸标题行右侧, 白底圆角常用按钮(与「立即开始」同款), 不再压在大预览画面上。 */
   .wp-sound-btn {
-    position: absolute; top: 10px; right: 10px; z-index: 2;
-    display: flex; flex-direction: row; align-items: center; gap: 6px; padding: 6px 8px;
-    border: 0; cursor: pointer; background: transparent; color: #fff;
+    appearance: none; border: 0; border-radius: 10px; background: var(--card); color: var(--tint);
+    display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; font-size: 14px; font-weight: 600;
+    flex: none; margin-left: auto; cursor: pointer;
+    box-shadow: inset 0 0 0 .5px rgba(60,60,67,.10), 0 1px 2px rgba(0,0,0,.05), 0 2px 6px rgba(0,0,0,.06);
   }
+  .wp-sound-btn:active { background: var(--fill); box-shadow: none; }
   .wp-sound-btn svg { width: 18px; height: 18px; flex: none; }
-  .wp-sound-btn .wp-sound-lines { font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; }
+  .wp-sound-btn .wp-sound-lines { font-size: 14px; font-weight: 600; line-height: 1; white-space: nowrap; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
   /* 壁纸卡片带: 横滑视口贯通到屏边(外层 wrap 负 margin 抵消 main 的 16px padding)。
      首尾内缩不放在容器 padding / 前置 spacer / 首项 margin 上——该 WebView 初始布局会裁掉
@@ -645,7 +647,7 @@
   .live-card .phead .live-meta { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
   .live-card .phead .leave-live {
     display: inline-flex; align-items: center; font-size: 12px; font-weight: 500; color: var(--secondary);
-    padding: 3px 10px; border-radius: 10px; background: var(--fill); border: 1px solid var(--sep);
+    padding: 2px 9px; border-radius: 10px; background: var(--fill); border: 1px solid var(--sep);
     white-space: nowrap; cursor: pointer;
   }
   .live-card .phead .leave-live:active { opacity: .7; }
@@ -656,6 +658,8 @@
     border: 1px solid var(--sep); max-width: 170px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
+  .live-card .phead .stage-name-tap { cursor: pointer; }
+  .live-card .phead .stage-name-tap:active { opacity: .7; }
   /* 取流模式小标签: 浅灰底 + 细描边, 只用描边/文字色区分, 不做整块填充。手机自取=琥珀, 电视直给=绿。 */
   .live-card .phead .stage-name.src-local { color: #8a6d00; background: rgba(255,214,10,.12); border-color: rgba(196,160,20,.45); }
   .live-card .phead .stage-name.src-shared { color: #1f8a3d; background: rgba(52,199,89,.10); border-color: rgba(52,199,89,.40); }
@@ -1015,7 +1019,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1553;
+const PAGE_VER = 1555;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3931,6 +3935,14 @@ function renderLive() {
     stageName.prepend(liveDot);
     liveNameEl = stageName;
     paintLiveSourceMode();
+    // 右侧直播间名称标签: 点击打开该直播卡片详情页(改名/换图标/隐藏/配置地址)。
+    if (playingSrc) {
+      stageName.classList.add('stage-name-tap');
+      stageName.onclick = e => {
+        e.stopPropagation();
+        liveSheet(playingSrc);
+      };
+    }
     const leaveBtn = el('button', 'leave-live'); leaveBtn.type = 'button';
     leaveBtn.textContent = t('leave_live');
     leaveBtn.onclick = e => {
@@ -4599,10 +4611,11 @@ function renderWallpapers() {
       wpImg(img, wpThumbUrl(selW, true), false);
       hero.insertBefore(img, hero.firstChild);
     }
-    // 主界面大预览右上角的壁纸声音开关: 仅动态壁纸(航拍/自己的视频/合集轮播)显示; 只回写电视端偏好, 手机预览自身仍静音。
-    hero.querySelectorAll('.wp-sound-btn').forEach(n => n.remove());
-    const sndOnHero = selW.kind === 'live' || sel.startsWith('video:') || sel === 'videos:mine';
-    if (sndOnHero) {
+    // 壁纸声音开关: 挂在壁纸标题行右侧(常用白底按钮), 仅动态壁纸(航拍/自己的视频/合集轮播)显示; 只回写电视端偏好, 手机预览自身仍静音。
+    const wpHead = $('#wpHead');
+    wpHead && wpHead.querySelectorAll('.wp-sound-btn').forEach(n => n.remove());
+    const sndOnHead = selW.kind === 'live' || sel.startsWith('video:') || sel === 'videos:mine';
+    if (sndOnHead && wpHead) {
       let soundOn = !!(state && state.wallpaperSoundOn);
       const sndBtn = el('button', 'wp-sound-btn'); sndBtn.type = 'button';
       const sndIcon = el('span');
@@ -4617,7 +4630,7 @@ function renderWallpapers() {
         dmPostSetting('wallpaperSoundOn', soundOn ? '1' : '0');
         syncSnd();
       };
-      hero.appendChild(sndBtn);
+      wpHead.appendChild(sndBtn);
     }
   }
   $('#heroTitle').textContent = titleOf(state.selected);

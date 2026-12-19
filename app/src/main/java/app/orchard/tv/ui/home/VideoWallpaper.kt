@@ -137,12 +137,11 @@ fun VideoWallpaper(
         delay(START_AFTER_MS)
         idle = true
     }
-    // 壁纸出声开关运行中切换: 同步已在播播放器的增益, 并实时放开/禁用音频轨(不必重建播放器)。
+    // 壁纸出声开关运行中切换: 只同步已在播播放器的增益; 音频轨放开/禁用在 open() 构造时定一次,
+    // 运行中不重选轨道(低性能盒子上重连音频轨会导致声音断续、主线程卡顿)。
     LaunchedEffect(AerialSettings.wallpaperSoundOn) {
         player?.let { p ->
             p.volume = AerialSettings.wallpaperSoundGain
-            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !AerialSettings.wallpaperSoundOn).build()
         }
     }
     // 不跟开屏抢: 视频壁纸照常起播(它得在揭开时就已经有画面, 否则揭开后是一片黑 SurfaceView),
@@ -174,7 +173,7 @@ fun VideoWallpaper(
         // from its first frame, not after it (TCL MT5879 showed a turned film squeezed for a moment).
         if (first >= 0) filmShapes[films[first].id]?.let { shape = it }
         return ExoPlayer.Builder(context).build().apply {
-            // 动态壁纸出声: 关=静音; 开=满音量一成, 并放开原本被禁用的音频轨。
+            // 动态壁纸出声: 关=静音; 开=满音量一半; 构造时按当前开关放开/禁用音频轨, 运行中不再重选。
             volume = AerialSettings.wallpaperSoundGain
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !AerialSettings.wallpaperSoundOn).build()
