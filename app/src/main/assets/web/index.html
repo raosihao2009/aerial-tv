@@ -1218,14 +1218,26 @@ function wpVideo(video, url, sizeBytes) {
 // 壁纸对象按 id 查找(聚合卡 rotate/合集不在列表里, 返回 null)。
 function wpById(id) { return (state.wallpapers || []).find(x => x.id === id); }
 
+// 合集成员: 按 videoOrder 顺序解析出对应 wallpaper 对象; 不足两张返回 null(按单片处理)。
+function wpCollectionMembers(w) {
+  if (w.id !== 'videos:mine') return null;
+  const byId = {}; (state.wallpapers || []).forEach(x => { byId[x.id] = x; });
+  const members = (state.videoOrder || []).map(id => byId[id]).filter(Boolean);
+  return members.length >= 2 ? members : null;
+}
+
 // 壁纸视频: 原生 poster 占位 + 封面覆盖层双保险, 盖住起播前的原生灰底/播放三角, 出帧后撤层(复用直播 stage-poster 思路)。
+// 合集聚合卡按 videoOrder 成员在前端自行轮播(ended 切下一片); 单片维持静音循环。
 function wpMountVideo(container, w, sizeBytes) {
+  const members = wpCollectionMembers(w);
   const v = el('video');
   v.dataset.wp = w.id;
-  v.muted = true; v.loop = true; v.autoplay = true; v.preload = 'auto'; v.controls = false;
+  v.muted = true; v.autoplay = true; v.preload = 'auto'; v.controls = false;
+  v.loop = !members;
   v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+  const first = members ? members[0] : w;
   // 原生 poster 与视频同渲染管线, 未出帧时直接画封面、不画三角; 独立覆盖层再兜一道。
-  const posterUrl = wpThumbUrl(w, true);
+  const posterUrl = wpThumbUrl(first, true);
   try { v.poster = posterUrl; } catch (e) {}
   const poster = el('div', 'wp-poster');
   const pimg = el('img'); pimg.alt = ''; pimg.draggable = false;
@@ -1237,7 +1249,18 @@ function wpMountVideo(container, w, sizeBytes) {
   v.addEventListener('playing', clear);
   v.addEventListener('canplay', () => { if (v.videoWidth > 0) clear(); });
   v.addEventListener('loadeddata', () => { if (v.videoWidth > 0) clear(); });
-  wpVideo(v, wpVideoUrl(w), sizeBytes);
+  if (members) {
+    let cur = 0;
+    const loadMember = idx => {
+      cur = idx;
+      const m = members[idx];
+      wpVideo(v, wpVideoUrl(m), m.size);
+    };
+    v.addEventListener('ended', () => loadMember((cur + 1) % members.length));
+    loadMember(0);
+  } else {
+    wpVideo(v, wpVideoUrl(w), sizeBytes);
+  }
   return v;
 }
 // 拼 thumb 地址: 大图带 w/h, 任意尺寸都挂源图 stamp 破缓存。
@@ -2848,7 +2871,11 @@ function dmAreaFraction() {
 }
 function dmPostSetting(key, value) {
   const fd = new URLSearchParams({ key: key, value: value, on: value === '1' ? '1' : '0' });
-  fetch(base + 'api/setting', { method: 'POST', body: fd });
+  // 响应体是全量 state: 把该键规范值回写本地, 否则弹窗重开读到旧快照(表现为设置没存上); 不 take/整表重建, 避免打断滑块拖拽。
+  fetch(base + 'api/setting', { method: 'POST', body: fd })
+    .then(r => r.json())
+    .then(s => { if (s && state && s[key] != null) state[key] = s[key]; })
+    .catch(() => {});
 }
 /* 弹幕设置弹层: 每项一张气泡卡(标题在上、滑块在下, 左图标/中滑块/右参数), 静态弹幕用个性化分段按钮, 口径对齐电视端。 */
 function openDmSettings() {
