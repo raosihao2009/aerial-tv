@@ -413,16 +413,11 @@
   .wp-poster { position: absolute; inset: 0; z-index: 1; display: block; background: var(--fill); transition: opacity .2s; }
   .wp-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .wp-poster.off { opacity: 0; pointer-events: none; }
-  /* 壁纸声音按钮: 挂在壁纸标题行右侧, 白底圆角常用按钮(与「立即开始」同款), 不再压在大预览画面上。 */
-  .wp-sound-btn {
-    appearance: none; border: 0; border-radius: 10px; background: var(--card); color: var(--tint);
-    display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; font-size: 14px; font-weight: 600;
-    flex: none; margin-left: auto; cursor: pointer;
-    box-shadow: inset 0 0 0 .5px rgba(60,60,67,.10), 0 1px 2px rgba(0,0,0,.05), 0 2px 6px rgba(0,0,0,.06);
-  }
-  .wp-sound-btn:active { background: var(--fill); box-shadow: none; }
-  .wp-sound-btn svg { width: 18px; height: 18px; flex: none; }
-  .wp-sound-btn .wp-sound-lines { font-size: 14px; font-weight: 600; line-height: 1; white-space: nowrap; }
+  /* 壁纸声音按钮: 挂在壁纸标题行右侧, 与直播顶部「离开直播 / 直播名」同款横排胶囊, 蓝色描边浅底。 */
+  .wp-sound { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border: 1px solid rgba(0,122,255,.40); border-radius: 10px; background: rgba(0,122,255,.10); color: var(--tint); font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+  .wp-sound:active { opacity: .7; }
+  .wp-sound svg { width: 16px; height: 16px; flex: none; }
+  .wp-sound .wp-sound-label { font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; }
   /* Cells start at the top: a button centres its content, so a tile without a caption sat lower than its neighbour. */
   /* 壁纸卡片带: 横滑视口贯通到屏边(外层 wrap 负 margin 抵消 main 的 16px padding)。
      首尾内缩不放在容器 padding / 前置 spacer / 首项 margin 上——该 WebView 初始布局会裁掉
@@ -1019,7 +1014,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1555;
+const PAGE_VER = 1556;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -4611,18 +4606,18 @@ function renderWallpapers() {
       wpImg(img, wpThumbUrl(selW, true), false);
       hero.insertBefore(img, hero.firstChild);
     }
-    // 壁纸声音开关: 挂在壁纸标题行右侧(常用白底按钮), 仅动态壁纸(航拍/自己的视频/合集轮播)显示; 只回写电视端偏好, 手机预览自身仍静音。
+    // 壁纸声音开关: 挂在壁纸标题行右侧(直播顶部同款横排胶囊, 蓝色描边浅底), 仅动态壁纸(航拍/自己的视频/合集轮播)显示; 只回写电视端偏好, 手机预览自身仍静音。
     const wpHead = $('#wpHead');
-    wpHead && wpHead.querySelectorAll('.wp-sound-btn').forEach(n => n.remove());
+    wpHead && wpHead.querySelectorAll('.wp-sound').forEach(n => n.remove());
     const sndOnHead = selW.kind === 'live' || sel.startsWith('video:') || sel === 'videos:mine';
     if (sndOnHead && wpHead) {
       let soundOn = !!(state && state.wallpaperSoundOn);
-      const sndBtn = el('button', 'wp-sound-btn'); sndBtn.type = 'button';
+      const sndBtn = el('button', 'wp-sound'); sndBtn.type = 'button';
       const sndIcon = el('span');
-      const sndLines = el('span', 'wp-sound-lines', '壁纸声音（TV）');
+      const sndLabel = el('span', 'wp-sound-label', '壁纸声音（TV）');
       const syncSnd = () => { sndIcon.innerHTML = soundOn ? LIVE_SVG_SOUND : LIVE_SVG_MUTE; };
       syncSnd();
-      sndBtn.append(sndIcon, sndLines);
+      sndBtn.append(sndIcon, sndLabel);
       sndBtn.onclick = e => {
         e.stopPropagation();
         soundOn = !soundOn;
