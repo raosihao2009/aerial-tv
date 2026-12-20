@@ -73,6 +73,9 @@ object FilmOptimizer {
                 if (films.isEmpty()) return@runCatching
                 val counts = films.count { ScreensaverVideos.info(app, it.id)?.optBoolean("opt_skip", false) != true }
                 DiagLog.i("视频降档迁移: 片库 ${films.size} 片, 待核 $counts 片, 档位 ${profile(app).let { "${it.maxLong}p/${it.bitrate / 1000}kbps" }}")
+                // 无条件列一遍本机 AVC 编码器: 失败片被 opt_skip 后不再走转码, 不能只在转码失败时才 dump,
+                // 否则黑盒子上有没有软编、上限画幅、是否支持 surface 永远采不到。
+                dumpEncoders()
                 films.forEach { enqueue(app, it.id) }
             }.onFailure { DiagLog.e("视频降档迁移失败", it) }
         }.apply { name = "film-migrate"; isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
@@ -120,11 +123,10 @@ object FilmOptimizer {
         var w = info.optInt("w", 0)
         var h = info.optInt("h", 0)
         var br = info.optInt("br", 0)
-        if (w <= 0 || h <= 0) {
+        if (w <= 0 || h <= 0 || br <= 0) {
             val facts = facts(film) ?: return
-            w = facts.first
-            h = facts.second
-            br = facts.third
+            if (w <= 0 || h <= 0) { w = facts.first; h = facts.second }
+            if (br <= 0) br = facts.third
             info.put("w", w).put("h", h).put("br", br)
             ScreensaverVideos.saveInfo(app, id, info)
         }
@@ -133,13 +135,15 @@ object FilmOptimizer {
         if (!overBudget && !force) return
 
         val durationMs = durationOf(film)
-        val (tw, th) = fit(w, h, p.maxLong)
-        val outBr = if (force) {
-            // 已经在本机档位内却还是解码掉队: 码率再让一档(取当前一半, 不低于 3 Mbps)。
-            minOf(bitrateFor(w, h, br, tw, th, p.bitrate).toLong(), maxOf(3_000_000L, (br / 2).toLong())).toInt()
-        } else {
-            bitrateFor(w, h, br, tw, th, p.bitrate)
+        val target = pickTarget(w, h, br, p, force)
+        if (target == null) {
+            DiagLog.i("视频降档失败 $id: 本机没有能编对应画幅的 H.264 编码器")
+            fail(app, id, info)
+            return
         }
+        val tw = target.tw
+        val th = target.th
+        val outBr = target.br
         val expect = (outBr / 8L) * (durationMs / 1000).coerceAtLeast(1) + 8L * 1024 * 1024
         if (dir.usableSpace < expect + 128L * 1024 * 1024) {
             DiagLog.i("视频降档跳过 $id: 空间不足(需约 ${expect / (1 shl 20)}MB, 可用 ${dir.usableSpace / (1 shl 20)}MB)")
@@ -153,7 +157,7 @@ object FilmOptimizer {
         val started = SystemClock.elapsedRealtime()
         val dst = File(dir, "video.opt.mp4")
         dst.delete()
-        val reason = transcode(film, dst, tw, th, outBr, p.fps)
+        val reason = transcode(film, dst, tw, th, outBr, p.fps, target.enc)
         if (reason != null) {
             dst.delete()
             DiagLog.i("视频降档失败 $id: $reason (${SystemClock.elapsedRealtime() - started}ms)")
@@ -285,7 +289,7 @@ object FilmOptimizer {
      * 解码 → 编码器 surface（缩放在这里发生）→ 硬编 H.264 → muxer。成功返回 null, 失败返回原因。
      * 音轨 AAC 原样搬；别的编码在进来之前就被挡掉了（不牺牲声音）。
      */
-    private fun transcode(src: File, dst: File, tw: Int, th: Int, bitrate: Int, fps: Int): String? {
+    private fun transcode(src: File, dst: File, tw: Int, th: Int, bitrate: Int, fps: Int, encInfo: MediaCodecInfo): String? {
         val cleanup = ArrayList<() -> Unit>()
         var muxer: MediaMuxer? = null
         var muxerStarted = false
@@ -320,7 +324,6 @@ object FilmOptimizer {
             }
             if (aTrack < 0 && otherAudio != null) return "音轨 $otherAudio 不能直拷"
 
-            val encInfo = pickEncoder(tw, th) ?: run { dumpEncoders(); return "本机没有能编 ${tw}x${th} 的 H.264 编码器" }
             val enc = MediaCodec.createByCodecName(encInfo.name)
             cleanup += { runCatching { enc.stop() }; runCatching { enc.release() } }
             val dec = MediaCodec.createDecoderByType(vMime)
@@ -474,6 +477,24 @@ object FilmOptimizer {
         fun soft(name: String) = name.startsWith("OMX.google.") || name.startsWith("c2.android.") || name.startsWith("c2.google.")
         val ok = infos.filter { usable(it) }
         return ok.firstOrNull { !soft(it.name) } ?: ok.firstOrNull()
+    }
+
+    private data class Target(val enc: MediaCodecInfo, val tw: Int, val th: Int, val br: Int)
+
+    /** 由大到小试目标长边, 挑一个本机编码器支持的画幅; 都不支持返回 null。 */
+    private fun pickTarget(w: Int, h: Int, br: Int, p: Profile, force: Boolean): Target? {
+        val ladder = listOf(p.maxLong, 1280, 854, 640)
+        for (long in ladder) {
+            val (tw, th) = fit(w, h, long)
+            val enc = pickEncoder(tw, th) ?: continue
+            val outBr = if (force) {
+                minOf(bitrateFor(w, h, br, tw, th, p.bitrate).toLong(), maxOf(3_000_000L, (br / 2).toLong())).toInt()
+            } else {
+                bitrateFor(w, h, br, tw, th, p.bitrate)
+            }
+            return Target(enc, tw, th, outBr)
+        }
+        return null
     }
 
     /** 列一遍本机 AVC 编码器与上限画幅: 转码失败时落日志, 便于判断是否有软编/可压更小档。 */

@@ -72,6 +72,10 @@ class PhoneServer private constructor(private val context: Context, private val 
     @Volatile var isSecure = false
     // 内置直播图标解码压缩后的字节缓存: 固定资源, 只在首次解码压缩一次, 之后直出字节, 免得每次进直播网格都重复解码。
     private val liveIconCache = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    // 卡片封面压缩字节缓存: 同一渲染结果重复请求不再重复解码/裁剪/JPEG 编码; LRU 淘汰, 上限 48 张。
+    private val tileCache = java.util.Collections.synchronizedMap(LinkedHashMap<String, ByteArray>(48, 0.75f, true))
+    // HD 大图(手机 hero)压缩字节缓存: 大帧解码最贵, 同一会话内重复进 hero 不再重新抽帧; 上限 3 张。
+    private val thumbHDCache = java.util.Collections.synchronizedMap(LinkedHashMap<String, ByteArray>(3, 0.75f, true))
     // 上一次报上来的手机页版本: 同版本只记一条, 免得每 1.5 秒的轮询都把日志刷满。
     @Volatile private var lastPageVersion = -1
     var httpsError: String? = null
@@ -1091,11 +1095,17 @@ class PhoneServer private constructor(private val context: Context, private val 
     private fun tile(pkg: String, own: Boolean = false, previewCustom: Boolean = false): Response {
         val tileStart = SystemClock.elapsedRealtime()
         val app = (AppCatalog.pinnedSources + AppCatalog.loaded + AppCatalog.folders).firstOrNull { it.key == pkg } ?: return text(Response.Status.NOT_FOUND, "")
-        // An upload or a pick replies before Home's asynchronous reload has finished. Draw from the
-        // saved picture or the pick directly, so the phone cannot cache the old tile under the new
-        // versioned URL (a library pick showed the previous picture until the next change).
         val isApp = app.source == null && app.folder == null
         val library = isApp && !own && IconLibrary.has(pkg)
+        // 缓存键带上 art 哈希与自定义/图标库 stamp: 换图后 stamp 变, 旧条目自然失效。
+        val artStamp = app.art.hashCode()
+        val imgStamp = CustomIcons.stamp(pkg) + IconLibrary.stamp(pkg)
+        val tileKey = "$pkg|$own|$previewCustom|$artStamp|$imgStamp"
+        tileCache[tileKey]?.let { cached ->
+            return newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(cached), cached.size.toLong()).apply {
+                addHeader("Cache-Control", "max-age=300")
+            }
+        }
         val picked = when {
             own || !isApp -> null
             previewCustom -> CustomIcons.loadSaved(pkg)
@@ -1113,6 +1123,10 @@ class PhoneServer private constructor(private val context: Context, private val 
         bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
         bmp.recycle()
         val bytes = out.toByteArray()
+        synchronized(tileCache) {
+            tileCache[tileKey] = bytes
+            while (tileCache.size > 48) tileCache.remove(tileCache.keys.first())
+        }
         val tileMs = SystemClock.elapsedRealtime() - tileStart
         if (tileMs > 100) DiagLog.i("手机 tile 慢 ${pkg} 源=${if (picked != null) "img" else "flatten"} ${tileMs}ms ${bytes.size}B")
         return newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(bytes), bytes.size.toLong()).apply {
@@ -1208,11 +1222,21 @@ class PhoneServer private constructor(private val context: Context, private val 
         val w = params?.get("w")?.firstOrNull()?.toIntOrNull()
         val h = params?.get("h")?.firstOrNull()?.toIntOrNull()
         val hd = w != null && h != null
+        val hdKey = if (hd) "$id|$w|$h|${Wallpapers.pictureVersion}" else null
+        if (hdKey != null) thumbHDCache[hdKey]?.let { cached ->
+            return newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(cached), cached.size.toLong()).apply {
+                addHeader("Cache-Control", "max-age=600")
+            }
+        }
         val bmp = (if (hd) Wallpapers.thumbHD(id, w, h) else Wallpapers.thumbnail(id))
             ?: return text(Response.Status.NOT_FOUND, "")
         val out = ByteArrayOutputStream()
         bmp.compress(Bitmap.CompressFormat.JPEG, 88, out)
         val bytes = out.toByteArray()
+        if (hdKey != null) synchronized(thumbHDCache) {
+            thumbHDCache[hdKey] = bytes
+            while (thumbHDCache.size > 3) thumbHDCache.remove(thumbHDCache.keys.first())
+        }
         val thumbMs = SystemClock.elapsedRealtime() - thumbStart
         if (thumbMs > 100) DiagLog.i("手机 thumb 慢 $id ${if (hd) "HD ${w}x${h}" else "thumb"} ${thumbMs}ms ${bytes.size}B")
         return newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(bytes), bytes.size.toLong()).apply {
