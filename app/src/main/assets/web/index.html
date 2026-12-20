@@ -710,6 +710,7 @@
   .lbadge.live { background: #007AFF; }
   .lbadge.onair { background: #34C759; }
   .lbadge.off { background: #FF3B30; }
+  .lbadge.loading { background: #FFD60A; color: #000; }
   .atile:active .tpic { transform: scale(.95); }
   .agrid.sorting .atile:not(.lift) { transition: transform .26s var(--ease-out); }
   .atile.lift { z-index: 3; cursor: grabbing; }
@@ -744,6 +745,7 @@
   .live-badge.live { background: #007AFF; }
   .live-badge.onair { background: #34C759; }
   .live-badge.off { background: #FF3B30; }
+  .live-badge.loading { background: #FFD60A; color: #000; }
   .libgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-height: 52vh; overflow-y: auto; padding: 2px; }
   .libpic { padding: 0; border: 0; background: var(--fill); border-radius: 6px; overflow: hidden; aspect-ratio: 16 / 9; }
   .libpic img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -1030,7 +1032,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1581;
+const PAGE_VER = 1582;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -4401,7 +4403,9 @@ function renderLive() {
   grid.style.setProperty('--cols', homeCols());
   grid.onselectstart = e => e.preventDefault();
   grid.addEventListener('contextmenu', e => e.preventDefault());
-  const gridFocusId = state.focusLiveId || '';
+  // 切源加载期(待挂起目标还没就绪提交): 描边与角标跟随 pending 目标, 不留旧焦点/旧在看源上。
+  const gridPendingId = switching ? pendingId : '';
+  const gridFocusId = gridPendingId || state.focusLiveId || '';
   const gridReadyId = state.readyLiveId || '';
   // 先把这一排所有图标 URL 一次性预取进缓存, 渲染时浏览器并行从缓存取, 不再一张张先后冒出来。
   // URL 只按直播源 id, 不用时间戳; 预热和下面的 img.src 必须是同一串, 否则预热不命中。
@@ -4418,13 +4422,17 @@ function renderLive() {
       pic.appendChild(img);
     }
     tile.append(pic, el('span', 'n', s.name));
-    // 状态角标落在名称下方: 当前在看=蓝「直播中」, 已开播=绿「已开播」, 未开播=红「未开播」; 非 B 站流/未知状态不标。
+    // 状态角标: 加载中=黄黑字, 当前在看=蓝「直播中」, 已开播=绿「已开播」, 未开播=红「未开播」; 非 B 站流/未知状态不标。
     const focused = gridFocusId === s.id;
     const watching = gridReadyId === s.id;
+    const loading = gridPendingId === s.id;
     if (focused) tile.classList.add('focused');
-    if (s.bili !== false && s.status !== 0) {
-      const bcls = s.status === 2 ? 'off' : watching ? 'live' : 'onair';
-      const btxt = s.status === 2 ? t('live_off') : watching ? t('live_on') : t('live_onair');
+    if (loading || (s.bili !== false && s.status !== 0)) {
+      let bcls, btxt;
+      if (loading) { bcls = 'loading'; btxt = '加载中'; }
+      else if (watching) { bcls = 'live'; btxt = t('live_on'); }
+      else if (s.status === 2) { bcls = 'off'; btxt = t('live_off'); }
+      else { bcls = 'onair'; btxt = t('live_onair'); }
       tile.appendChild(el('span', 'lbadge ' + bcls, btxt));
     }
     grid.appendChild(tile);
@@ -4597,12 +4605,13 @@ function liveSheet(s) {
     const paintBadge = () => {
       if (!badge) return;
       const watching = state && state.readyLiveId === s.id;
-      const cls = s.status === 2 ? 'off' : watching ? 'live' : 'onair';
-      const txt = s.status === 2 ? t('live_off') : watching ? t('live_on') : t('live_onair');
+      const loading = !!(state && state.pendingLiveId && state.pendingLiveId === s.id);
+      const cls = loading ? 'loading' : s.status === 2 ? 'off' : watching ? 'live' : 'onair';
+      const txt = loading ? '加载中' : s.status === 2 ? t('live_off') : watching ? t('live_on') : t('live_onair');
       badge.className = 'live-badge ' + cls;
       badge.textContent = txt;
     };
-    if (s.bili !== false && s.status !== 0) {
+    if ((state && state.pendingLiveId === s.id) || (s.bili !== false && s.status !== 0)) {
       badge = el('span', 'live-badge');
       pic.appendChild(badge); paintBadge();
     }
@@ -7294,14 +7303,14 @@ function syncFocusClasses() {
     });
   });
 }
-let lastFocusAppKey = '', lastFocusLiveId = '', lastReadyLiveId = '';
+let lastFocusAppKey = '', lastFocusLiveId = '', lastReadyLiveId = '', lastPendingLiveId = '';
 async function pollFocusKeys() {
   try {
     const f = await api('api/focus-keys');
-    const ak = f.focusAppKey || '', lk = f.focusLiveId || '', rk = f.readyLiveId || '';
-    if (ak === lastFocusAppKey && lk === lastFocusLiveId && rk === lastReadyLiveId) return;
-    lastFocusAppKey = ak; lastFocusLiveId = lk; lastReadyLiveId = rk;
-    if (state) { state.focusAppKey = ak; state.focusLiveId = lk; state.readyLiveId = rk; }
+    const ak = f.focusAppKey || '', lk = f.focusLiveId || '', rk = f.readyLiveId || '', pk = f.pendingLiveId || '';
+    if (ak === lastFocusAppKey && lk === lastFocusLiveId && rk === lastReadyLiveId && pk === lastPendingLiveId) return;
+    lastFocusAppKey = ak; lastFocusLiveId = lk; lastReadyLiveId = rk; lastPendingLiveId = pk;
+    if (state) { state.focusAppKey = ak; state.focusLiveId = lk; state.readyLiveId = rk; state.pendingLiveId = pk; }
     syncFocusClasses();
     render();
   } catch (e) {}

@@ -138,6 +138,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                 path == "/api/focus-keys" -> json(JSONObject()
                     .put("focusAppKey", HomeViewModel.instance?.focusedAppKey ?: "")
                     .put("focusLiveId", HomeViewModel.instance?.focusedLiveId ?: "")
+                    .put("pendingLiveId", HomeViewModel.instance?.pendingLiveSourceId ?: "")
                     .put("readyLiveId", if (HomeViewModel.instance?.liveActuallyPlaying == true) HomeViewModel.instance?.currentLiveSourceId ?: "" else "")
                 )
                 // 手机端「更多」: 默认把内容回到页面里显示, 带 download=1 才作为附件下载。
