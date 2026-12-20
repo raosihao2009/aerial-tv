@@ -57,8 +57,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.SequenceInputStream
 import java.net.Inet4Address
 import java.security.SecureRandom
+import java.util.Collections
 
 /**
  * The page a phone opens after scanning the TV's QR code: choose a wallpaper and the screensaver,
@@ -145,7 +148,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                 // 这两种是同一份文本, 区别只在响应头 —— 页面里看和存到手机上下载目录各走一条。
                 path == "/api/diagnostics" -> textFile(Diagnostics.report(context), "aerial-diag",
                     download = queryOf(session.queryParameterString, "download") != null)
-                path == "/api/log" -> textFile(app.orchard.tv.system.DiagLog.exportText(), "aerial-log",
+                path == "/api/log" -> logStream(app.orchard.tv.system.DiagLog.exportSource(), "aerial-log",
                     download = queryOf(session.queryParameterString, "download") != null)
                 // 手机页把壳桥存在性/壳版本/壳侧状态栏打点时序回传落后端快照, 供 diagnostics 报告附带。
                 session.method == Method.POST && path == "/api/diag-hook" -> {
@@ -1614,6 +1617,36 @@ class PhoneServer private constructor(private val context: Context, private val 
         r.addHeader("X-Content-Length", bytes.size.toString())
         if (download) {
             app.orchard.tv.system.DiagLog.i("手机端下载日志: ${body.length} 字符, ${bytes.size} 字节")
+            val name = prefix + "-" + java.text.SimpleDateFormat("MMdd-HHmm", java.util.Locale.US)
+                .format(java.util.Date()) + ".txt"
+            r.addHeader("Content-Disposition", "attachment; filename=\"$name\"")
+        }
+        return r
+    }
+
+    /**
+     * 日志导出: 磁盘主体按文件流顺序拼接输出, 不再先在内存拼成十几 MB 的字符串再转字节;
+     * 长度预先求和, 响应头可以尽快发出, 避免下载确认弹窗在等待后端拼串期间迟迟不弹出。
+     */
+    private fun logStream(source: app.orchard.tv.system.DiagLog.LogExport, prefix: String, download: Boolean): Response {
+        val streams = ArrayList<InputStream>()
+        streams.add(ByteArrayInputStream(source.prefix))
+        var total = source.prefix.size.toLong()
+        source.files.forEach { f ->
+            // 每个磁盘文件前补一行标题(文件名 + 字节数), 与旧版导出格式保持一致。
+            val title = ("---- ${f.name} (${f.length()} bytes) ----\n").toByteArray(Charsets.UTF_8)
+            streams.add(ByteArrayInputStream(title))
+            streams.add(FileInputStream(f))
+            total += title.size.toLong() + f.length()
+        }
+        streams.add(ByteArrayInputStream(source.suffix))
+        total += source.suffix.size.toLong()
+        val seq = SequenceInputStream(Collections.enumeration(streams))
+        val r = newFixedLengthResponse(Response.Status.OK, "text/plain; charset=utf-8", seq, total)
+        // 标准 Content-Length 在个别 WebView/连接复现下读成 -1; 额外带一个自定义头, 壳优先从它取总量。
+        r.addHeader("X-Content-Length", total.toString())
+        if (download) {
+            app.orchard.tv.system.DiagLog.i("手机端下载日志: 文件=${source.files.size} 字节=$total")
             val name = prefix + "-" + java.text.SimpleDateFormat("MMdd-HHmm", java.util.Locale.US)
                 .format(java.util.Date()) + ".txt"
             r.addHeader("Content-Disposition", "attachment; filename=\"$name\"")

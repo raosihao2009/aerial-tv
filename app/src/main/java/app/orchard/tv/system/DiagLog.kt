@@ -271,11 +271,26 @@ object DiagLog {
      * 备份导入留下的 restore-trace.log。日志文件开着时直接用落盘的分天文件 —— 它跨进程,
      * 进程重启也不会把前面的记录抹掉。
      */
-    fun exportText(): String = buildString {
+    /** 导出日志的可顺序读取片段: 前置头字节 + 磁盘文件序列 + 后置附加段字节。 */
+    data class LogExport(
+        val prefix: ByteArray,
+        val files: List<File>,
+        val suffix: ByteArray
+    )
+
+    /**
+     * 手机端「显示日志文件」/「下载日志文件」: 设备信息、最近 24 小时的日志、崩溃记录, 以及
+     * 备份导入留下的 restore-trace.log。日志文件开着时直接用落盘的分天文件 —— 它跨进程,
+     * 进程重启也不会把前面的记录抹掉。磁盘主体以文件流顺序交给服务端, 不再先拼成十几 MB 的
+     * 字符串再转字节, 让响应头能尽快发出, 避免下载确认弹窗在等待后端拼串期间迟迟不弹出。
+     */
+    fun exportSource(): LogExport {
         val t0 = SystemClock.uptimeMillis()
-        appendLine("Aerial log (${device()}):")
-        if (!fileOn) appendLine("(诊断日志文件未开启, 下面只含本进程内存里最近 24 小时的日志; 崩溃记录另见 crash 段)")
-        appendLine()
+        val head = buildString {
+            appendLine("Aerial log (${device()}):")
+            if (!fileOn) appendLine("(诊断日志文件未开启, 下面只含本进程内存里最近 24 小时的日志; 崩溃记录另见 crash 段)")
+            appendLine()
+        }
         val dirNow = dir
         val disk = if (fileOn) {
             val own = dirNow?.let { dayFiles(it) }.orEmpty()
@@ -283,35 +298,32 @@ object DiagLog {
             // 旧目录里的排在前面(更早), 同名的以私有目录那份为准。
             (legacy + own).distinctBy { it.name }.sortedBy { it.name }
         } else emptyList()
-        if (disk.isEmpty()) {
-            synchronized(lines) { lines.forEach { appendLine("  ${it.text}") } }
-        } else {
-            disk.forEach { each ->
-                appendLine("---- ${each.name} (${each.length()} bytes) ----")
-                runCatching { append(each.readText()) }
+        val tail = buildString {
+            if (disk.isEmpty()) {
+                synchronized(lines) { lines.forEach { appendLine("  ${it.text}") } }
+            }
+            // 直播事件单列一段: 出门一趟回来问"几点重载过", 看这段就够。
+            runCatching { eventsText() }.getOrDefault("").takeIf { it.isNotBlank() }?.let {
+                appendLine()
+                append(it)
+            }
+            val crashes = dirNow?.let { crashLines(it) }.orEmpty()
+            if (crashes.isNotEmpty()) {
+                appendLine()
+                appendLine("---- Crashes (${crashes.size}) ----")
+                crashes.forEach { appendLine(it) }
+            }
+            // 备份导入/导出自己落盘的记录: 导入会重启进程, 内存日志正好断在那里。
+            val trace = listOfNotNull(dirNow, legacyDir).map { File(it, "restore-trace.log") }.firstOrNull { it.exists() }
+            if (trace != null) {
+                appendLine()
+                appendLine("---- restore-trace.log (${trace.length()} bytes) ----")
+                runCatching { append(trace.readText()) }
             }
         }
-        val tDisk = SystemClock.uptimeMillis()
-        // 直播事件单列一段: 出门一趟回来问"几点重载过", 看这段就够。
-        runCatching { eventsText() }.getOrDefault("").takeIf { it.isNotBlank() }?.let {
-            appendLine()
-            append("$it")
-        }
-        val crashes = dirNow?.let { crashLines(it) }.orEmpty()
-        if (crashes.isNotEmpty()) {
-            appendLine()
-            appendLine("---- Crashes (${crashes.size}) ----")
-            crashes.forEach { appendLine(it) }
-        }
-        // 备份导入/导出自己落盘的记录: 导入会重启进程, 内存日志正好断在那里。
-        val trace = listOfNotNull(dirNow, legacyDir).map { File(it, "restore-trace.log") }.firstOrNull { it.exists() }
-        if (trace != null) {
-            appendLine()
-            appendLine("---- restore-trace.log (${trace.length()} bytes) ----")
-            runCatching { append(trace.readText()) }
-        }
         val tAll = SystemClock.uptimeMillis()
-        i("日志导出: 磁盘 ${tDisk - t0}ms 附加 ${tAll - tDisk}ms 共 ${tAll - t0}ms 字符=${length}")
+        i("日志导出: 共 ${tAll - t0}ms 字符=${head.length + tail.length} 文件=${disk.size}")
+        return LogExport(head.toByteArray(Charsets.UTF_8), disk, tail.toByteArray(Charsets.UTF_8))
     }
 
     /** 今天和昨天的日志文件, 老到新。 */

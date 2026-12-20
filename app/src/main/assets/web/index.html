@@ -785,10 +785,13 @@
   .sheet.dl-sheet {
     top: 50%; bottom: auto; left: 50%; right: auto; margin: 0;
     width: min(84vw, 320px); max-width: 320px; max-height: none; aspect-ratio: 1 / 1;
-    border-radius: 22px; padding: 24px 22px; justify-content: center; gap: 13px;
+    border-radius: 22px; padding: 24px 24px; justify-content: center; gap: 14px;
     transform: translate(-50%, -46%); opacity: 0;
     box-shadow: 0 24px 60px rgba(0,0,0,.3);
   }
+  /* 居中小窗不要底部抽屉那条把手横条; 内容在滚动容器内垂直居中。 */
+  .sheet.dl-sheet .grab { display: none; }
+  .sheet.dl-sheet .sheet-scroll { display: flex; flex-direction: column; justify-content: center; }
   .sheet-wrap.open .sheet.dl-sheet { transform: translate(-50%, -50%); opacity: 1; }
   .dl-icon {
     width: 58px; height: 58px; border-radius: 18px; margin: 0 auto;
@@ -1065,7 +1068,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1588;
+const PAGE_VER = 1589;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3359,14 +3362,15 @@ function closeSheet(src) {
     sheet.querySelector('.sheet').className = prev.cls;
     sheet.closing = false;
     document.body.style.overflow = 'hidden';
-    requestAnimationFrame(() => requestAnimationFrame(() => sheet.classList.add('open')));
+    // 关闭动画/层切换完成后再恢复大文本可见性, 避免与重排争主线程导致关闭卡顿。
+    requestAnimationFrame(() => requestAnimationFrame(() => { restoreDiag(); sheet.classList.add('open'); }));
     return;
   }
   sheet.closing = true;
   stopSheetVideos();
   applyBarDim(false);
   document.body.style.overflow = '';
-  clearTimeout(openSheet.timer); openSheet.timer = setTimeout(() => { sheet.hidden = true; restoreHomePreview(); }, 220);
+  clearTimeout(openSheet.timer); openSheet.timer = setTimeout(() => { sheet.hidden = true; restoreDiag(); restoreHomePreview(); }, 220);
 }
 $('#scrim').onclick = () => { closeSource = 'scrim'; closeSheet(); };
 
@@ -3451,7 +3455,8 @@ window.__aerialConfirmDownload = (name) => {
   openSheet(body => {
     const isLog = name.startsWith('aerial-log');
     const isDiag = name.startsWith('aerial-diag');
-    const title = isLog ? '导出诊断日志' : isDiag ? '导出诊断信息' : '下载文件';
+    const isBackup = name.startsWith('aerial-backup');
+    const title = isLog ? '导出诊断日志' : isDiag ? '导出诊断信息' : isBackup ? '导出备份' : '下载文件';
     const icon = el('div', 'dl-icon');
     icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>';
     body.appendChild(icon);
@@ -3479,7 +3484,6 @@ window.__aerialConfirmDownload = (name) => {
     const cancel = () => {
       if (dlSheet.busy) return;
       try { Android.onDownloadConfirm(false); } catch (_) {}
-      restoreDiag();
       closeSheet('confirm');
     };
     okB.onclick = begin;
@@ -3503,7 +3507,6 @@ window.__aerialDownloadProgress = (done, total) => {
 window.__aerialDownloadDone = () => {
   clearTimeout(dlSheet.timer);
   dlSheet.busy = false; dlSheet.got = false; dlSheet.okB = null; dlSheet.cancelB = null;
-  restoreDiag();
   if (!sheet.hidden) closeSheet('confirm');
 };
 
