@@ -895,6 +895,7 @@ fun LiveSourceMenu(
                 dmInstantHidden = aboveOpen,
                 danmakuLive = danmakuLive,
                 sourceUrl = currentSource?.url,
+                sourceLiveStatus = currentSource?.liveStatus ?: 0,
                 controlCenterOpen = controlCenterOpen,
                 aboveOpen = aboveOpen,
                 dmToggle = dmToggleReq,

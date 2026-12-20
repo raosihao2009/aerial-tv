@@ -42,6 +42,12 @@ object FilmOptimizer {
         if (DeviceClass.lowEnd(context)) Profile(1920, 7_500_000, 30)
         else Profile(3840, 20_000_000, 30)
 
+    /** 仅按分辨率判断：长边是否超出本机档位（低端 1080p / 高端 4K）。规格读不到(w/h=0)不拦。 */
+    fun overSize(context: Context, w: Int, h: Int): Boolean {
+        val long = maxOf(w, h)
+        return long > 0 && long > profile(context).maxLong
+    }
+
     /** 一片的降档任务: [force] 是播放时实测扛不住的片, 已经达标也要再压一档。 */
     private data class Job(val id: String, val force: Boolean)
 
@@ -69,6 +75,21 @@ object FilmOptimizer {
         val app = context.applicationContext
         Thread {
             runCatching {
+                // 6.71 一次性清理: 分辨率超出本机档位的存量片永久删除（只判长边, 码率不参与）。
+                // 标记落 prefs, 只跑一次; 将来阈值变了把 cleanedKey 升一档再清。
+                val sp = app.getSharedPreferences("film-optimizer", Context.MODE_PRIVATE)
+                val cleanedKey = "delete-oversize-v1"
+                if (!sp.getBoolean(cleanedKey, false)) {
+                    var removed = 0
+                    ScreensaverVideos.all(app).forEach { film ->
+                        val info = ScreensaverVideos.info(app, film.id)
+                        val w = info?.optInt("w", 0) ?: 0
+                        val h = info?.optInt("h", 0) ?: 0
+                        if (overSize(app, w, h) && ScreensaverVideos.delete(app, film.id)) removed++
+                    }
+                    sp.edit().putBoolean(cleanedKey, true).apply()
+                    DiagLog.i("超档片清理: 永久删除 $removed 片（分辨率超本机档位）")
+                }
                 val films = ScreensaverVideos.all(app)
                 if (films.isEmpty()) return@runCatching
                 val counts = films.count { ScreensaverVideos.info(app, it.id)?.optBoolean("opt_skip", false) != true }

@@ -370,6 +370,8 @@
     <string name="st_live_transition_locked_hint">未登录时暂不可切换过渡，登录 B 站账号后即可使用。</string>
     <string name="st_live_quality_locked">请先登录 B 站账号再调整画质</string>
     <string name="st_danmaku_login_locked">请先登录 B 站账号再发送弹幕</string>
+    <string name="st_danmaku_offline">当前直播间未开播，无法发送弹幕</string>
+    <string name="st_danmaku_no_room">未解析到直播间，无法发送弹幕</string>
     <string name="st_danmaku">弹幕显示</string>
     <string name="st_danmaku_hint">在直播画面上叠加直播间弹幕；登录后可发送。</string>
     <string name="st_danmaku_speed">滚动速度</string>

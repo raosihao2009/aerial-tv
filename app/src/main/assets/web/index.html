@@ -1028,7 +1028,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1572;
+const PAGE_VER = 1573;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2335,6 +2335,7 @@ Object.assign(EXTRA.zh, {
   dm_s1: '极慢', dm_s2: '较慢', dm_s3: '适中', dm_s4: '较快', dm_s5: '极快',
   danmaku_placeholder: '发一条弹幕…',
   danmaku_login: '请先登录 B 站账号',
+  danmaku_offline: '当前直播间未开播，无法发送弹幕',
   live_quality_login: '登录 B 站账号后即可调整直播画质，当前暂不可用。',
   send: '发送',
   sheet_name_h: '卡片名称',
@@ -2403,6 +2404,7 @@ Object.assign(EXTRA.en, {
   dm_s1: 'Very slow', dm_s2: 'Slow', dm_s3: 'Normal', dm_s4: 'Fast', dm_s5: 'Very fast',
   danmaku_placeholder: 'Say something…',
   danmaku_login: 'Log in to your Bilibili account',
+  danmaku_offline: 'This room is offline; comments cannot be sent',
   live_quality_login: 'Log in to your Bilibili account to adjust quality.',
   send: 'Send',
   sheet_name_h: 'Card name',
@@ -4163,12 +4165,16 @@ function renderLive() {
     const dmInput = el('input'); dmInput.maxLength = 30;
     const dmSendBtn = el('button'); dmSendBtn.type = 'button'; dmSendBtn.textContent = t('send') || '发送';
     const dmErr = el('div', 'dm-err');
-    // 未登录: 输入框与发送钮直接禁用, 占位文案提示登录; 已登录恢复可输入。
+    // 未登录 / 非 B 站流 / 未开播房: 输入框与发送钮置灰, 占位文案说明原因; 可发时恢复输入。
     const dmLoggedIn = !!(state && state.loggedIn !== false);
-    if (!dmLoggedIn) {
+    const dmSrc = playingSrc || {};
+    const dmSendable = dmLoggedIn && dmSrc.bili !== false && dmSrc.status !== 2;
+    if (!dmSendable) {
       dmInput.disabled = true;
       dmSendBtn.disabled = true;
-      dmInput.placeholder = t('danmaku_login') || '请先登录 B 站账号';
+      dmInput.placeholder = dmLoggedIn
+        ? (t('danmaku_offline') || '当前直播间未开播，无法发送弹幕')
+        : (t('danmaku_login') || '请先登录 B 站账号');
     } else {
       dmInput.placeholder = t('danmaku_placeholder') || '发一条弹幕…';
     }
@@ -4957,36 +4963,52 @@ function renderWallpapers() {
   }
 }
 
-let uploading = 0;
+// 同批图片+视频上传共用一个进度: 总数=图片+视频, 逐片推进 n/total（旧版只按视频个数算）。
+let sendTotal = 0, sendDone = 0, sendBusy = false;
+let pendingPhotos = 0, pendingVideos = 0;
+
+function refreshSendLabel(btn) {
+  const el = btn ? btn.querySelector('span') : null;
+  if (el) el.textContent = sendBusy ? t('sending_video', { n: sendDone, total: sendTotal }) : t('wallpaper_add');
+  if (btn) { if (sendBusy) btn.setAttribute('disabled', ''); else btn.removeAttribute('disabled'); }
+}
+
+function startSendBatch(imgs, vids, btn) {
+  sendTotal = imgs.length + vids.length;
+  sendDone = 0; sendBusy = true; pendingPhotos = 0; pendingVideos = 0;
+  refreshSendLabel(btn);
+  if (imgs.length) sendPhotos(imgs, btn);
+  if (vids.length) sendVideos(vids, btn);
+}
+
 // 照片/视频二合一: 同一系统选择器可同时勾选图片与视频, 选完按类型分流到图片/视频上传通道。
 function wallpaperAddBtn() {
   const up = el('label', 'btn plain add');
   up.innerHTML = `${ICON.plus}<span></span><input type="file" accept="image/*,video/mp4,video/quicktime,.mp4,.mov" multiple hidden>`;
-  const refresh = () => {
-    up.querySelector('span').textContent = sendingVideo || (uploading ? t('sending_n', { n: uploading }) : t('wallpaper_add'));
-    if (sendingVideo || uploading) up.setAttribute('disabled', ''); else up.removeAttribute('disabled');
-  };
   up.querySelector('input').onchange = e => {
     const files = [...e.target.files];
     const imgs = files.filter(f => (f.type || '').indexOf('image/') === 0);
     const vids = files.filter(f => (f.type || '').indexOf('video/') === 0);
-    if (imgs.length) sendPhotos(imgs);
-    if (vids.length) sendVideos(vids, up);
+    startSendBatch(imgs, vids, up);
     e.target.value = '';
   };
-  refresh();
+  refreshSendLabel(up);
   return up;
 }
-async function sendPhotos(files) {
-  if (!files.length || uploading) return;
-  uploading = files.length; stateJson = ''; render();
+async function sendPhotos(files, btn) {
+  if (!files.length) return;
+  pendingPhotos = 1; stateJson = ''; render();
   try {
     const fd = new FormData(); files.forEach((f, i) => fd.append('photo' + i, f, f.name));
     const r = await fetch(base + 'api/upload', { method: 'POST', body: fd });
     if (!r.ok) throw new Error(r.status);
-    const next = await r.json(); uploading = 0; take(next);
+    const next = await r.json(); take(next);
+    sendDone += files.length;
     toast(next.added ? t('toast_added', { n: next.added }) : t('toast_no_photos'));
-  } catch (err) { uploading = 0; stateJson = ''; render(); toast(t('toast_send_fail')); }
+  } catch (err) { stateJson = ''; render(); toast(t('toast_send_fail')); }
+  pendingPhotos = 0;
+  if (!pendingVideos) sendBusy = false;
+  refreshSendLabel(btn);
 }
 
 /* 屏保: 类型、航拍画质、开始时间、返回键四行, 由电视发一份 JSON 过来, 和个性化面板同一套卡片。 */
@@ -5023,27 +5045,25 @@ function renderSaver() {
   }
 }
 
-let sendingVideo = '';
 async function sendVideos(files, btn) {
   if (!files.length) return;
-  const label = btn ? btn.querySelector('span') : null;
-  if (btn) btn.setAttribute('disabled', '');
+  pendingVideos = 1;
   let added = 0;
-  for (const [i, file] of files.entries()) {
-    sendingVideo = t('sending_video', { n: i + 1, total: files.length });
-    if (label) label.textContent = sendingVideo;
-    if (!file.size || file.size > 200 * 1024 * 1024) continue;
+  for (const file of files) {
+    if (!file.size || file.size > 200 * 1024 * 1024) { sendDone++; refreshSendLabel(btn); continue; }
     try {
       // The TV server takes the raw bytes as the body and the name in the query, not multipart.
       const r = await fetch(base + 'api/videos/send?name=' + encodeURIComponent(file.name), {
         method: 'POST', body: file, headers: { 'Content-Type': file.type || 'video/mp4' }
       });
       if (!r.ok) throw new Error(r.status);
-      const next = await r.json(); if (next.saved) added++; take(next);
+      const next = await r.json(); if (next.saved) { added++; take(next); }
     } catch (err) { /* Keep going: a failed film should not discard the rest of the batch. */ }
+    sendDone++; refreshSendLabel(btn);
   }
-  sendingVideo = '';
-  if (btn) { btn.removeAttribute('disabled'); const inp = btn.querySelector('input'); if (inp) { inp.value = ''; inp.disabled = false; } }
+  pendingVideos = 0;
+  if (!pendingPhotos) sendBusy = false;
+  refreshSendLabel(btn);
   stateJson = ''; render();
   toast(t('toast_videos_added', { n: added, failed: files.length - added }));
 }
@@ -5068,8 +5088,7 @@ window.addEventListener('drop', e => {
   // 照片与视频都落在壁纸与屏保这个分类: 照片进壁纸排, 视频进屏保子块。
   show('more', true, 'drop');
   prefsTab = 'wallpaper'; applyPrefsTab(); renderTabs();
-  if (photos.length) sendPhotos(photos);
-  if (videos.length) sendVideos(videos);
+  if (photos.length || videos.length) startSendBatch(photos, videos, null);
 });
 
 /* More tab: focus style and weather. */

@@ -1990,6 +1990,7 @@ fun HomeScreen(
             retiring = homeRetiring,
             danmakuLive = homeDmSource?.isBilibiliStream == true,
             sourceUrl = homeDmSource?.url,
+            sourceLiveStatus = homeDmSource?.liveStatus ?: 0,
             controlCenterOpen = overlay is Overlay.ControlCenter,
             aboveOpen = overlay is Overlay.Wallpaper || overlay is Overlay.Pin || overlay is Overlay.Kids,
             restoreWindow = restoreHold && lastOverlay is Overlay.LiveSourceMenu,

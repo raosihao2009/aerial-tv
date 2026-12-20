@@ -106,6 +106,8 @@ internal fun DmControlBar(
     visible: Boolean,
     danmakuLive: Boolean,
     sourceUrl: String?,
+    /** 当前源直播状态: 1 开播 / 2 下播 / 0 未知; 下播房不能发弹幕。 */
+    sourceLiveStatus: Int = 0,
     controlCenterOpen: Boolean,
     dmToggle: FocusRequester,
     dmSettings: FocusRequester,
@@ -155,6 +157,8 @@ internal fun DmControlBar(
     var dmRoomId by remember(sourceUrl) { mutableStateOf<Long?>(null) }
     // onClick 是普通 lambda, 不能在回调里取 @Composable 字符串资源, 顶层先取好。
     val danmakuLockedMsg = stringResource(R.string.st_danmaku_login_locked)
+    val danmakuOfflineMsg = stringResource(R.string.st_danmaku_offline)
+    val danmakuNoRoomMsg = stringResource(R.string.st_danmaku_no_room)
     var dmPanelOpen by remember { mutableStateOf(false) }
     var showSend by remember { mutableStateOf(false) }
     // 弹幕组当前是否有按钮持焦(任一获得即为 true, 全失焦为 false)。
@@ -258,9 +262,13 @@ internal fun DmControlBar(
                         retiring = retiring,
                         onFocusState = { focused -> dmFocused = focused },
                         onClick = {
-                            // 未登录不能发弹幕: 弹提示、不打开输入弹窗; 弹幕开关是看弹幕用的, 匿名可用不拦。
-                            if (!BiliAccount.loggedIn) onToast(danmakuLockedMsg)
-                            else if (dmRoomId != null) showSend = true
+                            // 未登录 / 下播房 / 未解析到房间号: 弹提示、不打开输入弹窗; 弹幕开关是看弹幕用的, 匿名可用不拦。
+                            when {
+                                !BiliAccount.loggedIn -> onToast(danmakuLockedMsg)
+                                sourceLiveStatus == 2 -> onToast(danmakuOfflineMsg)
+                                dmRoomId == null -> onToast(danmakuNoRoomMsg)
+                                else -> showSend = true
+                            }
                         },
                     )
                     // 设置胶囊: 记录其在根 Box 的位置, 浮层窗口中点对齐胶囊中心。

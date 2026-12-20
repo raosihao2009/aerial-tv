@@ -124,6 +124,11 @@ object ScreensaverVideos {
             Log.w("AerialVideos", "screensaver video refused: no video track found in $size bytes")
             return null
         }
+        // 6.71 起: 分辨率超出本机档位（低端 1080p / 高端 4K）直接拒收, 不再交后台转码。
+        if (FilmOptimizer.overSize(context, width, height)) {
+            Log.w("AerialVideos", "screensaver video refused: over-res ${width}x${height}")
+            return null
+        }
 
         val id = UUID.randomUUID().toString().replace("-", "")
         val staging = File(root, "import-$id")
