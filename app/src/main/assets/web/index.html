@@ -323,6 +323,8 @@
   .psld .rg .dots i.on { background: var(--tint); opacity: 1; }
   .psld .rg input[type=range] {
     -webkit-appearance: none; appearance: none; position: absolute; inset: 0; width: 100%; height: 30px; margin: 0; background: none;
+    /* 垂直滑动交还页面滚动(pan-y), 水平拖动才留给滑块; 避免上下滑翻页时误改数值。 */
+    touch-action: pan-y;
   }
   .psld .rg input[type=range]::-webkit-slider-runnable-track { height: 4px; background: none; }
   .psld input[type=range]::-webkit-slider-thumb {
@@ -332,6 +334,8 @@
   .psld input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--fill); }
   .psld input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: #fff; }
   .psld.muted input[type=range] { opacity: .45; }
+  /* 方向锁定临时禁用滑块时不要变灰: 视觉全由自定义轨道/圆点承担。 */
+  .psld input[type=range]:disabled { opacity: 1; }
   .psld .val { min-width: 46px; text-align: right; color: var(--secondary); font-variant-numeric: tabular-nums; }
   .mutebtn {
     appearance: none; border: 0; width: 30px; height: 30px; border-radius: 9px; flex: none;
@@ -690,7 +694,8 @@
   .live-stage .mlabel-tv svg { width: 12px; height: 12px; }
   .live-stage .mbtn.on .meta-btn { background: var(--tint); color: #fff; }
   .live-stage .mbtn.on .mlabel { color: var(--tint); }
-  .agrid .shelf { position: absolute; left: 4px; right: 4px; top: 4px; border-radius: 11px; background: var(--fill); pointer-events: none; }
+  /* 手机端应用网格首排不再垫电视底板玻璃板(灰槽); 保留透明层与既有高度计算, 不影响拖拽/布局。 */
+  .agrid .shelf { position: absolute; left: 4px; right: 4px; top: 4px; border-radius: 11px; background: none; pointer-events: none; }
   .atile {
     position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; cursor: grab;
     touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
@@ -776,6 +781,30 @@
   /* 时间选择微型窗口: 收窄宽度、限高, 整体紧凑不占满整屏抽屉。 */
   .sheet.mini-sheet { max-width: 320px; max-height: 58vh; }
   .sheet.mini-sheet .region-pick { max-height: 170px; }
+  /* 下载确认弹窗: 不走底部抽屉, 独立居中正方形小窗, 全圆角, 内容纵向居中排布。 */
+  .sheet.dl-sheet {
+    top: 50%; bottom: auto; left: 50%; right: auto; margin: 0;
+    width: min(84vw, 320px); max-width: 320px; max-height: none; aspect-ratio: 1 / 1;
+    border-radius: 22px; padding: 24px 22px; justify-content: center; gap: 13px;
+    transform: translate(-50%, -46%); opacity: 0;
+    box-shadow: 0 24px 60px rgba(0,0,0,.3);
+  }
+  .sheet-wrap.open .sheet.dl-sheet { transform: translate(-50%, -50%); opacity: 1; }
+  .dl-icon {
+    width: 58px; height: 58px; border-radius: 18px; margin: 0 auto;
+    background: var(--fill); color: var(--tint);
+    display: flex; align-items: center; justify-content: center; flex: none;
+  }
+  .dl-icon svg { width: 30px; height: 30px; }
+  .dl-title { text-align: center; font-size: 17px; font-weight: 600; margin: 0; }
+  .dl-sub { text-align: center; font-size: 13px; color: var(--secondary); line-height: 1.4; margin: -4px 0 0; }
+  .dl-name {
+    background: var(--fill); border-radius: 12px; padding: 10px 12px; margin: 0;
+    font-size: 13px; color: var(--label); text-align: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .dl-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+  .dl-actions .pact, .dl-actions .psolo { margin-top: 0; }
   .time-input-row { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 16px 0; }
   .time-input-row .pref-num { width: 72px; text-align: center; background: var(--fill); border-radius: 10px; padding: 12px 0; font-size: 18px; }
   .time-colon { font-size: 18px; font-weight: 600; color: var(--label); }
@@ -1036,7 +1065,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1587;
+const PAGE_VER = 1588;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3042,6 +3071,7 @@ function openDmSettings() {
         }
       };
       input.oninput = () => { valEl.textContent = fmt(Number(input.value)); paint(); onInput(Number(input.value)); };
+      armRangeSwipe(input);
       rg.append(track, fill, dots, knob, input);
       row.append(sic, rg, valEl);
       card.appendChild(row);
@@ -3138,6 +3168,34 @@ function stopVideosIn(container) {
   container.querySelectorAll('video[data-wp]').forEach(v => {
     try { v.pause(); v.removeAttribute('src'); v.load(); } catch (_) {}
   });
+}
+/* 滑块方向锁定: 起滑后按位移判定, 垂直滑动交还页面滚动、不误改数值; 水平拖动才调滑块。点击轨道定位仍走原生。 */
+function armRangeSwipe(input) {
+  if (!input || input.__swipeArmed) return;
+  input.__swipeArmed = true;
+  let id = null, x0 = 0, y0 = 0, mode = null;
+  const THRESH = 10;
+  input.addEventListener('touchstart', e => {
+    const t = e.changedTouches[0]; if (!t) return;
+    id = t.identifier; x0 = t.clientX; y0 = t.clientY; mode = null;
+  }, { passive: true });
+  input.addEventListener('touchmove', e => {
+    const t = [...e.changedTouches].find(x => x.identifier === id); if (!t) return;
+    const dx = t.clientX - x0, dy = t.clientY - y0;
+    if (!mode) {
+      if (Math.abs(dx) < THRESH && Math.abs(dy) < THRESH) return;
+      mode = Math.abs(dx) >= Math.abs(dy) ? 'h' : 'v';
+    }
+    // 垂直占优: 临时禁用原生滑块, 释放触摸交页面滚动, 避免上下滑翻页时数值被拖动。
+    if (mode === 'v' && !input.disabled) input.disabled = true;
+  }, { passive: true });
+  const release = e => {
+    const t = [...e.changedTouches].find(x => x.identifier === id); if (!t) return;
+    id = null; mode = null;
+    if (input.disabled) input.disabled = false;
+  };
+  input.addEventListener('touchend', release);
+  input.addEventListener('touchcancel', release);
 }
 /* 关闭详情弹层: 暂停、清源并移除其中预览视频, 避免隐藏后仍继续出声。 */
 function stopSheetVideos() {
@@ -3391,17 +3449,26 @@ window.__aerialConfirmDownload = (name) => {
   // 弹窗打开/动画期间隐藏十几 MB 的日志大文本, 避免改 body overflow 时整页重排重绘导致弹窗迟出。
   diagEl.hidden = true; actEl.hidden = true;
   openSheet(body => {
-    body.appendChild(el('h3', '', '将保存到下载目录：\n' + name));
+    const isLog = name.startsWith('aerial-log');
+    const isDiag = name.startsWith('aerial-diag');
+    const title = isLog ? '导出诊断日志' : isDiag ? '导出诊断信息' : '下载文件';
+    const icon = el('div', 'dl-icon');
+    icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>';
+    body.appendChild(icon);
+    body.appendChild(el('div', 'dl-title', title));
+    body.appendChild(el('div', 'dl-sub', '将保存到手机下载目录'));
+    body.appendChild(el('div', 'dl-name', name));
+    const actions = el('div', 'dl-actions');
     const okB = el('button', 'pact', '下载');
-    okB.style.marginTop = '16px';
     const cancelB = el('button', 'psolo', t('cancel'));
     const begin = () => {
       if (dlSheet.busy) return;
       dlSheet.busy = true;
       okB.disabled = true; cancelB.disabled = true;
-      okB.textContent = dlProgressText(0, 0);
+      // 响应头/总量回来之前先显准备中, 不挂 0B/— 让人误以为卡死。
+      okB.textContent = '正在准备…';
       try { Android.onDownloadConfirm(true); } catch (_) {}
-      // 壳没回推进度(旧壳/响应无长度)时不能一直挂在 0B/0B: 静默 1.5s 就退成不带数字的下载中, 并放开取消。
+      // 壳没回推进度(旧壳/响应无长度)时不能一直挂在准备中: 静默 1.5s 就退成不带数字的下载中, 并放开取消。
       clearTimeout(dlSheet.timer);
       dlSheet.timer = setTimeout(() => {
         if (dlSheet.got || !dlSheet.okB) return;
@@ -3417,10 +3484,11 @@ window.__aerialConfirmDownload = (name) => {
     };
     okB.onclick = begin;
     cancelB.onclick = cancel;
-    body.appendChild(okB); body.appendChild(cancelB);
+    actions.appendChild(okB); actions.appendChild(cancelB);
+    body.appendChild(actions);
     dlSheet.okB = okB; dlSheet.cancelB = cancelB;
     sheetLog('dl-open', '+' + Math.round(performance.now() - t0) + 'ms');
-  });
+  }, 'dl-sheet');
 };
 
 /* 壳回推下载进度: 更新下载按钮文本, 弹窗保持打开。 */
@@ -4907,6 +4975,8 @@ function renderWallpapers() {
     const keep = !!cur && cur.dataset.wp === sel && ((wantVideo && cur.tagName === 'VIDEO') || (!wantVideo && cur.tagName === 'IMG')) &&
         (cur.dataset.members || '') === wpMemberKey(sel);
     if (!keep) {
+      // 先暂停旧预览并清源, 再移除: 直接 detach 会留下旧壁纸视频继续出声(切换后旧声音残留)。
+      stopVideosIn(hero);
       hero.querySelectorAll('img,video,.wp-poster').forEach(n => n.remove());
       // 用户视频(单片或合集轮播): 大图内嵌本机 mp4, 静音循环自动播放, 封面帧盖住首帧解码前的占位; 其余(航拍 / 照片 / 每日 / 内置)取高清静态帧。
       if (wantVideo) {
@@ -5592,6 +5662,7 @@ function prefCard(it, after, save, startAction) {
     };
     rg.oninput = () => { val.textContent = rg.value; paint(); };
     rg.onchange = () => changed(it.key, rg.value);
+    armRangeSwipe(rg);
     wrap.append(track, fill, knob, rg);
     row.append(mute, wrap, val);
     // 刚进 DOM 时宽还是 0, 等布局出来再摆一次; 之后屏幕转过来/宽度变了也重摆。

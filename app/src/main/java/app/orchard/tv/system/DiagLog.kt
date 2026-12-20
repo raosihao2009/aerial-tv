@@ -272,6 +272,7 @@ object DiagLog {
      * 进程重启也不会把前面的记录抹掉。
      */
     fun exportText(): String = buildString {
+        val t0 = SystemClock.uptimeMillis()
         appendLine("Aerial log (${device()}):")
         if (!fileOn) appendLine("(诊断日志文件未开启, 下面只含本进程内存里最近 24 小时的日志; 崩溃记录另见 crash 段)")
         appendLine()
@@ -290,6 +291,7 @@ object DiagLog {
                 runCatching { append(each.readText()) }
             }
         }
+        val tDisk = SystemClock.uptimeMillis()
         // 直播事件单列一段: 出门一趟回来问"几点重载过", 看这段就够。
         runCatching { eventsText() }.getOrDefault("").takeIf { it.isNotBlank() }?.let {
             appendLine()
@@ -308,6 +310,8 @@ object DiagLog {
             appendLine("---- restore-trace.log (${trace.length()} bytes) ----")
             runCatching { append(trace.readText()) }
         }
+        val tAll = SystemClock.uptimeMillis()
+        i("日志导出: 磁盘 ${tDisk - t0}ms 附加 ${tAll - tDisk}ms 共 ${tAll - t0}ms 字符=${length}")
     }
 
     /** 今天和昨天的日志文件, 老到新。 */
