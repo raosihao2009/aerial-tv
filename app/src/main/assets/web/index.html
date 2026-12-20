@@ -1032,7 +1032,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1582;
+const PAGE_VER = 1583;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -4407,6 +4407,13 @@ function renderLive() {
   const gridPendingId = switching ? pendingId : '';
   const gridFocusId = gridPendingId || state.focusLiveId || '';
   const gridReadyId = state.readyLiveId || '';
+  // 描边落点打点: 仅在描边目标/pending/ready/切换态变化时记一笔, 供 diag 对照切台时序, 不每次 render 刷屏。
+  if (renderLive._lastGridFocus !== gridFocusId || renderLive._lastGridPending !== gridPendingId ||
+      renderLive._lastGridReady !== gridReadyId || renderLive._lastGridSwitching !== switching) {
+    renderLive._lastGridFocus = gridFocusId; renderLive._lastGridPending = gridPendingId;
+    renderLive._lastGridReady = gridReadyId; renderLive._lastGridSwitching = switching;
+    liveLog('live-grid', `focus=${gridFocusId} pending=${gridPendingId} ready=${gridReadyId} switching=${switching}`);
+  }
   // 先把这一排所有图标 URL 一次性预取进缓存, 渲染时浏览器并行从缓存取, 不再一张张先后冒出来。
   // URL 只按直播源 id, 不用时间戳; 预热和下面的 img.src 必须是同一串, 否则预热不命中。
   const liveUrls = visible.map(s => liveIconUrl(s));
@@ -4638,6 +4645,7 @@ function liveSheet(s) {
         watchBtn.disabled = true; watchBtn.textContent = t('watch_loading');
         watchPolling = true;
         navLog('watch start id=' + s.id);
+        liveLog('live-watch', `start id=${s.id} focus=${state.focusLiveId || ''} pending=${state.pendingLiveId || ''} ready=${state.readyLiveId || ''}`);
         try {
           await api('api/live-source/watch', { id: s.id });
           let ticks = 0;
@@ -7291,7 +7299,10 @@ async function refresh() { try { state = await api('api/state'); stateReachable 
 function syncFocusClasses() {
   if (!state) return;
   const appKey = state.focusAppKey || '';
-  const liveKey = state.focusLiveId || '';
+  const livePending = state.pendingLiveId || '';
+  const liveFocus = state.focusLiveId || '';
+  // 与网格重建同口径: 切源加载期描边跟 pending 目标, 局部挪类不先落回旧焦点卡。
+  const liveKey = livePending || liveFocus;
   const openFolder = state.openFolderId || '';
   document.querySelectorAll('.agrid').forEach(grid => {
     const want = grid.dataset.kind === 'live' ? liveKey : appKey;
@@ -7302,6 +7313,11 @@ function syncFocusClasses() {
       t.classList.toggle('focused', isFocus || isOpenFolder);
     });
   });
+  if (syncFocusClasses._lastLive !== liveKey || syncFocusClasses._lastFocus !== liveFocus ||
+      syncFocusClasses._lastPending !== livePending) {
+    syncFocusClasses._lastLive = liveKey; syncFocusClasses._lastFocus = liveFocus; syncFocusClasses._lastPending = livePending;
+    liveLog('live-focus', `sync live=${liveKey} focus=${liveFocus} pending=${livePending} app=${appKey}`);
+  }
 }
 let lastFocusAppKey = '', lastFocusLiveId = '', lastReadyLiveId = '', lastPendingLiveId = '';
 async function pollFocusKeys() {
@@ -7311,6 +7327,7 @@ async function pollFocusKeys() {
     if (ak === lastFocusAppKey && lk === lastFocusLiveId && rk === lastReadyLiveId && pk === lastPendingLiveId) return;
     lastFocusAppKey = ak; lastFocusLiveId = lk; lastReadyLiveId = rk; lastPendingLiveId = pk;
     if (state) { state.focusAppKey = ak; state.focusLiveId = lk; state.readyLiveId = rk; state.pendingLiveId = pk; }
+    liveLog('live-focus', `poll app=${ak} focus=${lk} pending=${pk} ready=${rk}`);
     syncFocusClasses();
     render();
   } catch (e) {}

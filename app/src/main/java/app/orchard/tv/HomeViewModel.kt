@@ -279,7 +279,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     // 进预览即时刷新图: 同一路 10 分钟内不重复解析短链/敲接口。
     private val FOCUS_REFRESH_INTERVAL = 10 * 60 * 1000L
     fun setFocusedLiveId(id: String) {
+        val old = focusedLiveId
         focusedLiveId = id
+        if (old != id) DiagLog.i("焦点直播卡: $old -> $id")
         if (id.isBlank()) return
         val now = System.currentTimeMillis()
         if (id == lastFocusRefreshId && now - lastFocusRefreshAt < FOCUS_REFRESH_INTERVAL) return
@@ -587,7 +589,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 新源失败: 丢弃挂起, 选中态留在旧源 */
-    fun cancelPendingLiveSource() { pendingLiveSourceId = null }
+    fun cancelPendingLiveSource() {
+        val old = pendingLiveSourceId
+        if (old != null) DiagLog.i("观看选源: 挂起被取消 id=$old")
+        pendingLiveSourceId = null
+    }
 
     /** 手机端「离开直播」: 触发一次焦点从直播预览卡向外迁移。 */
     fun requestLeaveLiveFocus() { leaveLiveFocusTick++ }
