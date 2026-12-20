@@ -1106,6 +1106,9 @@ fun ChannelFocusPreview(
 
         pendingSoftwareRebuild.set(false)
         reclaimRebuild.set(false)
+        // 新一轮起流/重载/切源: 清掉上一路遗留的坏 HTTP 标记, 避免旧 403 把新一路的失败
+        // 也归类成"整批被拒"。同一轮内换候选不在这里清(见 onPlayerError 候选轮换处)。
+        lastErrorIsBadHttp = false
         DiagLog.i("预览 effect 进入 id=${source.id} url=${source.url} player=${if (player != null) "已绑定" else "无"}")
         // 切源过渡: 保留上一路末帧的模糊截图与宽高比垫在留边处, 新流模糊帧/宽高比就绪后再覆盖。
         // 这里不再清成 null/0: 清掉后加载期留边会透出下层壁纸, 且尺寸未知分支把旧帧拽满整屏(拉伸)。
@@ -1580,9 +1583,10 @@ fun ChannelFocusPreview(
                         DiagLog.i("直播预览: 错误重试无健康候选, 交回重载/兜底 id=${source.id}")
                     } else {
                         DiagLog.i("直播预览: 错误重试换候选 id=${source.id} file=${uriTail(nextUrl)}")
-                        // 坏 HTTP 标记只属于刚报错的这一路候选; 换到健康候选后不带入新一路,
-                        // 避免残留标记把后续候选连坐判成"整批坏 HTTP"清池重拉。
-                        lastErrorIsBadHttp = false
+                        // 坏 HTTP 标记跨候选轮换保留: 这一轮起流遇到的是 403/节点拒绝, 同批签名/节点
+                        // 往往整批被拒, 换候选后仍应按"整批坏 HTTP"定性——超时/兜底提示走"暂时无法
+                        // 播放"而不是误报"地址可能失效", 并在首起播耗尽时清池重取签名。新一路再报错
+                        // 时由 onPlayerError 按当次错误重新归类; 新源入口已在 effect 入口清过。
                         // 换到健康候选: 给新一路独立冷启动预算, 总时长封顶; 首路死路不再吃光窗口。
                         streamDeadline.set(
                             minOf(System.currentTimeMillis() + ROUTE_TIMEOUT_MS, startMs + TOTAL_CAP_MS)
@@ -2670,9 +2674,16 @@ private fun probeLiveLink(url: String?) {
         }
         mc.disconnect()
         val segs = mBody.lines().filter { it.isNotBlank() && !it.startsWith("#") }
+        // 非 200 时把拒绝响应体截前 200 字符落日志: B站边缘 403 多为风控/IP 不符/签名受限,
+        // 响应体文案能直接区分"节点临时拒绝"与"账号/专区受限", 不再只记长度猜原因。
+        fun bodySnip(b: String, cap: Int): String {
+            val one = b.replace(Regex("\\s+"), " ").trim()
+            return if (one.length <= cap) one else one.substring(0, cap) + "…"
+        }
+        val mBodySnip = if (mCode != 200) bodySnip(mBody, 200) else ""
         // 首分片(相对路径)拼回清单所在目录; 清单为空/403 时没有分片可探。
         val segTail = segs.firstOrNull()
-        var segCode = -1; var segBytes = 0L; var segMs = -1L
+        var segCode = -1; var segBytes = 0L; var segMs = -1L; var segBodySnip = ""
         if (segTail != null) {
             val segUrl = runCatching {
                 val base = url.substringBeforeLast("/") + "/"
@@ -2681,11 +2692,18 @@ private fun probeLiveLink(url: String?) {
             val (sc, sMs) = open(segUrl)
             segCode = sc.responseCode
             segBytes = runCatching { sc.inputStream.available().toLong() }.getOrDefault(0L)
+            if (segCode != 200) {
+                segBodySnip = runCatching {
+                    bodySnip(sc.errorStream?.bufferedReader()?.readText() ?: "", 120)
+                }.getOrDefault("")
+            }
             sc.disconnect(); segMs = sMs
         }
         DiagLog.i(
             "直播预览: 链路探测 manifest=$mCode/${mBody.length}B/${mMs}ms 分片=$segCode/${segBytes}B/${segMs}ms " +
-                "segments=${segs.size} file=${uriTail(url)}"
+                "segments=${segs.size} file=${uriTail(url)}" +
+                (if (mBodySnip.isNotEmpty()) " manifestBody=$mBodySnip" else "") +
+                (if (segBodySnip.isNotEmpty()) " segBody=$segBodySnip" else "")
         )
     }.getOrElse { DiagLog.i("直播预览: 链路探测异常 ${it.javaClass.simpleName}: ${it.message}") }
 }
