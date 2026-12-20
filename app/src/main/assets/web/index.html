@@ -555,11 +555,14 @@
   /* 显示名称分组与定位按钮之间的分隔线, 左右与卡片内边距对齐。 */
   .pcard .wxsep { height: .5px; background: var(--sep); margin: 8px 12px 8px; }
   /* A <pre>, not a textarea: focusing a field under 16px makes iOS zoom and scroll the page. */
+  /* 日志区可能塞十几 MB 文本: contain 把它的内部布局与外部隔开, 否则开下载弹窗改 body 样式时
+     浏览器要连带重排这坨文本, 弹窗会迟几秒才出来。 */
   .diag {
     display: block; height: 220px; margin: 10px 0 0; overflow: auto; -webkit-overflow-scrolling: touch;
     font: 12px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word;
     -webkit-user-select: text; user-select: text;
     color: var(--label); background: var(--fill); border-radius: 10px; padding: 12px;
+    contain: content;
   }
 
   /* Tab bar. */
@@ -1033,7 +1036,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1585;
+const PAGE_VER = 1586;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3355,7 +3358,7 @@ function confirmSheet(message, okLabel, danger) {
 }
 
 /* 下载确认弹窗: 确认后不关闭, 下载按钮进入下载中态; 进度由壳 __aerialDownloadProgress 回推, 结束 __aerialDownloadDone 关闭。 */
-const dlSheet = { okB: null, cancelB: null, busy: false };
+const dlSheet = { okB: null, cancelB: null, busy: false, got: false, timer: 0 };
 
 /* 字节数自适应单位: B/KB/MB/GB, 保留 1 位小数。 */
 function fmtSize(bytes) {
@@ -3373,7 +3376,8 @@ function dlProgressText(done, total) {
 }
 
 window.__aerialConfirmDownload = (name) => {
-  dlSheet.busy = false; dlSheet.okB = null; dlSheet.cancelB = null;
+  dlSheet.busy = false; dlSheet.okB = null; dlSheet.cancelB = null; dlSheet.got = false;
+  clearTimeout(dlSheet.timer);
   openSheet(body => {
     body.appendChild(el('h3', '', '将保存到下载目录：\n' + name));
     const okB = el('button', 'pact', '下载');
@@ -3385,6 +3389,13 @@ window.__aerialConfirmDownload = (name) => {
       okB.disabled = true; cancelB.disabled = true;
       okB.textContent = dlProgressText(0, 0);
       try { Android.onDownloadConfirm(true); } catch (_) {}
+      // 壳没回推进度(旧壳/响应无长度)时不能一直挂在 0B/0B: 静默 1.5s 就退成不带数字的下载中, 并放开取消。
+      clearTimeout(dlSheet.timer);
+      dlSheet.timer = setTimeout(() => {
+        if (dlSheet.got || !dlSheet.okB) return;
+        dlSheet.okB.textContent = '下载中...';
+        dlSheet.cancelB.disabled = false;
+      }, 1500);
     };
     const cancel = () => {
       if (dlSheet.busy) return;
@@ -3400,13 +3411,16 @@ window.__aerialConfirmDownload = (name) => {
 
 /* 壳回推下载进度: 更新下载按钮文本, 弹窗保持打开。 */
 window.__aerialDownloadProgress = (done, total) => {
+  dlSheet.got = true;
+  clearTimeout(dlSheet.timer);
   if (!dlSheet.okB) return;
   dlSheet.okB.textContent = dlProgressText(done, total);
 };
 
 /* 壳通知下载结束(成功/失败): 关闭弹窗, 结果 Toast 由壳发出。 */
 window.__aerialDownloadDone = () => {
-  dlSheet.busy = false; dlSheet.okB = null; dlSheet.cancelB = null;
+  clearTimeout(dlSheet.timer);
+  dlSheet.busy = false; dlSheet.got = false; dlSheet.okB = null; dlSheet.cancelB = null;
   if (!sheet.hidden) closeSheet('confirm');
 };
 
