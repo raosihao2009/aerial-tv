@@ -1030,7 +1030,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1577;
+const PAGE_VER = 1578;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -1291,9 +1291,27 @@ function wpMountVideo(container, w, sizeBytes) {
   v.addEventListener('loadeddata', () => { if (v.videoWidth > 0) clear(); });
   v.addEventListener('pause', () => reportFeDiag('wp-video', `pause id=${w.id} ready=${v.readyState} time=${Math.round(v.currentTime || 0)} ended=${v.ended}`));
   v.addEventListener('waiting', () => reportFeDiag('wp-video', `waiting id=${w.id} ready=${v.readyState} time=${Math.round(v.currentTime || 0)}`));
+  // 外部抢占(音频焦点/解码器竞争)把在播大预览暂停: 与直播 onExternalPause 同款延时兜底恢复, 避免卡在最后一帧;
+  // 换成员/弹层关闭/离视口/页面隐藏等主动或不该播的场景不干预。
+  let extRetryAt = 0;
+  let switching = false;
+  v.addEventListener('pause', () => {
+    if (v.ended) return;
+    if (onHero && !heroAudibleAllowed()) return;
+    if (members && switching) return;
+    const now = performance.now();
+    if (extRetryAt && now - extRetryAt < 1500) return;
+    extRetryAt = now;
+    reportFeDiag('wp-video', `ext-pause rs=${v.readyState} time=${Math.round(v.currentTime || 0)}`);
+    setTimeout(() => {
+      if (document.hidden) return;
+      if (onHero && !heroAudibleAllowed()) return;
+      if (members && switching) return;
+      try { const p = v.play(); if (p && p.catch) p.catch(err => reportFeDiag('wp-video', `resume reject ${String(err && err.message || err)}`)); } catch (e) {}
+    }, 300);
+  });
   if (members) {
     let cur = 0;
-    let switching = false;
     const loadMember = idx => {
       cur = idx;
       const m = members[idx];
@@ -1303,6 +1321,7 @@ function wpMountVideo(container, w, sizeBytes) {
       wpVideo(v, wpVideoUrl(m), m.size);
       const p = v.play();
       if (p && p.catch) p.catch(err => reportFeDiag('wp-video', `play reject id=${m.id} err=${String(err && err.message || err)}`));
+      switching = false;
     };
     const nextMember = reason => {
       if (switching) return;
@@ -5080,6 +5099,8 @@ async function sendVideos(files, btn) {
       try { text = await r.text(); } catch (_) {}
       let next = null;
       try { if (text) next = JSON.parse(text); } catch (_) {}
+      // 响应体被截断/非标准 JSON 时, 正则把 reason 抠出来, 避免误报 net。
+      if (!next && text) { const m = text.match(/"reason"\s*:\s*"([^"]+)"/); if (m) next = { reason: m[1] }; }
       if (next && next.saved) { added++; take(next); }
       else {
         reportFeDiag('vup', 'http=' + r.status + ' body=' + text.slice(0, 120) + ' size=' + file.size + ' type=' + (file.type || '') + ' name=' + file.name);
