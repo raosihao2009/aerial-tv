@@ -227,6 +227,7 @@
     box-shadow: inset 0 0 0 .5px rgba(60,60,67,.10), 0 1px 2px rgba(0,0,0,.05), 0 2px 6px rgba(0,0,0,.06);
   }
   .psolo:active { background: var(--fill); box-shadow: none; }
+  .psolo:disabled { opacity: .55; }
   .psolo.danger { color: var(--danger); }
   /* 一行两颗按钮时与上面那排同款, 左右平分。 */
   .pcard .row .pact { flex: 1 1 0; width: auto; min-width: 0; }
@@ -1032,7 +1033,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1583;
+const PAGE_VER = 1584;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3353,11 +3354,58 @@ function confirmSheet(message, okLabel, danger) {
   });
 }
 
-/* 遥控器壳内下载确认: 壳经 JS 唤起本页弹窗, 结果回传 Android.onDownloadConfirm。 */
+/* 下载确认弹窗: 确认后不关闭, 下载按钮进入下载中态; 进度由壳 __aerialDownloadProgress 回推, 结束 __aerialDownloadDone 关闭。 */
+const dlSheet = { okB: null, cancelB: null, busy: false };
+
+/* 字节数自适应单位: B/KB/MB/GB, 保留 1 位小数。 */
+function fmtSize(bytes) {
+  let b = Number(bytes) || 0;
+  if (b < 0) b = 0;
+  if (b < 1024) return b + 'B';
+  if (b < 1024 * 1024) return (b / 1024).toFixed(1) + 'KB';
+  if (b < 1024 * 1024 * 1024) return (b / (1024 * 1024)).toFixed(1) + 'MB';
+  return (b / (1024 * 1024 * 1024)).toFixed(1) + 'GB';
+}
+function dlProgressText(done, total) {
+  return '下载中...（' + fmtSize(done) + '/' + fmtSize(total) + '）';
+}
+
 window.__aerialConfirmDownload = (name) => {
-  confirmSheet('将保存到下载目录：\n' + name, '下载', false).then(ok => {
-    try { Android.onDownloadConfirm(!!ok); } catch (_) {}
+  dlSheet.busy = false;
+  openSheet(body => {
+    body.appendChild(el('h3', '', '将保存到下载目录：\n' + name));
+    const okB = el('button', 'pact', '下载');
+    okB.style.marginTop = '16px';
+    const cancelB = el('button', 'psolo', t('cancel'));
+    const begin = () => {
+      if (dlSheet.busy) return;
+      dlSheet.busy = true;
+      okB.disabled = true; cancelB.disabled = true;
+      okB.textContent = dlProgressText(0, 0);
+      try { Android.onDownloadConfirm(true); } catch (_) {}
+    };
+    const cancel = () => {
+      if (dlSheet.busy) return;
+      try { Android.onDownloadConfirm(false); } catch (_) {}
+      closeSheet('confirm');
+    };
+    okB.onclick = begin;
+    cancelB.onclick = cancel;
+    body.appendChild(okB); body.appendChild(cancelB);
+    dlSheet.okB = okB; dlSheet.cancelB = cancelB;
   });
+};
+
+/* 壳回推下载进度: 更新下载按钮文本, 弹窗保持打开。 */
+window.__aerialDownloadProgress = (done, total) => {
+  if (!dlSheet.okB) return;
+  dlSheet.okB.textContent = dlProgressText(done, total);
+};
+
+/* 壳通知下载结束(成功/失败): 关闭弹窗, 结果 Toast 由壳发出。 */
+window.__aerialDownloadDone = () => {
+  dlSheet.busy = false; dlSheet.okB = null; dlSheet.cancelB = null;
+  if (!sheet.hidden) closeSheet('confirm');
 };
 
 /*
