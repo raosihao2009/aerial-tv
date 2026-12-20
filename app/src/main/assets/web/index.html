@@ -1068,7 +1068,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1589;
+const PAGE_VER = 1590;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3420,10 +3420,13 @@ function confirmSheet(message, okLabel, danger) {
 }
 
 /* 下载确认弹窗: 确认后不关闭, 下载按钮进入下载中态; 进度由壳 __aerialDownloadProgress 回推, 结束 __aerialDownloadDone 关闭。 */
-const dlSheet = { okB: null, cancelB: null, busy: false, got: false, timer: 0, diagWas: false, actWas: false };
+const dlSheet = { okB: null, cancelB: null, busy: false, got: false, timer: 0, diagWas: false, actWas: false, hid: false };
 
-/* 弹窗关闭(取消/结束)后恢复日志区原本的可见性; 打开期间已把它隐藏, 避免大文本参与弹窗路径上的重排重绘。 */
+/* 弹窗关闭(取消/结束)后恢复日志区原本的可见性; 打开期间已把它隐藏, 避免大文本参与弹窗路径上的重排重绘。
+   只在下载弹窗确实隐藏过时才恢复 —— 该函数挂在通用关窗路径上, 别的弹窗关闭不能把这块空灰框放出来。 */
 function restoreDiag() {
+  if (!dlSheet.hid) return;
+  dlSheet.hid = false;
   const d = $('#diag'), a = $('#diagActions');
   if (d) d.hidden = dlSheet.diagWas;
   if (a) a.hidden = dlSheet.actWas;
@@ -3449,9 +3452,11 @@ window.__aerialConfirmDownload = (name) => {
   dlSheet.busy = false; dlSheet.okB = null; dlSheet.cancelB = null; dlSheet.got = false;
   clearTimeout(dlSheet.timer);
   const diagEl = $('#diag'), actEl = $('#diagActions');
-  dlSheet.diagWas = diagEl.hidden; dlSheet.actWas = actEl.hidden;
+  // 只记第一次隐藏前的真实可见性: 连续打开时不把"已隐藏"误记成页面原状。
+  if (!dlSheet.hid) { dlSheet.diagWas = diagEl.hidden; dlSheet.actWas = actEl.hidden; }
   // 弹窗打开/动画期间隐藏十几 MB 的日志大文本, 避免改 body overflow 时整页重排重绘导致弹窗迟出。
   diagEl.hidden = true; actEl.hidden = true;
+  dlSheet.hid = true;
   openSheet(body => {
     const isLog = name.startsWith('aerial-log');
     const isDiag = name.startsWith('aerial-diag');
@@ -3526,6 +3531,8 @@ window.__aerialDownloadDone = () => {
   const scrollTop = () => scroller.scrollTop;
   panel.addEventListener('touchstart', e => {
     if (id !== null || e.touches.length !== 1) return;
+    // 下载确认弹窗是居中小窗, 不走下拉关闭; 误向下拉会把它拖出屏幕半个身子。
+    if (panel.classList.contains('dl-sheet')) return;
     // 地区选择列表 / 图库网格内部自己滚, 不接管下拉关闭, 否则上滑/下拉都会被当成关闭手势。
     if (e.target.closest('.region-pick, .libgrid')) return;
     if (scrollTop() > 0) return;
