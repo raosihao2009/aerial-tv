@@ -1440,8 +1440,16 @@ class PhoneServer private constructor(private val context: Context, private val 
     private fun video(session: IHTTPSession): Response {
         val length = session.headers["content-length"]?.toLongOrNull() ?: 0L
         val name = session.parameters["name"]?.firstOrNull().orEmpty()
-        val imp = ScreensaverVideos.receive(context, session.inputStream, length, name)
+        val type = session.headers["content-type"]?.split(";")?.firstOrNull().orEmpty()
+        DiagLog.i("视频上传: 收到 length=$length name=$name type=$type")
+        val imp = try {
+            ScreensaverVideos.receive(context, session.inputStream, length, name)
+        } catch (t: Throwable) {
+            DiagLog.e("视频上传: 接收异常", t)
+            VideoImport(null, "store")
+        }
         val film = imp.film
+        DiagLog.i("视频上传: 结果 saved=${film != null} reason=${imp.reason ?: ""}")
         if (film != null) {
             onMain { Wallpapers.videosChanged() }
             // 6.67 起: 上传的那一刻就交给后台按本机硬件降档。转码慢, 不占这次请求的时间 ——
