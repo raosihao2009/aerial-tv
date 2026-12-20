@@ -3351,6 +3351,13 @@ function confirmSheet(message, okLabel, danger) {
   });
 }
 
+/* 遥控器壳内下载确认: 壳经 JS 唤起本页弹窗, 结果回传 Android.onDownloadConfirm。 */
+window.__aerialConfirmDownload = (name) => {
+  confirmSheet('将保存到下载目录：\n' + name, '下载', false).then(ok => {
+    try { Android.onDownloadConfirm(!!ok); } catch (_) {}
+  });
+};
+
 /*
  * Pull the sheet down to close it, as on iOS. A flick is enough (by speed, not distance); a slow
  * pull closes it past a third of its height, otherwise it springs back. Only from its top, so a
