@@ -1,2 +1,2 @@
-standard https://github.com/raosihao2009/aerial-tv/releases/download/v6.86/app-standard-release.apk
-guard https://github.com/raosihao2009/aerial-tv/releases/download/v6.86/app-guard-release.apk
+standard https://aka.doubaocdn.com/s/tDOcoHNjYi
+guard https://aka.doubaocdn.com/s/tYIgamFM3M
