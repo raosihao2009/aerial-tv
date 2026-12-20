@@ -727,7 +727,7 @@
   .sheet {
     max-height: calc(100% - 24vh);
     position: absolute; left: 0; right: 0; bottom: 0; max-width: 520px; margin: 0 auto; background: var(--sheet);
-    border-radius: 14px 14px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+    border-radius: 14px 14px 0 0; padding: 0 16px calc(16px + env(safe-area-inset-bottom));
     transform: translateY(100%); transition: transform .2s var(--ease-out);
     display: flex; flex-direction: column; overflow: hidden;
   }
@@ -736,7 +736,8 @@
   .sheet-wrap.open .sheet { transform: none; transition: transform .38s var(--ease-drawer); }
   /* 儿童与长辈的窗口矮一档(用户口径), 里面的细则和卡片自己滚。 */
   .sheet.short { max-height: calc(100% - 30vh); }
-  .grab { width: 36px; height: 5px; border-radius: 3px; background: var(--tertiary); margin: 0 auto 14px; }
+  /* 顶部留距统一收进拖拽把手: 所有弹窗内容都可贴到弹窗上边, 与儿童/长辈、弹幕设置弹窗同口径。 */
+  .grab { width: 36px; height: 5px; border-radius: 3px; background: var(--tertiary); margin: 8px auto 14px; }
   .sheet .pic { position: relative; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--fill); width: 62%; margin: 0 auto; }
   .sheet .pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .live-badge { position: absolute; top: 8px; right: 8px; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff; }
@@ -1238,6 +1239,11 @@ function wpCollectionMembers(w) {
   return members.length >= 2 ? members : null;
 }
 
+// 合集成员签名: 成员/顺序变了签名就变, 大预览据此判断是否要重建 video 元素(沿用旧元素会停留在旧成员)。
+function wpMemberKey(sel) {
+  return sel === 'videos:mine' ? (state.videoOrder || []).join(',') : '';
+}
+
 // 详情页预览右下角挂声音开关: 与主页大预览标题旁按钮状态互通, 同步所有预览视频静音态。
 function attachPreviewSound(container) {
   const btn = el('button', 'wpbig-snd');
@@ -1262,6 +1268,7 @@ function wpMountVideo(container, w, sizeBytes) {
   const members = wpCollectionMembers(w);
   const v = el('video');
   v.dataset.wp = w.id;
+  v.dataset.members = members ? members.map(m => m.id).join(',') : '';
   const onHero = !!(container && container.closest && container.closest('#hero'));
   v.muted = onHero ? (heroAudibleAllowed() ? wpPreviewMuted : true) : wpPreviewMuted; v.autoplay = true; v.preload = 'auto'; v.controls = false;
   v.loop = !members;
@@ -3967,14 +3974,15 @@ function renderLive() {
   const reuseStage = !!(oldStage && playingSrc && shellPlayer &&
       playingSrc.url && playingSrc.url.trim() && oldStage.dataset.liveId === playingSrc.id);
   // 入口诊断: 记录本次渲染的判定要素, 用于定位在播流被重复解析/重建打断的触发点。
-  reportFeDiag('live-render', `ready=${readyId} show=${showId} playId=${livePlaybackId} reuse=${reuseStage} oldCard=${!!oldStage} playing=${livePlaying} shown=${liveShown} paused=${livePaused} cands=${liveCands.length} shell=${shellPlayer}`);
+  reportFeDiag('live-render', `ready=${readyId} show=${showId} playId=${livePlaybackId} reuse=${reuseStage} oldCard=${!!oldStage} playing=${livePlaying} shown=${liveShown} paused=${livePaused} cands=${liveCands.length} shell=${shellPlayer} nodes=${box.children.length}`);
 
   // 非直播页轮询: 不建/不留直播卡与播放器。否则在 home/个性化阶段就会把直播卡建进 DOM,
   // 等真正点进直播 Tab 时命中复用分支, 复用只回写标题、cands=0 时静默卡海报, 首次不起流。
   if (tab !== 'live') {
     destroyLivePlayback();
     liveStageBox = null; liveVideo = null; livePoster = null; livePlayBtn = null; livePlaybackId = '';
-    const off = box.querySelector(':scope > .live-card'); if (off) off.remove();
+    // 离开直播页: 连同旧网格/隐藏气泡一起清掉, 别让残留节点下次回来叠在新气泡上(偶发重复气泡的兜底)。
+    [...box.children].forEach(c => c.remove());
     if (window.Android && Android.stopLive) Android.stopLive();
     reportFeDiag('live-off-tab', `tab=${tab} cands=${liveCands.length}`);
     return;
@@ -4718,9 +4726,10 @@ function renderWallpapers() {
     const sel = state.selected || '';
     const selW = wpById(sel) || { id: sel };
     const wantVideo = sel.startsWith('video:') || sel === 'videos:mine';
-    // 轮询刷新打断正在播的预览: 选中壁纸 id 与类型未变时复用 hero 现有媒体元素, 不销毁重建, 避免回到第一帧; 切壁纸才重建。
+    // 轮询刷新打断正在播的预览: 选中壁纸 id 与类型未变时复用 hero 现有媒体元素, 不销毁重建, 避免回到第一帧; 切壁纸或合集成员变更才重建。
     const cur = hero.querySelector('video[data-wp], img[data-wp]');
-    const keep = !!cur && cur.dataset.wp === sel && ((wantVideo && cur.tagName === 'VIDEO') || (!wantVideo && cur.tagName === 'IMG'));
+    const keep = !!cur && cur.dataset.wp === sel && ((wantVideo && cur.tagName === 'VIDEO') || (!wantVideo && cur.tagName === 'IMG')) &&
+        (cur.dataset.members || '') === wpMemberKey(sel);
     if (!keep) {
       hero.querySelectorAll('img,video,.wp-poster').forEach(n => n.remove());
       // 用户视频(单片或合集轮播): 大图内嵌本机 mp4, 静音循环自动播放, 封面帧盖住首帧解码前的占位; 其余(航拍 / 照片 / 每日 / 内置)取高清静态帧。

@@ -40,6 +40,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.KeyStore
 import app.orchard.tv.system.Diagnostics
+import app.orchard.tv.system.DiagLog
 import app.orchard.tv.system.currentNetwork
 import app.orchard.tv.settings.FocusStyle
 import app.orchard.tv.weather.Weather
@@ -1088,6 +1089,7 @@ class PhoneServer private constructor(private val context: Context, private val 
 
     /** The tile as Home shows it; with [own], as the app's own art would draw it. */
     private fun tile(pkg: String, own: Boolean = false, previewCustom: Boolean = false): Response {
+        val tileStart = SystemClock.elapsedRealtime()
         val app = (AppCatalog.pinnedSources + AppCatalog.loaded + AppCatalog.folders).firstOrNull { it.key == pkg } ?: return text(Response.Status.NOT_FOUND, "")
         // An upload or a pick replies before Home's asynchronous reload has finished. Draw from the
         // saved picture or the pick directly, so the phone cannot cache the old tile under the new
@@ -1111,6 +1113,8 @@ class PhoneServer private constructor(private val context: Context, private val 
         bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
         bmp.recycle()
         val bytes = out.toByteArray()
+        val tileMs = SystemClock.elapsedRealtime() - tileStart
+        if (tileMs > 100) DiagLog.i("手机 tile 慢 ${pkg} 源=${if (picked != null) "img" else "flatten"} ${tileMs}ms ${bytes.size}B")
         return newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(bytes), bytes.size.toLong()).apply {
             // 短缓存: 图标是同一渲染结果, 预热/二次渲染命中缓存; 自定义图标更换后 URL 带新 stamp 自动破缓存。
             addHeader("Cache-Control", "max-age=300")
@@ -1199,14 +1203,18 @@ class PhoneServer private constructor(private val context: Context, private val 
     }
 
     private fun thumb(idRaw: String, params: Map<String, List<String>>? = null): Response {
+        val thumbStart = SystemClock.elapsedRealtime()
         val id = java.net.URLDecoder.decode(idRaw, "UTF-8")
         val w = params?.get("w")?.firstOrNull()?.toIntOrNull()
         val h = params?.get("h")?.firstOrNull()?.toIntOrNull()
-        val bmp = (if (w != null && h != null) Wallpapers.thumbHD(id, w, h) else Wallpapers.thumbnail(id))
+        val hd = w != null && h != null
+        val bmp = (if (hd) Wallpapers.thumbHD(id, w, h) else Wallpapers.thumbnail(id))
             ?: return text(Response.Status.NOT_FOUND, "")
         val out = ByteArrayOutputStream()
         bmp.compress(Bitmap.CompressFormat.JPEG, 88, out)
         val bytes = out.toByteArray()
+        val thumbMs = SystemClock.elapsedRealtime() - thumbStart
+        if (thumbMs > 100) DiagLog.i("手机 thumb 慢 $id ${if (hd) "HD ${w}x${h}" else "thumb"} ${thumbMs}ms ${bytes.size}B")
         return newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(bytes), bytes.size.toLong()).apply {
             addHeader("Cache-Control", "max-age=600")
         }

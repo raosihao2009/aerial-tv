@@ -740,6 +740,21 @@ private fun LoadingPill(
                 .padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
         ) {
+            // 内描边: 仅未选中态(非聚焦)画白色圆角描边, 缩进半笔宽、不往外扩; 笔宽对齐转圈图标的 1.5dp。
+            // 选中态白底深字, 不再叠白边。
+            if (!active) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val stroke = 1.5.dp.toPx()
+                    val r = 999.dp.toPx()
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.95f),
+                        topLeft = Offset(stroke / 2, stroke / 2),
+                        size = Size(size.width - stroke, size.height - stroke),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
+                        style = Stroke(stroke),
+                    )
+                }
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),

@@ -124,6 +124,8 @@ object Wallpapers {
 
     var items by mutableStateOf<List<Wallpaper>>(emptyList()); private set
     var selectedId by mutableStateOf(LATEST_DAILY); private set
+    /** 合集成员/顺序变更序号: 保存合集后自增, 驱动正在播放的视频壁纸重建片单(不换所选壁纸也刷新)。 */
+    var collectionVersion by mutableStateOf(0); private set
     /** 最近在个性化面板里拿到焦点的壁纸: 再次回到壁纸区时落回这一张(进程内记忆, 不持久化)。 */
     @Volatile var lastFocusedId: String? = null
     /** The screensaver the owner chose; null while it follows the wallpaper ([screensaver]). */
@@ -201,6 +203,7 @@ object Wallpapers {
                 if (!clean.all { it in valid }) return false
                 saveCollection(VIDEO_COLLECTION, clean.map { it.removePrefix(VIDEO_PREFIX) })
                 synchronized(thumbs) { thumbs.remove(VIDEOS) }
+                collectionVersion++
                 rebuildList(); true
             }
             WallpaperKind.Photo -> {

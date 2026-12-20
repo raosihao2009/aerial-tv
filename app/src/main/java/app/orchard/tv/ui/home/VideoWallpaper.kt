@@ -189,15 +189,26 @@ fun VideoWallpaper(
             val profile = FilmOptimizer.profile(context)
             allFilms.filter { f ->
                 if (f.id in bad) return@filter false
-                val (w, h) = filmSize(f.file)
+                // 规格优先读 info.json(上传时记下的宽高/码率); 读不到再回退 retriever, 免得盒子上
+                // 元数据解析失败时高负载片漏过预判黑名单。
+                val info = ScreensaverVideos.info(context, f.id)
+                var w = info?.optInt("w", 0) ?: 0
+                var h = info?.optInt("h", 0) ?: 0
+                val br = info?.optInt("br", 0) ?: 0
+                var specSrc = "info"
+                if (w <= 0 || h <= 0) {
+                    filmSize(f.file).let { w = it.first; h = it.second }
+                    specSrc = "retriever"
+                    DiagLog.i("视频壁纸规格 info.json 缺失, 回退 retriever ${f.id}")
+                }
                 // 6.67 起: 超本机档位的片不再只是"这一会话不播", 而是立刻交给后台按硬件降档 ——
                 // 转完原地替换、移出黑名单, 下一轮组片单就放回来, 播的是降过档的片。
                 // 本机放得动的(非低端机的 1440p)照放不误, 只是顺手交给后台压到档位内。
-                if (FilmOptimizer.needs(w, h, 0, profile)) {
+                if (FilmOptimizer.needs(w, h, br, profile)) {
                     FilmOptimizer.enqueue(context, f.id)
                     if (maxOf(w, h) > profile.maxLong) {
                         if (f.id !in bad) bad.add(f.id)
-                        DiagLog.i("视频壁纸高负载片预判拉黑 ${f.id} ${w}x${h}(已交后台降档)")
+                        DiagLog.i("视频壁纸高负载片预判拉黑 ${f.id} ${w}x${h} br=${br}kbps src=$specSrc(已交后台降档)")
                         return@filter false
                     }
                 }

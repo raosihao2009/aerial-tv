@@ -500,8 +500,9 @@ fun HomeScreen(
     val homeDmSource = remember(vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
         vm.liveSources.firstOrNull { it.id == (vm.pendingLiveSourceId ?: vm.currentLiveSourceId) }
     }
-    // 壁纸声音按钮: 仅纯壁纸桌面显示; 屏保、直播预览(聚焦直播卡起流全程)一律隐藏, 与直播专用顶部按钮同口径。
-    val wallpaperSoundVisible = !vm.screensaverVisible && !channelPreviewVisible && Wallpapers.moves()
+    // 壁纸声音按钮: 仅纯壁纸桌面显示; 屏保、直播预览(聚焦直播卡起流全程)一律隐藏。显隐口径与
+    // 控制中心胶囊(pillVisible)对齐: 翻到第二排/沉浸隐藏/预览压盖时两者一起淡出, 不再胶囊隐了声音还在。
+    val wallpaperSoundVisible = !vm.screensaverVisible && !channelPreviewVisible && Wallpapers.moves() && pillVisible
     val dmVisible = overlay == Overlay.None && channelPreviewVisible &&
         focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden
     // 顶部条首个焦点: 按可见性取最左按钮 —— B站直播卡落最左弹幕开关; 纯壁纸态落壁纸声音胶囊;
@@ -1286,7 +1287,7 @@ fun HomeScreen(
                 lastInputAt = { vm.lastInputAt },
                 live = liveFilm,
             )
-            Wallpapers.isVideo() -> key(Wallpapers.selectedId) {
+            Wallpapers.isVideo() -> key(Wallpapers.selectedId, Wallpapers.collectionVersion) {
                 VideoWallpaper(
                     moving = filmMoves,
                     keep = vm.filmFront && (!vm.screensaverVisible || filmSaver || videoSaver),
