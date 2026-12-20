@@ -35,6 +35,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -737,24 +738,15 @@ private fun LoadingPill(
                 .height(34.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .background(bg, RoundedCornerShape(999.dp))
+                // 未选中态描边走 border(画在边界、不参与尺寸测量); 不能再用 fillMaxSize 的 Canvas 兄弟节点,
+                // 其测量上报最大宽度会把本应包裹内容的 Box 撑成横贯整条的宽栏。
+                .then(
+                    if (!active) Modifier.border(1.5.dp, Color.White.copy(alpha = 0.95f), RoundedCornerShape(999.dp))
+                    else Modifier
+                )
                 .padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
         ) {
-            // 内描边: 仅未选中态(非聚焦)画白色圆角描边, 缩进半笔宽、不往外扩; 笔宽对齐转圈图标的 1.5dp。
-            // 选中态白底深字, 不再叠白边。
-            if (!active) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val stroke = 1.5.dp.toPx()
-                    val r = 999.dp.toPx()
-                    drawRoundRect(
-                        color = Color.White.copy(alpha = 0.95f),
-                        topLeft = Offset(stroke / 2, stroke / 2),
-                        size = Size(size.width - stroke, size.height - stroke),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
-                        style = Stroke(stroke),
-                    )
-                }
-            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),

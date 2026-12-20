@@ -320,7 +320,7 @@ object FilmOptimizer {
             }
             if (aTrack < 0 && otherAudio != null) return "音轨 $otherAudio 不能直拷"
 
-            val encInfo = pickEncoder(tw, th) ?: return "本机没有能编 ${tw}x${th} 的 H.264 编码器"
+            val encInfo = pickEncoder(tw, th) ?: run { dumpEncoders(); return "本机没有能编 ${tw}x${th} 的 H.264 编码器" }
             val enc = MediaCodec.createByCodecName(encInfo.name)
             cleanup += { runCatching { enc.stop() }; runCatching { enc.release() } }
             val dec = MediaCodec.createDecoderByType(vMime)
@@ -474,5 +474,22 @@ object FilmOptimizer {
         fun soft(name: String) = name.startsWith("OMX.google.") || name.startsWith("c2.android.") || name.startsWith("c2.google.")
         val ok = infos.filter { usable(it) }
         return ok.firstOrNull { !soft(it.name) } ?: ok.firstOrNull()
+    }
+
+    /** 列一遍本机 AVC 编码器与上限画幅: 转码失败时落日志, 便于判断是否有软编/可压更小档。 */
+    private fun dumpEncoders() {
+        runCatching {
+            val list = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+                .filter { it.isEncoder && it.supportedTypes.any { t -> t.equals(MediaFormat.MIMETYPE_VIDEO_AVC, true) } }
+            if (list.isEmpty()) { DiagLog.i("视频降档: 本机无任何 AVC 编码器"); return }
+            list.forEach { info ->
+                val caps = runCatching { info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC) }.getOrNull()
+                val vc = caps?.videoCapabilities
+                val wr = vc?.supportedWidths
+                val hr = vc?.supportedHeights
+                val sf = caps?.colorFormats?.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface) == true
+                DiagLog.i("视频降档: 编码器 ${info.name} 软=${info.name.startsWith("OMX.google.") || info.name.startsWith("c2.android.")} 宽=${wr?.lower}..${wr?.upper} 高=${hr?.lower}..${hr?.upper} surface=$sf")
+            }
+        }
     }
 }
