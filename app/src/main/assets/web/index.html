@@ -789,7 +789,7 @@
     -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
   }
   .toast.on { opacity: 1; transform: translate(-50%, 0); }
-  .toast.wrap { white-space: pre-line; text-align: center; line-height: 1.45; overflow: visible; }
+  .toast.wrap { width: max-content; max-width: calc(100vw - 32px); white-space: pre-line; text-align: center; line-height: 1.45; overflow: visible; text-overflow: clip; }
   /* Dropping files anywhere on the page: photos become wallpapers, videos go to the screensaver. */
   .drop {
     position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
@@ -1030,7 +1030,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1575;
+const PAGE_VER = 1576;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -5074,11 +5074,19 @@ async function sendVideos(files, btn) {
       const r = await fetch(base + 'api/videos/send?name=' + encodeURIComponent(file.name), {
         method: 'POST', body: file, headers: { 'Content-Type': file.type || 'video/mp4' }
       });
+      let text = '';
+      try { text = await r.text(); } catch (_) {}
       let next = null;
-      try { const text = await r.text(); if (text) next = JSON.parse(text); } catch (_) {}
+      try { if (text) next = JSON.parse(text); } catch (_) {}
       if (next && next.saved) { added++; take(next); }
-      else reasons.push((next && next.reason) || 'net');
-    } catch (err) { /* Keep going: a failed film should not discard the rest of the batch. */ reasons.push('net'); }
+      else {
+        reportFeDiag('vup', 'http=' + r.status + ' body=' + text.slice(0, 120) + ' size=' + file.size + ' type=' + (file.type || '') + ' name=' + file.name);
+        reasons.push((next && next.reason) || 'net');
+      }
+    } catch (err) {
+      reportFeDiag('vup', 'fetch-throw name=' + (err && err.name) + ' msg=' + String(err && err.message) + ' size=' + file.size + ' type=' + (file.type || ''));
+      reasons.push('net');
+    }
     sendDone++; refreshSendLabel(btn);
   }
   pendingVideos = 0;

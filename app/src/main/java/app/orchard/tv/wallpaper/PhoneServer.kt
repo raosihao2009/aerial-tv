@@ -95,13 +95,16 @@ class PhoneServer private constructor(private val context: Context, private val 
             if (session.method == Method.GET && (path == "/" || path == "/api/state" || path == "/api/prefs" || path == "/api/saver")) {
                 app.orchard.tv.system.DiagLog.i("手机首屏请求: GET $path")
             }
+            if (session.method == Method.POST) {
+                app.orchard.tv.system.DiagLog.i("手机请求: POST $path")
+            }
             // In Kids and Elders mode the page changes nothing without the parental PIN: anyone on
             // the network with the address (a child with a phone) could otherwise undo the mode.
             // The page sends it with each change once it is entered (header X-Aerial-Pin).
             // Turning the TV off undoes nothing, and is what a parent away from it may want most.
             if (session.method == Method.POST && path != "/api/kids/unlock" && path != "/api/power/off" && (Restricted.active || path.startsWith("/api/kids/")) &&
                 path != "/api/kids/start" && !pinOk(session.headers["x-aerial-pin"])
-            ) return json(state().put("saved", false).put("kidsLocked", true))
+            ) { app.orchard.tv.system.DiagLog.i("手机请求: 闸门拦截 path=$path"); return json(state().put("saved", false).put("kidsLocked", true)) }
             when {
                 // 页面绝对不能进浏览器缓存: 换版本后手机还在跑旧的那份 index.html, 导入判定的
                 // 新旧逻辑就会混在一起, 明明修过的东西手机那头看不出变化。
