@@ -11,6 +11,9 @@ import java.util.UUID
 
 data class ScreensaverVideo(val id: String, val name: String, val file: File)
 
+/** 上传结果: film 非空即入库成功; reason 为拒收/失败原因(可空), 透传给手机页提示。 */
+data class VideoImport(val film: ScreensaverVideo?, val reason: String?)
+
 /** The owner's local films. No videos are bundled with Aerial or fetched from a third-party host. */
 object ScreensaverVideos {
     /** Under 2^31, so a film never reaches a path that counts bytes in an int. */
@@ -73,8 +76,9 @@ object ScreensaverVideos {
      * no copy in the cache, so a 2 GB film needs 2 GB free, not 4 (#1164). Returns null, having read
      * nothing, when it cannot fit. The lock is not held while the bytes arrive.
      */
-    fun receive(context: Context, input: InputStream, length: Long, name: String): ScreensaverVideo? {
-        if (length <= 0 || length > room(context) || titleOf(name) == null) return null
+    fun receive(context: Context, input: InputStream, length: Long, name: String): VideoImport {
+        if (titleOf(name) == null) return VideoImport(null, "name")
+        if (length <= 0 || length > room(context)) return VideoImport(null, "size")
         val part = File(directory(context), "import-${UUID.randomUUID().toString().replace("-", "")}.part")
         return try {
             part.outputStream().use { out ->
@@ -82,7 +86,7 @@ object ScreensaverVideos {
                 var left = length
                 while (left > 0) {
                     val n = input.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
-                    if (n < 0) return null
+                    if (n < 0) return VideoImport(null, "broken")
                     out.write(buffer, 0, n)
                     left -= n
                 }
@@ -90,20 +94,20 @@ object ScreensaverVideos {
             add(context, part, name)
         } catch (e: IOException) {
             Log.w("AerialVideos", "screensaver video upload broke off", e)
-            null
+            VideoImport(null, "broken")
         } finally { part.delete() }
     }
 
     /** The upload is already on disk and is taken over. Validate it first, and publish a complete directory. */
     @Synchronized
-    fun add(context: Context, upload: File, name: String): ScreensaverVideo? {
+    fun add(context: Context, upload: File, name: String): VideoImport {
         val root = directory(context)
         // Only abandoned imports, never a film that has been published or one being copied now.
         root.listFiles()?.filter { it.name.startsWith("import-") && it.lastModified() < System.currentTimeMillis() - 3_600_000 }
             ?.forEach { it.deleteRecursively() }
         val size = upload.length()
-        if (size <= 0 || size > room(context, pending = size)) return null
-        val title = titleOf(name) ?: return null
+        if (size <= 0 || size > room(context, pending = size)) return VideoImport(null, "size")
+        val title = titleOf(name) ?: return VideoImport(null, "name")
         val metadata = MediaMetadataRetriever()
         // 规格随片一起记进 info.json: 降档(6.67 起上传即按硬件转)要看画幅/码率, 不必每次重新读片。
         var width = 0
@@ -122,12 +126,12 @@ object ScreensaverVideos {
         } catch (_: Exception) { false } finally { runCatching { metadata.release() } } || hasVideoTrack(upload)
         if (!valid) {
             Log.w("AerialVideos", "screensaver video refused: no video track found in $size bytes")
-            return null
+            return VideoImport(null, "notrack")
         }
         // 6.71 起: 分辨率超出本机档位（低端 1080p / 高端 4K）直接拒收, 不再交后台转码。
         if (FilmOptimizer.overSize(context, width, height)) {
             Log.w("AerialVideos", "screensaver video refused: over-res ${width}x${height}")
-            return null
+            return VideoImport(null, "oversize")
         }
 
         val id = UUID.randomUUID().toString().replace("-", "")
@@ -145,10 +149,10 @@ object ScreensaverVideos {
                     .toString()
             )
             check(staging.renameTo(target))
-            ScreensaverVideo(id, title, File(target, "video.mp4"))
+            VideoImport(ScreensaverVideo(id, title, File(target, "video.mp4")), null)
         } catch (e: Exception) {
             Log.w("AerialVideos", "could not store a screensaver video", e)
-            null
+            VideoImport(null, "store")
         } finally { staging.deleteRecursively() }
     }
 

@@ -788,6 +788,7 @@
     -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
   }
   .toast.on { opacity: 1; transform: translate(-50%, 0); }
+  .toast.wrap { white-space: pre-line; text-align: center; line-height: 1.45; overflow: visible; }
   /* Dropping files anywhere on the page: photos become wallpapers, videos go to the screensaver. */
   .drop {
     position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
@@ -1028,7 +1029,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1573;
+const PAGE_VER = 1574;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2358,6 +2359,14 @@ Object.assign(EXTRA.zh, {
   wp_name_h: '壁纸名称',
   wp_name_hint: '改成你想在电视屏保上看到的名字，留空恢复默认名称。',
   wp_name_ph: '默认名称',
+  vr_oversize: '分辨率超出本机支持档位',
+  vr_notrack: '未识别到有效视频轨',
+  vr_size: '文件为空或超出容量',
+  vr_name: '文件名无效',
+  vr_broken: '上传中断，请重试',
+  vr_store: '保存失败，请检查剩余空间',
+  vr_net: '网络异常，请重试',
+  vr_bad: '无法保存',
 });
 Object.assign(EXTRA.en, {
   reg_prov: 'Province',
@@ -2427,6 +2436,14 @@ Object.assign(EXTRA.en, {
   wp_name_h: 'Wallpaper name',
   wp_name_hint: 'Pick a name shown on the TV screensaver; leave empty to restore the default.',
   wp_name_ph: 'Default name',
+  vr_oversize: 'Resolution exceeds this device’s supported limit',
+  vr_notrack: 'No usable video track found',
+  vr_size: 'Empty file or over capacity',
+  vr_name: 'Invalid file name',
+  vr_broken: 'Upload interrupted, please retry',
+  vr_store: 'Save failed, check free space',
+  vr_net: 'Network error, please retry',
+  vr_bad: 'Could not save',
 });
 const I18N = {};
 for (const l of LANGS) { I18N[l] = {}; KEYS.forEach((k, i) => I18N[l][k] = TEXTS[l][i]); }
@@ -2473,7 +2490,7 @@ const ICON = {
 };
 
 function toast(msg) {
-  const box = $('#toast'); box.textContent = msg; box.classList.add('on');
+  const box = $('#toast'); box.classList.remove('wrap'); box.textContent = msg; box.classList.add('on');
   clearTimeout(toast.timer); toast.timer = setTimeout(() => box.classList.remove('on'), 1800);
 }
 
@@ -5048,24 +5065,33 @@ function renderSaver() {
 async function sendVideos(files, btn) {
   if (!files.length) return;
   pendingVideos = 1;
-  let added = 0;
+  let added = 0; const reasons = [];
   for (const file of files) {
-    if (!file.size || file.size > 200 * 1024 * 1024) { sendDone++; refreshSendLabel(btn); continue; }
+    if (!file.size || file.size > 200 * 1024 * 1024) { reasons.push('size'); sendDone++; refreshSendLabel(btn); continue; }
     try {
       // The TV server takes the raw bytes as the body and the name in the query, not multipart.
       const r = await fetch(base + 'api/videos/send?name=' + encodeURIComponent(file.name), {
         method: 'POST', body: file, headers: { 'Content-Type': file.type || 'video/mp4' }
       });
-      if (!r.ok) throw new Error(r.status);
-      const next = await r.json(); if (next.saved) { added++; take(next); }
-    } catch (err) { /* Keep going: a failed film should not discard the rest of the batch. */ }
+      if (!r.ok) { reasons.push('net'); }
+      else {
+        const next = await r.json();
+        if (next.saved) { added++; take(next); }
+        else reasons.push(next.reason || 'bad');
+      }
+    } catch (err) { /* Keep going: a failed film should not discard the rest of the batch. */ reasons.push('net'); }
     sendDone++; refreshSendLabel(btn);
   }
   pendingVideos = 0;
   if (!pendingPhotos) sendBusy = false;
   refreshSendLabel(btn);
   stateJson = ''; render();
-  toast(t('toast_videos_added', { n: added, failed: files.length - added }));
+  const fail = files.length - added;
+  const base = t('toast_videos_added', { n: added, failed: fail });
+  // 原因换到第二行; 多种原因并存时先报最靠前的一种。
+  const reason = reasons[0];
+  if (reason) { toast(base + '\n' + t('vr_' + reason)); $('#toast').classList.add('wrap'); }
+  else toast(base);
 }
 $('#powerOff').onclick = async () => {
   // 不再弹二级确认: 点按直接待机, 结果用灰底提示反馈。

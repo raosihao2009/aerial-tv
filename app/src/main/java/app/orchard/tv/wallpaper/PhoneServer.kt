@@ -1440,7 +1440,8 @@ class PhoneServer private constructor(private val context: Context, private val 
     private fun video(session: IHTTPSession): Response {
         val length = session.headers["content-length"]?.toLongOrNull() ?: 0L
         val name = session.parameters["name"]?.firstOrNull().orEmpty()
-        val film = ScreensaverVideos.receive(context, session.inputStream, length, name)
+        val imp = ScreensaverVideos.receive(context, session.inputStream, length, name)
+        val film = imp.film
         if (film != null) {
             onMain { Wallpapers.videosChanged() }
             // 6.67 起: 上传的那一刻就交给后台按本机硬件降档。转码慢, 不占这次请求的时间 ——
@@ -1448,7 +1449,8 @@ class PhoneServer private constructor(private val context: Context, private val 
             FilmOptimizer.enqueue(context, film.id)
         }
         // A refused or broken film leaves unread bytes behind; do not read them as the next request.
-        return json(state().put("saved", film != null)).apply { if (film == null) closeConnection(true) }
+        return json(state().put("saved", film != null).put("reason", imp.reason ?: ""))
+            .apply { if (film == null) closeConnection(true) }
     }
 
     // NanoHTTPD writes the whole body to the cache before we see it; keep a stray or hostile
