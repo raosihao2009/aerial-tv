@@ -1030,7 +1030,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1576;
+const PAGE_VER = 1577;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -1289,6 +1289,8 @@ function wpMountVideo(container, w, sizeBytes) {
   v.addEventListener('playing', clear);
   v.addEventListener('canplay', () => { if (v.videoWidth > 0) clear(); });
   v.addEventListener('loadeddata', () => { if (v.videoWidth > 0) clear(); });
+  v.addEventListener('pause', () => reportFeDiag('wp-video', `pause id=${w.id} ready=${v.readyState} time=${Math.round(v.currentTime || 0)} ended=${v.ended}`));
+  v.addEventListener('waiting', () => reportFeDiag('wp-video', `waiting id=${w.id} ready=${v.readyState} time=${Math.round(v.currentTime || 0)}`));
   if (members) {
     let cur = 0;
     let switching = false;
@@ -5094,11 +5096,11 @@ async function sendVideos(files, btn) {
   refreshSendLabel(btn);
   stateJson = ''; render();
   const fail = files.length - added;
-  const base = t('toast_videos_added', { n: added, failed: fail });
+  const msg = t('toast_videos_added', { n: added, failed: fail });
   // 原因换到第二行; 多种原因并存时先报最靠前的一种。
   const reason = reasons[0];
-  if (reason) { toast(base + '\n' + t('vr_' + reason)); $('#toast').classList.add('wrap'); }
-  else toast(base);
+  if (reason) { toast(msg + '\n' + t('vr_' + reason)); $('#toast').classList.add('wrap'); }
+  else toast(msg);
 }
 $('#powerOff').onclick = async () => {
   // 不再弹二级确认: 点按直接待机, 结果用灰底提示反馈。
