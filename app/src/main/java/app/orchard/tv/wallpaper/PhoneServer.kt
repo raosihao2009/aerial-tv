@@ -1610,6 +1610,8 @@ class PhoneServer private constructor(private val context: Context, private val 
         val bytes = (body ?: "").toByteArray(Charsets.UTF_8)
         val r = newFixedLengthResponse(Response.Status.OK, "text/plain; charset=utf-8",
             ByteArrayInputStream(bytes), bytes.size.toLong())
+        // 标准 Content-Length 在个别 WebView/连接复现下读成 -1; 额外带一个自定义头, 壳优先从它取总量。
+        r.addHeader("X-Content-Length", bytes.size.toString())
         if (download) {
             app.orchard.tv.system.DiagLog.i("手机端下载日志: ${body.length} 字符, ${bytes.size} 字节")
             val name = prefix + "-" + java.text.SimpleDateFormat("MMdd-HHmm", java.util.Locale.US)

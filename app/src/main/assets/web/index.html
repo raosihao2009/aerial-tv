@@ -1036,7 +1036,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1586;
+const PAGE_VER = 1587;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3358,7 +3358,14 @@ function confirmSheet(message, okLabel, danger) {
 }
 
 /* 下载确认弹窗: 确认后不关闭, 下载按钮进入下载中态; 进度由壳 __aerialDownloadProgress 回推, 结束 __aerialDownloadDone 关闭。 */
-const dlSheet = { okB: null, cancelB: null, busy: false, got: false, timer: 0 };
+const dlSheet = { okB: null, cancelB: null, busy: false, got: false, timer: 0, diagWas: false, actWas: false };
+
+/* 弹窗关闭(取消/结束)后恢复日志区原本的可见性; 打开期间已把它隐藏, 避免大文本参与弹窗路径上的重排重绘。 */
+function restoreDiag() {
+  const d = $('#diag'), a = $('#diagActions');
+  if (d) d.hidden = dlSheet.diagWas;
+  if (a) a.hidden = dlSheet.actWas;
+}
 
 /* 字节数自适应单位: B/KB/MB/GB, 保留 1 位小数。 */
 function fmtSize(bytes) {
@@ -3376,8 +3383,13 @@ function dlProgressText(done, total) {
 }
 
 window.__aerialConfirmDownload = (name) => {
+  const t0 = performance.now();
   dlSheet.busy = false; dlSheet.okB = null; dlSheet.cancelB = null; dlSheet.got = false;
   clearTimeout(dlSheet.timer);
+  const diagEl = $('#diag'), actEl = $('#diagActions');
+  dlSheet.diagWas = diagEl.hidden; dlSheet.actWas = actEl.hidden;
+  // 弹窗打开/动画期间隐藏十几 MB 的日志大文本, 避免改 body overflow 时整页重排重绘导致弹窗迟出。
+  diagEl.hidden = true; actEl.hidden = true;
   openSheet(body => {
     body.appendChild(el('h3', '', '将保存到下载目录：\n' + name));
     const okB = el('button', 'pact', '下载');
@@ -3400,12 +3412,14 @@ window.__aerialConfirmDownload = (name) => {
     const cancel = () => {
       if (dlSheet.busy) return;
       try { Android.onDownloadConfirm(false); } catch (_) {}
+      restoreDiag();
       closeSheet('confirm');
     };
     okB.onclick = begin;
     cancelB.onclick = cancel;
     body.appendChild(okB); body.appendChild(cancelB);
     dlSheet.okB = okB; dlSheet.cancelB = cancelB;
+    sheetLog('dl-open', '+' + Math.round(performance.now() - t0) + 'ms');
   });
 };
 
@@ -3421,6 +3435,7 @@ window.__aerialDownloadProgress = (done, total) => {
 window.__aerialDownloadDone = () => {
   clearTimeout(dlSheet.timer);
   dlSheet.busy = false; dlSheet.got = false; dlSheet.okB = null; dlSheet.cancelB = null;
+  restoreDiag();
   if (!sheet.hidden) closeSheet('confirm');
 };
 
