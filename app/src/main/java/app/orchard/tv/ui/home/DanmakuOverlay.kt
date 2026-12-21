@@ -58,7 +58,7 @@ private data class DmEntry(
 private const val ROLL_TRACKS = 6
 private const val TOP_TRACKS = 2
 private const val BOTTOM_TRACKS = 2
-private const val TOP_ROW = 12
+private const val TOP_ROW = 10
 
 /**
  * 直播预览上的弹幕叠加层。接 [DanmakuClient] 收 B 站直播间弹幕, 按轨道分配后右→左滚动;
@@ -89,6 +89,8 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
     val modeRecv = remember { LongArray(4) }
     // 被屏蔽词/类型/彩色规则挡下的弹幕计数(不计入在屏), 用来区分"链路没推"还是"规则挡了"。
     val blockedCount = remember { mutableLongStateOf(0L) }
+    // 被闸门(播放器不活跃/画面未就绪)挡下、未上屏的弹幕计数; 用来区分"真漏"还是"窗口期丢弃"。
+    val gateDrop = remember { mutableLongStateOf(0L) }
     // 最近弹幕指纹(uid|text) → 纳秒时间戳, 挡 ws 重连/重复帧导致的同一条重复上屏。
     val seen = remember { mutableStateMapOf<String, Long>() }
 
@@ -101,7 +103,7 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
         { msg ->
             recvCount.longValue++
             // 播放器不活跃或画面未就绪时丢弃弹幕, 不上屏; 链路是否保持连接由 active 闸门管。
-            if (!activeRef.value || !readyRef.value) return@remember
+            if (!activeRef.value || !readyRef.value) { gateDrop.longValue++; return@remember }
             val mi = msg.mode.coerceIn(0, 3); modeRecv[mi]++
             // 同 uid 同文字在 60s 内重复到达(重连补发/重复帧)只上屏一次。
             val fp = "${msg.uid}|${msg.text}"
@@ -167,7 +169,7 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
     LaunchedEffect(AerialSettings.danmakuOn) {
         while (AerialSettings.danmakuOn) {
             val snap = clientRef.value?.packetSnapshot()
-            DiagLog.i("弹幕汇总: 累计收到=${recvCount.longValue} 屏蔽=${blockedCount.longValue} 在屏=${entries.size} 滚动=${modeRecv[1]} 顶=${modeRecv[2]} 底=${modeRecv[3]} 其他=${modeRecv[0]} 包=${snap?.first ?: 0} 解压失败=${snap?.second ?: 0} 链路=${snap?.third.orEmpty()}")
+            DiagLog.i("弹幕汇总: 累计收到=${recvCount.longValue} 闸门丢弃=${gateDrop.longValue} 屏蔽=${blockedCount.longValue} 在屏=${entries.size} 滚动=${modeRecv[1]} 顶=${modeRecv[2]} 底=${modeRecv[3]} 其他=${modeRecv[0]} 包=${snap?.first ?: 0} 解压失败=${snap?.second ?: 0} 链路=${snap?.third.orEmpty()}")
             delay(5000)
         }
     }
@@ -182,10 +184,8 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
         // 显示区域: 弹幕只在纵向占比 area/100 的范围内排布轨道。
         val areaFraction = (AerialSettings.danmakuArea / 100f).coerceIn(0.1f, 1f)
         val availH = containerH * areaFraction
-        // 轨高 = 基准中字的单行行高(px), 轨数由可视高/轨高自适应(2~8), 避免行盒被压到裁切或上下贴边。
-        val baseFs = fontSizeSp(25, AerialSettings.danmakuFont)
-        val trackHpx = with(dmDensity) { dmLineHeightSp(baseFs).sp.toPx() }
-        val rollTracks = (availH / trackHpx).toInt().coerceIn(2, ROLL_TRACKS)
+        // 轨高 = 可用高 / 固定轨数; 与 H5(手机端)同为 6 条滚动轨, 行高逐行对齐, 避免自适应轨数造成错位。
+        val rollTracks = ROLL_TRACKS
         val rollTrackH = availH / rollTracks
         entries.forEach { entry ->
             // 显式固定条目节点: 否则中间条目被清理后后面条目位置前移, Compose 按位置复用节点,
@@ -217,7 +217,8 @@ private fun RollingDm(
     val fontSize = fontSizeSp(entry.fontSize, AerialSettings.danmakuFont)
     val alpha = opacityAlpha(AerialSettings.danmakuOpacity)
     val track = entry.track.coerceIn(0, rollTracks - 1)
-    val trackYPx = with(density) { TOP_ROW.dp.toPx() } + track * trackHpx
+    // 滚动弹幕顶边对齐可用区 0(与 H5 一致, 不再加顶部前导偏移), 避免整条轨道被下挤一排。
+    val trackYPx = track * trackHpx
     var textW by remember { mutableStateOf(0f) }
     val anim = remember(entry.id) { Animatable(0f) }
     // 字宽 measure 出来后再启动横穿: 否则终点按 0 宽度算, 文字会贴在边缘停住。
@@ -232,15 +233,16 @@ private fun RollingDm(
         anim.animateTo(1f, tween(dur, easing = LinearEasing))
         onDone(entry.id)
     }
-    val x = lerp(containerW, -textW, anim.value)
-    // 盒宽铺满容器(不跟随字宽收窄): 避免窄盒在父布局内被内容宽度约束、平移基准错位;
-    // 用 graphicsLayer 做纯绘制平移, 不触发重新布局, 文字始终按盒左缘对齐。
+    // 平移动画值在 graphicsLayer 块内订阅: 每帧只刷绘制层, 不触发整卡重组, 降低滚动/输入时主线帧压力。
     Box(
         Modifier
             .fillMaxWidth()
             .alpha(alpha)
             .height(with(density) { trackHpx.toDp() })
-            .graphicsLayer { translationX = x; translationY = trackYPx },
+            .graphicsLayer {
+                translationX = lerp(containerW, -textW, anim.value)
+                translationY = trackYPx
+            },
         contentAlignment = Alignment.CenterStart,
     ) {
         BasicText(
@@ -254,7 +256,7 @@ private fun RollingDm(
                 shadow = dmShadow(),
             ),
             onTextLayout = {
-                if (textW <= 0f) DiagLog.i("弹幕滚动: 首条 track=$track mode=${entry.mode} fs=${entry.fontSize} textW=${it.size.width} 起点W=${containerW.toInt()} anim=${"%.2f".format(anim.value)} x=${x.roundToInt()}")
+                if (textW <= 0f) DiagLog.i("弹幕滚动: 首条 track=$track mode=${entry.mode} fs=${entry.fontSize} textW=${it.size.width} 起点W=${containerW.toInt()} anim=${"%.2f".format(anim.value)}")
                 textW = it.size.width.toFloat()
             },
         )

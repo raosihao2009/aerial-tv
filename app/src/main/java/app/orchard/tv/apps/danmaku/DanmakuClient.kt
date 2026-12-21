@@ -66,6 +66,8 @@ class DanmakuClient(
     // 链路诊断: 各 OP 包计数、解压失败数、全量 cmd 分布(含 DANMU_MSG), 用来区分"服务端没推/解压丢包/推了被忽略"。
     private val opCount = IntArray(9)
     private var op5Fail = 0
+    // 整帧长度/JSON 解析失败计数(坏帧被跳过、残余包体未能继续拆), 与解压失败分开统计。
+    private var parseFail = 0
     private val cmdCount = LinkedHashMap<String, Int>()
 
     // 订阅降级看门狗: 握手成功不等于订阅生效。高人气房连上后若长期零 DANMU_MSG, 判定当前节点
@@ -83,7 +85,7 @@ class DanmakuClient(
     fun packetSnapshot(): Triple<Int, Int, String> {
         val op = opCount.withIndex().filter { it.value > 0 }.joinToString(",") { "op${it.index}=${it.value}" }
         val cmd = cmdCount.entries.joinToString(",") { "${it.key}:${it.value}" }
-        return Triple(opCount[5], op5Fail, "op[$op] cmd[$cmd]")
+        return Triple(opCount[5], op5Fail, "op[$op] cmd[$cmd] parse=$parseFail")
     }
 
     fun start() {
@@ -263,7 +265,7 @@ class DanmakuClient(
         var off = 0
         while (off + 16 <= bytes.size) {
             val len = intAt(bytes, off)
-            if (len <= 0 || off + len > bytes.size) break
+            if (len <= 0 || off + len > bytes.size) { parseFail++; break }
             val ver = shortAt(bytes, off + 6)
             val op = intAt(bytes, off + 8)
             val body = bytes.copyOfRange(off + 16, off + len)
@@ -299,7 +301,7 @@ class DanmakuClient(
     }
 
     private fun parseJson(text: String) {
-        val root = runCatching { JSONObject(text) }.getOrNull() ?: return
+        val root = runCatching { JSONObject(text) }.getOrNull() ?: run { parseFail++; return }
         dispatch(root)
     }
 
