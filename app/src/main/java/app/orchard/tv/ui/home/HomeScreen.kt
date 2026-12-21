@@ -500,9 +500,9 @@ fun HomeScreen(
     val homeDmSource = remember(vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
         vm.liveSources.firstOrNull { it.id == (vm.pendingLiveSourceId ?: vm.currentLiveSourceId) }
     }
-    // 壁纸声音按钮: 仅纯壁纸桌面显示; 屏保、直播预览(聚焦直播卡起流全程)一律隐藏。显隐口径与
-    // 控制中心胶囊(pillVisible)对齐: 翻到第二排/沉浸隐藏/预览压盖时两者一起淡出, 不再胶囊隐了声音还在。
-    val wallpaperSoundVisible = !vm.screensaverVisible && !channelPreviewVisible && Wallpapers.moves() && pillVisible
+    // 壁纸声音按钮: 仅纯壁纸桌面显示; 屏保、直播预览(聚焦直播卡起流全程)、任一浮层(个性化及其子页)
+    // 一律隐藏。显隐口径与控制中心胶囊(pillVisible)对齐: 翻到第二排/沉浸隐藏/预览压盖时两者一起淡出。
+    val wallpaperSoundVisible = overlay == Overlay.None && !vm.screensaverVisible && !channelPreviewVisible && Wallpapers.moves() && pillVisible
     val dmVisible = overlay == Overlay.None && channelPreviewVisible &&
         focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden
     // 顶部条首个焦点: 按可见性取最左按钮 —— B站直播卡落最左弹幕开关; 纯壁纸态落壁纸声音胶囊;
@@ -927,9 +927,12 @@ fun HomeScreen(
             // 没有卡片可回: 回右上角按钮, 绝不落到首卡。胶囊请求也补两帧, 避开节点还没使能
             // 那一帧请求被吞、随后首卡 autoFocus/焦点重搜把焦点抢走。
             // 例外: 浮层垫在个性化面板下, 焦点由面板自己还回去, 这里不碰胶囊。
+            // 从控制中心胶囊打开的, 关闭后必须回胶囊; topBarReq 在直播态会优先落最左弹幕开关,
+            // 不能拿它兜底, 否则退出控制中心焦点跑到弹幕显示按钮上。
+            val restoreReq = if (fromControlCenterPill) pillRequester else topBarReq
             var tries = 0
             while (tries < 3) {
-                runCatching { topBarReq.requestFocus() }
+                runCatching { restoreReq.requestFocus() }
                 withFrameNanos { }
                 tries++
             }

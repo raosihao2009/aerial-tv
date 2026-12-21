@@ -43,6 +43,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,9 +73,11 @@ fun DanmakuSendDialog(
     roomId: Long?,
     onDismiss: () -> Unit,
 ) {
-    var text by remember { mutableStateOf("") }
+    // 用 TextFieldValue 保留光标选区: 遥控器左右键需要手动移动光标, 纯字符串拿不到 selection。
+    var field by remember { mutableStateOf(TextFieldValue("")) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var inputFocused by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val loggedIn = BiliAccount.loggedIn
     val focusRequester = remember { FocusRequester() }
@@ -88,11 +92,15 @@ fun DanmakuSendDialog(
 
     LaunchedEffect(visible) {
         if (visible) {
+            // 每次开窗重置内容/错误/发送态, 避免上次发送留下的文字残留。
+            field = TextFieldValue("")
+            error = null
+            sending = false
             // 根节点先接住焦点, 抢在上层胶囊/背景卡重搜之前; 不等帧, 避免两帧空档被候选抢走。
             runCatching { rootFocus.requestFocus() }
             withFrameNanos { }
             runCatching { focusRequester.requestFocus() }
-            keyboard?.show()
+            // 不在这里主动拉起输入法: 焦点先落描边, 用户在输入框按确认键(OK/回车)再调起 IME。
         }
     }
 
@@ -184,25 +192,48 @@ fun DanmakuSendDialog(
                     Spacer(Modifier.height(8.dp))
                 }
                 BasicTextField(
-                    value = text,
-                    onValueChange = { if (it.length <= 30) text = it },
+                    value = field,
+                    onValueChange = { v ->
+                        // 30 字上限: 超长时截断到 30, 光标贴到末尾。
+                        if (v.text.length <= 30) field = v
+                        else field = field.copy(text = field.text.take(30), selection = TextRange(30))
+                    },
                     modifier = Modifier
                         .focusRequester(focusRequester)
                         .onFocusChanged {
+                            inputFocused = it.isFocused
                             if (it.isFocused) focusTarget = 0
                             DiagLog.i("弹幕弹窗输入框聚焦: focused=${it.isFocused}")
                         }
                         .focusProperties { down = cancelReq }
-                        // 显式兜底: BasicTextField 有时不认方向邻居链接, 按下直接把焦点交给取消按钮。
                         .onKeyEvent { e ->
-                            if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_DOWN) {
-                                runCatching { cancelReq.requestFocus() }; true
-                            } else false
+                            if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                            when (e.nativeKeyEvent.keyCode) {
+                                NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
+                                    runCatching { cancelReq.requestFocus() }; true
+                                }
+                                // 遥控器左右键手动移动光标: 电视 IME 不把方向键喂给文本框, 默认走焦点搜索。
+                                NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
+                                    val pos = (field.selection.end - 1).coerceAtLeast(0)
+                                    field = field.copy(selection = TextRange(pos)); true
+                                }
+                                NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                    val pos = (field.selection.end + 1).coerceAtMost(field.text.length)
+                                    field = field.copy(selection = TextRange(pos)); true
+                                }
+                                // 确认键(OK/回车)才调起输入法, 单纯聚焦不弹 IME。
+                                NativeKeyEvent.KEYCODE_DPAD_CENTER,
+                                NativeKeyEvent.KEYCODE_ENTER,
+                                NativeKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                                    keyboard?.show(); true
+                                }
+                                else -> false
+                            }
                         }
                         .widthIn(min = 260.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Palette.Fill)
-                        .border(1.dp, Palette.Hairline, RoundedCornerShape(12.dp))
+                        .border(1.dp, if (inputFocused) Palette.Focus else Palette.Hairline, RoundedCornerShape(12.dp))
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     textStyle = TextStyle(color = Palette.Label, fontSize = 17.sp, fontWeight = FontWeight.Medium),
                     singleLine = true,
@@ -229,7 +260,7 @@ fun DanmakuSendDialog(
                     }
                     Pressable(
                         onClick = {
-                            val msg = text.trim()
+                            val msg = field.text.trim()
                             if (msg.isNotEmpty() && roomId != null && !sending) {
                                 sending = true; error = null
                                 scope.launch {
@@ -238,7 +269,8 @@ fun DanmakuSendDialog(
                                     withContext(Dispatchers.Main) {
                                         sending = false
                                         when (r) {
-                                            is SendResult.Success -> dismiss()
+                                            // 发送成功清空输入框再关窗, 下次开窗不残留上次内容。
+                                            is SendResult.Success -> { field = TextFieldValue(""); error = null; dismiss() }
                                             is SendResult.NotLoggedIn -> error = "未登录，请重新登录"
                                             is SendResult.Failure -> error = r.message.ifEmpty { "发送失败" }
                                         }
