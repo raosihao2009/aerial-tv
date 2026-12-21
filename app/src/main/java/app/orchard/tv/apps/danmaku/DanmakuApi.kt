@@ -130,7 +130,8 @@ object DanmakuApi {
                 else -> SendResult.Failure(respCode, respMsg)
             }
         }.getOrElse {
-            DiagLog.i("弹幕发送异常: ${it.message}")
+            val frame = it.stackTrace.firstOrNull()?.let { st -> "${st.className}.${st.methodName}:${st.lineNumber}" } ?: ""
+            DiagLog.i("弹幕发送异常: ${it.javaClass.simpleName} msg=${it.message} @ $frame")
             SendResult.Failure(-1, it.message ?: "网络错误")
         }
     }

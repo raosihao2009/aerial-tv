@@ -233,7 +233,8 @@ fun DanmakuSendDialog(
                             if (msg.isNotEmpty() && roomId != null && !sending) {
                                 sending = true; error = null
                                 scope.launch {
-                                    val r = DanmakuApi.send(roomId, msg)
+                                    // send 是同步联网: 必须切 IO, 否则主线程抛 NetworkOnMainThreadException(消息为 null)。
+                                    val r = withContext(Dispatchers.IO) { DanmakuApi.send(roomId, msg) }
                                     withContext(Dispatchers.Main) {
                                         sending = false
                                         when (r) {
