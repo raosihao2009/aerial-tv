@@ -1068,7 +1068,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1594;
+const PAGE_VER = 1595;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3426,7 +3426,16 @@ function confirmSheet(message, okLabel, danger) {
 }
 
 /* 下载确认弹窗: 确认后不关闭, 下载按钮进入下载中态; 进度由壳 __aerialDownloadProgress 回推, 结束 __aerialDownloadDone 关闭。 */
-const dlSheet = { okB: null, cancel: null, busy: false, got: false, timer: 0, diagWas: false, actWas: false, hid: false };
+const dlSheet = { okB: null, pathB: null, sub: null, busy: false, got: false, timer: 0, diagWas: false, actWas: false, hid: false };
+/* 本次会话已选的自定义下载目录: uri/label, 由壳 __aerialDownloadDirPicked 回填; 空表示用系统下载目录。 */
+const lastDir = { uri: "", label: "" };
+
+/* 自定义目录选中回调: 更新弹窗副标题(弹窗开着才换), 供后续立即下载使用。 */
+window.__aerialDownloadDirPicked = (uri, label) => {
+  lastDir.uri = uri || "";
+  lastDir.label = label || "";
+  if (dlSheet.sub) dlSheet.sub.textContent = lastDir.label ? ("将保存到：" + lastDir.label) : "将保存到手机下载目录";
+};
 
 /* 弹窗关闭(取消/结束)后恢复日志区原本的可见性; 打开期间已把它隐藏, 避免大文本参与弹窗路径上的重排重绘。
    只在下载弹窗确实隐藏过时才恢复 —— 该函数挂在通用关窗路径上, 别的弹窗关闭不能把这块空灰框放出来。 */
@@ -3472,17 +3481,25 @@ window.__aerialConfirmDownload = (name) => {
     icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>';
     body.appendChild(icon);
     body.appendChild(el('div', 'dl-title', title));
-    body.appendChild(el('div', 'dl-sub', '将保存到手机下载目录'));
+    // 已持久化的自定义目录: 优先读壳侧; 副标题随所选目录变化, 未选则提示系统下载目录。
+    try {
+      const g = Android.getDownloadDir();
+      if (g) { const p = g.split('|'); lastDir.uri = p[0] || ""; lastDir.label = p[1] || ""; }
+    } catch (_) {}
+    const sub = el('div', 'dl-sub', lastDir.label ? ("将保存到：" + lastDir.label) : "将保存到手机下载目录");
+    body.appendChild(sub);
     body.appendChild(el('div', 'dl-name', name));
     const actions = el('div', 'dl-actions');
-    const okB = el('button', 'pact', '下载');
+    const okB = el('button', 'pact', '立即下载');
+    const pathB = el('button', 'psolo', '自定义下载路径');
     const begin = () => {
       if (dlSheet.busy) return;
       dlSheet.busy = true;
       okB.disabled = true;
+      pathB.disabled = true;
       // 响应头/总量回来之前先显准备中, 不挂 0B/— 让人误以为卡死。
       okB.textContent = '正在准备…';
-      try { Android.onDownloadConfirm(true); } catch (_) {}
+      try { Android.onDownloadConfirm(true, lastDir.uri); } catch (_) {}
       // 壳没回推进度(旧壳/响应无长度)时不能一直挂在准备中: 静默 1.5s 就退成不带数字的下载中。
       clearTimeout(dlSheet.timer);
       dlSheet.timer = setTimeout(() => {
@@ -3490,16 +3507,21 @@ window.__aerialConfirmDownload = (name) => {
         dlSheet.okB.textContent = '下载中...';
       }, 1500);
     };
+    pathB.onclick = () => {
+      if (dlSheet.busy) return;
+      try { Android.pickDownloadDir(); } catch (_) {}
+    };
     // 点灰遮罩关闭等同取消: 通知壳清掉待下载附件; 下载进行中不响应, 避免误关。
     const cancel = () => {
       if (dlSheet.busy) return;
-      try { Android.onDownloadConfirm(false); } catch (_) {}
+      try { Android.onDownloadConfirm(false, ""); } catch (_) {}
       closeSheet('confirm');
     };
     okB.onclick = begin;
+    actions.appendChild(pathB);
     actions.appendChild(okB);
     body.appendChild(actions);
-    dlSheet.okB = okB; dlSheet.cancel = cancel;
+    dlSheet.okB = okB; dlSheet.pathB = pathB; dlSheet.sub = sub; dlSheet.cancel = cancel;
     sheetLog('dl-open', '+' + Math.round(performance.now() - t0) + 'ms');
   }, 'dl-sheet');
 };

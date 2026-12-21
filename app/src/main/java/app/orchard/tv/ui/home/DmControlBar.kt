@@ -321,7 +321,7 @@ internal fun DmControlBar(
                     left = dmAutoImmersive,
                     right = rightNeighbor,
                     down = downTo,
-                    enabled = wallpaperSoundVisible && !controlCenterOpen && !restoreWindow && !returningToPill,
+                    enabled = wallpaperSoundVisible && !controlCenterOpen && !restoreWindow && !returningToPill && !showSend,
                     retiring = retiring,
                     onClick = { AerialSettings.chooseWallpaperSound(!AerialSettings.wallpaperSoundOn) },
                 )
