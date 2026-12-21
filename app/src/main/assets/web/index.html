@@ -784,8 +784,8 @@
   /* 下载确认弹窗: 不走底部抽屉, 独立居中正方形小窗, 全圆角, 内容纵向居中排布。 */
   .sheet.dl-sheet {
     top: 50%; bottom: auto; left: 50%; right: auto; margin: 0;
-    width: min(84vw, 320px); max-width: 320px; max-height: none; aspect-ratio: 1 / 1;
-    border-radius: 22px; padding: 24px 24px; justify-content: center; gap: 14px;
+    width: min(84vw, 320px); max-width: 320px; max-height: none;
+    border-radius: 22px; padding: 28px 26px; justify-content: center; gap: 18px;
     transform: translate(-50%, -46%); opacity: 0;
     box-shadow: 0 24px 60px rgba(0,0,0,.3);
   }
@@ -800,13 +800,13 @@
   }
   .dl-icon svg { width: 30px; height: 30px; }
   .dl-title { text-align: center; font-size: 17px; font-weight: 600; margin: 0; }
-  .dl-sub { text-align: center; font-size: 13px; color: var(--secondary); line-height: 1.4; margin: -4px 0 0; }
+  .dl-sub { text-align: center; font-size: 13px; color: var(--secondary); line-height: 1.4; margin: 6px 0 0; }
   .dl-name {
-    background: var(--fill); border-radius: 12px; padding: 10px 12px; margin: 0;
+    background: var(--fill); border-radius: 12px; padding: 12px 14px; margin: 0;
     font-size: 13px; color: var(--label); text-align: center;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .dl-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+  .dl-actions { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; }
   .dl-actions .pact, .dl-actions .psolo { margin-top: 0; }
   .time-input-row { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 16px 0; }
   .time-input-row .pref-num { width: 72px; text-align: center; background: var(--fill); border-radius: 10px; padding: 12px 0; font-size: 18px; }
@@ -1068,7 +1068,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1593;
+const PAGE_VER = 1594;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3372,7 +3372,13 @@ function closeSheet(src) {
   document.body.style.overflow = '';
   clearTimeout(openSheet.timer); openSheet.timer = setTimeout(() => { sheet.hidden = true; restoreDiag(); restoreHomePreview(); }, 220);
 }
-$('#scrim').onclick = () => { closeSource = 'scrim'; closeSheet(); };
+$('#scrim').onclick = () => {
+  closeSource = 'scrim';
+  const panel = sheet.querySelector('.sheet');
+  // 导出诊断弹窗没有取消键: 点灰遮罩按取消处理, 通知壳清掉待下载附件。
+  if (dlSheet.cancel && panel && panel.classList.contains('dl-sheet')) dlSheet.cancel();
+  else closeSheet();
+};
 
 /* 系统返回键 / 浏览器返回: 先关闭最上层弹窗, 再退回布局视图; 都没有再交还给浏览器默认后退。
    同时挂到 window.__aerialBack, 供内嵌 WebView 外壳在 onBackPressed 里主动调用。
@@ -3420,7 +3426,7 @@ function confirmSheet(message, okLabel, danger) {
 }
 
 /* 下载确认弹窗: 确认后不关闭, 下载按钮进入下载中态; 进度由壳 __aerialDownloadProgress 回推, 结束 __aerialDownloadDone 关闭。 */
-const dlSheet = { okB: null, cancelB: null, busy: false, got: false, timer: 0, diagWas: false, actWas: false, hid: false };
+const dlSheet = { okB: null, cancel: null, busy: false, got: false, timer: 0, diagWas: false, actWas: false, hid: false };
 
 /* 弹窗关闭(取消/结束)后恢复日志区原本的可见性; 打开期间已把它隐藏, 避免大文本参与弹窗路径上的重排重绘。
    只在下载弹窗确实隐藏过时才恢复 —— 该函数挂在通用关窗路径上, 别的弹窗关闭不能把这块空灰框放出来。 */
@@ -3449,7 +3455,7 @@ function dlProgressText(done, total) {
 
 window.__aerialConfirmDownload = (name) => {
   const t0 = performance.now();
-  dlSheet.busy = false; dlSheet.okB = null; dlSheet.cancelB = null; dlSheet.got = false;
+  dlSheet.busy = false; dlSheet.okB = null; dlSheet.cancel = null; dlSheet.got = false;
   clearTimeout(dlSheet.timer);
   const diagEl = $('#diag'), actEl = $('#diagActions');
   // 只记第一次隐藏前的真实可见性: 连续打开时不把"已隐藏"误记成页面原状。
@@ -3470,32 +3476,30 @@ window.__aerialConfirmDownload = (name) => {
     body.appendChild(el('div', 'dl-name', name));
     const actions = el('div', 'dl-actions');
     const okB = el('button', 'pact', '下载');
-    const cancelB = el('button', 'psolo', t('cancel'));
     const begin = () => {
       if (dlSheet.busy) return;
       dlSheet.busy = true;
-      okB.disabled = true; cancelB.disabled = true;
+      okB.disabled = true;
       // 响应头/总量回来之前先显准备中, 不挂 0B/— 让人误以为卡死。
       okB.textContent = '正在准备…';
       try { Android.onDownloadConfirm(true); } catch (_) {}
-      // 壳没回推进度(旧壳/响应无长度)时不能一直挂在准备中: 静默 1.5s 就退成不带数字的下载中, 并放开取消。
+      // 壳没回推进度(旧壳/响应无长度)时不能一直挂在准备中: 静默 1.5s 就退成不带数字的下载中。
       clearTimeout(dlSheet.timer);
       dlSheet.timer = setTimeout(() => {
         if (dlSheet.got || !dlSheet.okB) return;
         dlSheet.okB.textContent = '下载中...';
-        dlSheet.cancelB.disabled = false;
       }, 1500);
     };
+    // 点灰遮罩关闭等同取消: 通知壳清掉待下载附件; 下载进行中不响应, 避免误关。
     const cancel = () => {
       if (dlSheet.busy) return;
       try { Android.onDownloadConfirm(false); } catch (_) {}
       closeSheet('confirm');
     };
     okB.onclick = begin;
-    cancelB.onclick = cancel;
-    actions.appendChild(okB); actions.appendChild(cancelB);
+    actions.appendChild(okB);
     body.appendChild(actions);
-    dlSheet.okB = okB; dlSheet.cancelB = cancelB;
+    dlSheet.okB = okB; dlSheet.cancel = cancel;
     sheetLog('dl-open', '+' + Math.round(performance.now() - t0) + 'ms');
   }, 'dl-sheet');
 };
@@ -3511,7 +3515,7 @@ window.__aerialDownloadProgress = (done, total) => {
 /* 壳通知下载结束(成功/失败): 关闭弹窗, 结果 Toast 由壳发出。 */
 window.__aerialDownloadDone = () => {
   clearTimeout(dlSheet.timer);
-  dlSheet.busy = false; dlSheet.got = false; dlSheet.okB = null; dlSheet.cancelB = null;
+  dlSheet.busy = false; dlSheet.got = false; dlSheet.okB = null; dlSheet.cancel = null;
   if (!sheet.hidden) closeSheet('confirm');
 };
 

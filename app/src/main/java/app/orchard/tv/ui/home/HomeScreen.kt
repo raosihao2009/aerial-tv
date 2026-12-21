@@ -1583,6 +1583,9 @@ fun HomeScreen(
                             // 若退场前焦点本来就在卡片上(retireFromBar=false), 卡片保持持焦不禁用:
                             // 禁用会把现有焦点摘掉、选中态缩回, 用户看到卡片中途缩小。
                             enabled = when {
+                                // 发送弹幕弹窗打开期间, 背景卡片一律退出焦点树, 避免弹窗输入框抢焦时
+                                // 焦点重搜回落到卡片上(真机表现: 弹窗已开, 焦点仍留在上层/背景卡)。
+                                dmSendOpen -> false
                                 restoreHold -> if (!liveMenuHidden) false else app.key == restoreKey
                                 homeRetiring && pillAlpha > 0.01f && retireFromBar -> false
                                 else -> gridEnabled

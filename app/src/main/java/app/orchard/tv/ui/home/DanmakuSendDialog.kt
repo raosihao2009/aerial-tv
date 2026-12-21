@@ -10,6 +10,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
@@ -50,6 +52,7 @@ import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.dismissOnTap
 import app.orchard.tv.ui.components.liquidGlass
+import app.orchard.tv.system.DiagLog
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
@@ -75,16 +78,16 @@ fun DanmakuSendDialog(
     val focusRequester = remember { FocusRequester() }
     val cancelReq = remember { FocusRequester() }
     val sendReq = remember { FocusRequester() }
+    val rootFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val dismiss: () -> Unit = { keyboard?.hide(); onDismiss() }
     BackHandler(enabled = visible, onBack = dismiss)
 
     LaunchedEffect(visible) {
         if (visible) {
-            withFrameNanos { }
-            runCatching { focusRequester.requestFocus() }
-            // 首帧输入框节点可能还没布局稳, 第二帧再补一次聚焦, 避免焦点落回上层胶囊。
-            withFrameNanos { }
+            repeat(2) { withFrameNanos { } }
+            // 先把焦点拉到弹层根节点, 抢在上层胶囊/背景卡的焦点重搜之前; 再转交输入框。
+            runCatching { rootFocus.requestFocus() }
             runCatching { focusRequester.requestFocus() }
             keyboard?.show()
         }
@@ -101,16 +104,16 @@ fun DanmakuSendDialog(
                 .fillMaxSize()
                 .dismissOnTap(dismiss)
                 .background(Color.Black.copy(alpha = 0.45f))
+                .focusRequester(rootFocus)
+                .focusable(true)
                 // 浮层内 BACK 第一下就关窗, 不依赖 BackHandler 回调栈, 避免被输入框/输入法抢先吃掉。
                 .onKeyEvent { e ->
                     if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_BACK && e.type == KeyEventType.KeyDown) {
                         dismiss(); true
                     } else false
                 }
-                // 根不可聚焦: 打开焦点直落输入框, 仅保留导航边界 Cancel, 防止焦点逃出弹窗;
-                // 根若自己持焦且四向 Cancel, 会把输入框和下方按钮一并困死在根上。
+                // 根可聚焦但四向 Cancel: 打开瞬间先由根接住焦点, 再转交输入框; 边界外不逃逸到上层。
                 .focusProperties {
-                    canFocus = false
                     up = FocusRequester.Cancel
                     down = FocusRequester.Cancel
                     left = FocusRequester.Cancel
@@ -162,6 +165,7 @@ fun DanmakuSendDialog(
                     onValueChange = { if (it.length <= 30) text = it },
                     modifier = Modifier
                         .focusRequester(focusRequester)
+                        .onFocusChanged { DiagLog.i("弹幕弹窗输入框聚焦: focused=${it.isFocused}") }
                         .focusProperties { down = cancelReq }
                         // 显式兜底: BasicTextField 有时不认方向邻居链接, 按下直接把焦点交给取消按钮。
                         .onKeyEvent { e ->

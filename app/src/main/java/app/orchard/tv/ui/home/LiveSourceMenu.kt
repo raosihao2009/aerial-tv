@@ -701,7 +701,7 @@ fun LiveSourceMenu(
                         // justOpened期间只有当前直播卡片可聚焦, 其他卡片disabled, 让Compose自动聚焦到它
                         // 淡出期间(visible 已经变 false 但还看得见)必须保持可聚焦,
                         // 否则焦点在这一刻被放掉, 淡出的同时也看得见卡片缩小
-                        enabled = menuForId == null && !dmPanelOpen && (visible || alpha > 0.02f) && !controlCenterOpen &&
+                        enabled = menuForId == null && !dmPanelOpen && !showSend && (visible || alpha > 0.02f) && !controlCenterOpen &&
                             !returnToPill && (!justOpened || source.id == currentId),
                         // 淡入段(justOpened)其余邻居还不可聚焦: 持焦卡方向键不判墙, 不播碰边限音/抖动。
                         navLocked = justOpened,
