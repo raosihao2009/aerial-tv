@@ -80,6 +80,8 @@ fun DanmakuSendDialog(
     val cancelReq = remember { FocusRequester() }
     val sendReq = remember { FocusRequester() }
     val rootFocus = remember { FocusRequester() }
+    // 当前持焦节点: 0 输入框 / 1 取消 / 2 发送。预览层按它手动转交, 不依赖焦点邻居链接。
+    var focusTarget by remember { mutableStateOf(0) }
     val keyboard = LocalSoftwareKeyboardController.current
     val dismiss: () -> Unit = { keyboard?.hide(); onDismiss() }
     BackHandler(enabled = visible, onBack = dismiss)
@@ -107,11 +109,25 @@ fun DanmakuSendDialog(
                 .background(Color.Black.copy(alpha = 0.45f))
                 .focusRequester(rootFocus)
                 .focusable(true)
-                // 预览层先把 DOWN 截走转交取消按钮: 输入框/输入法可能吞掉方向键, 不等到子节点再处理。
+                // 预览层按当前持焦节点手动转交方向键: 输入框/输入法可能吞键, 焦点邻居链接在本弹窗
+                // 不可靠, 不等到子节点再处理。DOWN 恒到取消; RIGHT 取消→发送; LEFT 发送→取消; UP 按钮→输入框。
                 .onPreviewKeyEvent { e ->
-                    if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_DOWN) {
-                        runCatching { cancelReq.requestFocus() }; true
-                    } else false
+                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (e.nativeKeyEvent.keyCode) {
+                        NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
+                            runCatching { cancelReq.requestFocus() }; true
+                        }
+                        NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            if (focusTarget == 1) { runCatching { sendReq.requestFocus() }; true } else false
+                        }
+                        NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
+                            if (focusTarget == 2) { runCatching { cancelReq.requestFocus() }; true } else false
+                        }
+                        NativeKeyEvent.KEYCODE_DPAD_UP -> {
+                            if (focusTarget == 1 || focusTarget == 2) { runCatching { focusRequester.requestFocus() }; true } else false
+                        }
+                        else -> false
+                    }
                 }
                 // 浮层内 BACK 第一下就关窗, 不依赖 BackHandler 回调栈, 避免被输入框/输入法抢先吃掉。
                 .onKeyEvent { e ->
@@ -172,7 +188,10 @@ fun DanmakuSendDialog(
                     onValueChange = { if (it.length <= 30) text = it },
                     modifier = Modifier
                         .focusRequester(focusRequester)
-                        .onFocusChanged { DiagLog.i("弹幕弹窗输入框聚焦: focused=${it.isFocused}") }
+                        .onFocusChanged {
+                            if (it.isFocused) focusTarget = 0
+                            DiagLog.i("弹幕弹窗输入框聚焦: focused=${it.isFocused}")
+                        }
                         .focusProperties { down = cancelReq }
                         // 显式兜底: BasicTextField 有时不认方向邻居链接, 按下直接把焦点交给取消按钮。
                         .onKeyEvent { e ->
@@ -193,7 +212,7 @@ fun DanmakuSendDialog(
                     Pressable(
                         onClick = dismiss,
                         focusRequester = cancelReq,
-                        onFocusState = { f -> DiagLog.i("弹幕弹窗按钮聚焦: 取消 focused=$f") },
+                        onFocusState = { f -> if (f) focusTarget = 1; DiagLog.i("弹幕弹窗按钮聚焦: 取消 focused=$f") },
                         modifier = Modifier.focusProperties { right = sendReq; up = focusRequester },
                     ) { state ->
                         val bg = if (state.focused) Palette.Focus else Palette.Fill
@@ -232,7 +251,7 @@ fun DanmakuSendDialog(
                         },
                         enabled = !sending,
                         focusRequester = sendReq,
-                        onFocusState = { f -> DiagLog.i("弹幕弹窗按钮聚焦: 发送 focused=$f") },
+                        onFocusState = { f -> if (f) focusTarget = 2; DiagLog.i("弹幕弹窗按钮聚焦: 发送 focused=$f") },
                         modifier = Modifier.focusProperties { left = cancelReq; up = focusRequester },
                     ) { state ->
                         val bg = if (state.focused) Palette.Focus else Palette.Fill
