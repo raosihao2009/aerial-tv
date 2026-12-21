@@ -83,6 +83,9 @@ fun DanmakuSendDialog(
         if (visible) {
             withFrameNanos { }
             runCatching { focusRequester.requestFocus() }
+            // 首帧输入框节点可能还没布局稳, 第二帧再补一次聚焦, 避免焦点落回上层胶囊。
+            withFrameNanos { }
+            runCatching { focusRequester.requestFocus() }
             keyboard?.show()
         }
     }
