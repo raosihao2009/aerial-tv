@@ -10,7 +10,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,7 +34,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -66,7 +67,6 @@ fun DanmakuSendDialog(
     roomId: Long?,
     onDismiss: () -> Unit,
 ) {
-    BackHandler(enabled = visible, onBack = onDismiss)
     var text by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -75,13 +75,13 @@ fun DanmakuSendDialog(
     val focusRequester = remember { FocusRequester() }
     val cancelReq = remember { FocusRequester() }
     val sendReq = remember { FocusRequester() }
-    val rootFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val dismiss: () -> Unit = { keyboard?.hide(); onDismiss() }
+    BackHandler(enabled = visible, onBack = dismiss)
 
     LaunchedEffect(visible) {
         if (visible) {
             withFrameNanos { }
-            runCatching { rootFocus.requestFocus() }
             runCatching { focusRequester.requestFocus() }
             keyboard?.show()
         }
@@ -96,11 +96,18 @@ fun DanmakuSendDialog(
         Box(
             Modifier
                 .fillMaxSize()
-                .dismissOnTap(onDismiss)
+                .dismissOnTap(dismiss)
                 .background(Color.Black.copy(alpha = 0.45f))
-                .focusRequester(rootFocus)
-                .focusable(true)
+                // 浮层内 BACK 第一下就关窗, 不依赖 BackHandler 回调栈, 避免被输入框/输入法抢先吃掉。
+                .onKeyEvent { e ->
+                    if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_BACK && e.type == KeyEventType.KeyDown) {
+                        dismiss(); true
+                    } else false
+                }
+                // 根不可聚焦: 打开焦点直落输入框, 仅保留导航边界 Cancel, 防止焦点逃出弹窗;
+                // 根若自己持焦且四向 Cancel, 会把输入框和下方按钮一并困死在根上。
                 .focusProperties {
+                    canFocus = false
                     up = FocusRequester.Cancel
                     down = FocusRequester.Cancel
                     left = FocusRequester.Cancel
@@ -123,7 +130,7 @@ fun DanmakuSendDialog(
                         style = Type.Caption.copy(color = Palette.SecondaryLabel),
                     )
                     Spacer(Modifier.height(18.dp))
-                    Pressable(onClick = onDismiss, focusRequester = focusRequester) { state ->
+                    Pressable(onClick = dismiss, focusRequester = focusRequester) { state ->
                         val bg = if (state.focused) Palette.Focus else Palette.Fill
                         val fg = if (state.focused) Palette.OnFocus else Palette.Label
                         Box(
@@ -153,6 +160,12 @@ fun DanmakuSendDialog(
                     modifier = Modifier
                         .focusRequester(focusRequester)
                         .focusProperties { down = cancelReq }
+                        // 显式兜底: BasicTextField 有时不认方向邻居链接, 按下直接把焦点交给取消按钮。
+                        .onKeyEvent { e ->
+                            if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_DOWN) {
+                                runCatching { cancelReq.requestFocus() }; true
+                            } else false
+                        }
                         .widthIn(min = 260.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Palette.Fill)
@@ -164,7 +177,7 @@ fun DanmakuSendDialog(
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
                     Pressable(
-                        onClick = onDismiss,
+                        onClick = dismiss,
                         focusRequester = cancelReq,
                         modifier = Modifier.focusProperties { right = sendReq; up = focusRequester },
                     ) { state ->
@@ -190,7 +203,7 @@ fun DanmakuSendDialog(
                                     withContext(Dispatchers.Main) {
                                         sending = false
                                         when (r) {
-                                            is SendResult.Success -> onDismiss()
+                                            is SendResult.Success -> dismiss()
                                             is SendResult.NotLoggedIn -> error = "未登录，请重新登录"
                                             is SendResult.Failure -> error = r.message.ifEmpty { "发送失败" }
                                         }
