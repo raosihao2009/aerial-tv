@@ -1068,7 +1068,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1590;
+const PAGE_VER = 1591;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3584,6 +3584,7 @@ function titleOf(id) {
 function card(w) {
   const b = el('button', 'wp');
   b.dataset.cat = wpCatOf(w.kind);
+  b.dataset.wp = w.id;
   b.setAttribute('aria-selected', w.id === state.selected ? 'true' : 'false');
   b.innerHTML = `<div class="pic"><img loading="lazy" alt=""><span class="check">${ICON.check}</span></div><div class="t"><span class="tt"></span></div>`;
   wpImg(b.querySelector('img'), wpThumbUrl(w, false), false);
@@ -5046,7 +5047,13 @@ function renderWallpapers() {
   }
   $('#heroTitle').textContent = titleOf(state.selected);
   syncPreviewSound();
-  const root = $('#sections'); root.replaceChildren();
+  const root = $('#sections');
+  // 先记下旧横滑条的位置、卡片顺序与停留分组, 供重建后判断是否沿用原位置。
+  const oldStrip = root.querySelector('.wrow');
+  const oldScroll = oldStrip ? oldStrip.scrollLeft : 0;
+  const oldIds = oldStrip ? [...oldStrip.querySelectorAll('.wp')].map(c => c.dataset.wp).join(',') : '';
+  const keepPos = !!oldStrip;
+  root.replaceChildren();
   const wp = state.wallpapers || [];
 
   // 我的照片: 两张以上先给一张轮流播放卡(和电视一样)。
@@ -5085,6 +5092,12 @@ function renderWallpapers() {
     strip.appendChild(card(w));
   });
   root.appendChild(wrap);
+
+  // 卡片集合与顺序没变(改名、换肤)时沿用原横滑位置与停留分组, 不把列表甩回首卡、也不把新选卡吸到左端;
+  // 增删壁纸或首次进入才按选中分组重新定位。
+  const newIds = all.map(w => w.id).join(',');
+  const preserve = keepPos && newIds === oldIds;
+  if (preserve) wpTab = wpPrevTab || wpTab;
 
   // 只刷新页签高亮态, 不重建列表(重建会重置横滑位置并与定位滚动打架)。
   const syncWpTabs = () => {
@@ -5149,6 +5162,7 @@ function renderWallpapers() {
         if (c.getBoundingClientRect().left <= probe) active = c.dataset.cat || ''; else break;
       }
       if (active && active !== wpTab) { wpTab = active; syncWpTabs(); }
+      wpPrevScroll = strip.scrollLeft; wpPrevTab = wpTab;
       scheduleSnap();
     });
   };
@@ -5172,7 +5186,15 @@ function renderWallpapers() {
   // 整条轮播重建后滚动条回到最左: 按当前 Tab 分组直接写 scrollLeft 定位(scrollIntoView 的
   // inline 居中在部分安卓 WebView 横向不生效), 与页签高亮同一依据, 避免高亮落在别的组、列表却停在首部。
   // 首帧卡片宽度可能还没布局稳, 单帧 rAF 算出的 left 偏 0; 双帧 + 一次延时兜底, 确保布局稳定后再定位。
-  const locate = () => { scrollToCategory(wpTab); };
+  const locate = () => {
+    if (preserve) {
+      const max = Math.max(0, strip.scrollWidth - strip.clientWidth);
+      strip.scrollLeft = Math.max(0, Math.min(oldScroll, max));
+    } else {
+      scrollToCategory(wpTab);
+    }
+    wpPrevScroll = strip.scrollLeft; wpPrevTab = wpTab;
+  };
   wpLocate = locate;
   requestAnimationFrame(() => requestAnimationFrame(locate));
   setTimeout(locate, 120);
@@ -5806,6 +5828,8 @@ let otherPane = 'about';
 let wpTab = null;
 // 壁纸列表重定位钩子: 列表在隐藏页签里建好时定位会被忽略, 切回个性化可见后由 show() 再调一次。
 let wpLocate = null;
+// 重建前的横滑位置/停留分组: 卡片集合与顺序没变(改名、换肤)就沿用原位置, 不把列表甩回首卡或把新选卡吸到左端。
+let wpPrevScroll = 0, wpPrevTab = null;
 function oticon(kind) {
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
