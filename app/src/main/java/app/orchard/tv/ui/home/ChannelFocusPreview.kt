@@ -2225,8 +2225,8 @@ private suspend fun resolveCandidates(source: LiveSource, context: android.conte
     probeAndOrder(raw, source.isBilibiliStream)
 }
 
-/** 单路探速结果: reachable 是否可达, latency 延迟ms(不可达=MAX), code HTTP响应码(-1=握手回退/无码)。 */
-private data class Probe(val reachable: Boolean, val latency: Long, val code: Int)
+/** 单路探速结果: reachable 是否可达, latency 延迟ms(不可达=MAX), code HTTP响应码(-1=握手回退/无码); strong=拿到 2xx 真响应(握手回退的弱可达不算)。 */
+private data class Probe(val reachable: Boolean, val latency: Long, val code: Int, val strong: Boolean = false)
 
 /** URL 协议归类: m3u8=hls, flv/fmp4 为直连。 */
 private fun urlProto(u: String): String = when {
@@ -2261,9 +2261,11 @@ private suspend fun probeAndOrder(urls: List<String>, isBili: Boolean): List<Str
         DiagLog.event("直播预览: 探速 0/${urls.size} 路可达")
         return urls
     }
-    // 排序: 直连优先于 HLS; 同协议内 AVC 优先于 HEVC(这台 amlogic 上 HEVC 低清 HLS 起流不稳);
-    // 再按延迟升序; 保留下标次序作兜底。冷却中(上一轮 403/坏 HTTP)的候选单独沉底, 不被置顶规则顶回前面。
+    // 排序: 先按探速可信度——拿到 2xx 真响应的强可达节点优先; 只有 TCP 握手通的弱可达(黑洞 flv)
+    // 沉到强可达之后, 不再被 flv 偏好顶在首路。同可信度内直连优先于 HLS, AVC 优先于 HEVC, 再按延迟升序;
+    // 冷却中(上一轮 403/坏 HTTP)的候选单独沉底, 不被置顶规则顶回前面。
     val cmp = compareBy<Pair<Int, Probe>>(
+        { if (it.second.strong) 0 else 1 },
         { if (urlProto(urls[it.first]) == "hls") 1 else 0 },
         { if (urlCodec(urls[it.first]) == "hevc") 1 else 0 },
         { it.second.latency }, { it.first }
@@ -2281,8 +2283,9 @@ private suspend fun probeAndOrder(urls: List<String>, isBili: Boolean): List<Str
     }
     DiagLog.event("直播预览: 探速完成 ${reachable.size}/${urls.size} 路可达")
     val firstCooling = urls.firstOrNull()?.let { StreamHealth.cooling(it) } ?: false
-    val firstReachable = probed.first().second.reachable
-    return if (firstReachable && !firstCooling) {
+    // 仅当首路是强可达时才守住已选画质档置顶; 弱可达首路让位给强可达 HLS, 避免首路撞黑洞干等。
+    val firstStrong = probed.first().second.strong
+    return if (firstStrong && !firstCooling) {
         listOf(urls.first()) + ordered.filter { it != urls.first() } + unreachable
     } else {
         ordered + unreachable
@@ -2302,7 +2305,7 @@ private fun connectProbe(url: String, isBili: Boolean): Probe {
         val t0 = System.nanoTime()
         val code = c.responseCode
         val dt = (System.nanoTime() - t0) / 1_000_000L
-        if (code in 200..399) Probe(true, dt, code) else Probe(false, Long.MAX_VALUE, code)
+        if (code in 200..399) Probe(true, dt, code, strong = true) else Probe(false, Long.MAX_VALUE, code)
     } catch (e: Exception) {
         // HEAD 不被允许/网络异常: 回退 TCP 握手判定可达, 避免误杀只支持 GET 的直连流。
         fallbackConnect(url)
@@ -2330,7 +2333,7 @@ private fun hlsProbe(url: String, isBili: Boolean): Probe {
         }
         val dt = (System.nanoTime() - t0) / 1_000_000L
         val segs = body.lines().filter { it.isNotBlank() && !it.startsWith("#") }
-        if (code in 200..399 && segs.isNotEmpty()) Probe(true, dt, code)
+        if (code in 200..399 && segs.isNotEmpty()) Probe(true, dt, code, strong = true)
         else Probe(false, Long.MAX_VALUE, code)
     } catch (e: Exception) {
         fallbackConnect(url)
@@ -2925,7 +2928,7 @@ private const val RELOAD_WARMUP_MS = 2_000L
 private const val FIRST_FRAME_WATCH_MS = 6_000L
 
 /** 单路起流空转判定: 一路这么久连字节/选中轨/帧都没拿到(节点黑洞), 顺延池内下一条候选。 */
-private const val ROUTE_STALL_MS = 6_000L
+private const val ROUTE_STALL_MS = 4_000L
 
 /** 退避重试: 首次等待基数, 之后指数翻倍(5s→10s→20s)。 */
 private const val RECOVER_BACKOFF_BASE_MS = 5_000L
