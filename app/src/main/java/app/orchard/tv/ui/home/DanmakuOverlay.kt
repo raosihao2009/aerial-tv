@@ -257,15 +257,16 @@ private fun RollingDm(
         anim.animateTo(1f, tween(dur, easing = LinearEasing))
         onDone(entry.id)
     }
-    // 平移动画值在 graphicsLayer 块内订阅: 每帧只刷绘制层, 不触发整卡重组, 降低滚动/输入时主线帧压力。
+    // 纵向定位走布局 offset(与 FixedDm 一致, 渲染链上确定生效); 横向横穿是每帧动画, 留在 graphicsLayer
+    // 只刷绘制层。此前纵向 Y 也放在 graphicsLayer, 部分 TV 固件上层 translationY 未合入, 多轨弹幕叠在同一行看着像只显一行。
     Box(
         Modifier
             .fillMaxWidth()
             .alpha(alpha)
+            .offset { IntOffset(0, trackYPx.roundToInt()) }
             .height(with(density) { trackHpx.toDp() })
             .graphicsLayer {
                 translationX = lerp(containerW, -textW, anim.value)
-                translationY = trackYPx
             },
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -302,6 +303,7 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, availH: Float) {
     }
     Box(
         Modifier
+            .fillMaxWidth()
             .alpha(alpha)
             .offset { IntOffset(0, trackYPx.roundToInt()) }
             .height(with(density) { rowH.toDp() })
