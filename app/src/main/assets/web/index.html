@@ -4286,8 +4286,6 @@ function renderLive() {
         dot.className = 'live-dot ' + (playingSrc.status === 2 ? 'off' : 'onlive');
       }
     }
-    const lb = oldStage.querySelector('.load-badge');
-    if (lb) lb.style.display = loadingActive ? '' : 'none';
     const frameU = liveFrameUrl(playingSrc);
     const iconU = liveIconUrl(playingSrc);
     const pimg = oldStage.querySelector('.stage-poster img');
@@ -4342,12 +4340,9 @@ function renderLive() {
       e.stopPropagation();
       fetch(base + 'api/live/leave', { method: 'POST' }).catch(() => {});
     };
-    // 切源加载期(对应电视端右上蓝胶囊): 大预览卡挂黄底黑字「加载中」角标, 就绪提交后撤掉。
-    const loadBadge = el('span', 'lbadge loading load-badge'); loadBadge.textContent = '加载中';
-    const paintLoadBadge = () => { loadBadge.style.display = loadingActive ? '' : 'none'; };
-    paintLoadBadge();
+    // 大预览卡不再挂「加载中」角标: 黄黑字角标只出现在下方直播网格/详情卡片上。
     const headMeta = el('span', 'live-meta');
-    headMeta.append(leaveBtn, loadBadge, stageName);
+    headMeta.append(leaveBtn, stageName);
     phead.append(liveTitle, headMeta);
     card.appendChild(phead);
     card.appendChild(el('div', 'psub', t('live_preview_hint')));
@@ -4629,7 +4624,8 @@ function renderLive() {
     // 状态角标: 加载中=黄黑字, 当前在看=蓝「直播中」, 已开播=绿「已开播」, 未开播=红「未开播」; 非 B 站流/未知状态不标。
     const focused = gridFocusId === s.id;
     const watching = gridReadyId === s.id;
-    const loading = loadingActive && (s.id === gridPendingId || s.id === gridReadyId);
+    // 同一时刻只亮一张: 切源中亮 pending(新目标), 非切源缓冲期亮 ready(当前在看); 不再把新旧两张同时标加载中。
+    const loading = loadingActive && s.id === (switching ? gridPendingId : gridReadyId);
     if (focused) tile.classList.add('focused');
     if (loading || (s.bili !== false && s.status !== 0)) {
       let bcls, btxt;
@@ -4809,7 +4805,8 @@ function liveSheet(s) {
     const paintBadge = () => {
       if (!badge) return;
       const watching = state && state.readyLiveId === s.id;
-      const loading = !!state.liveLoading && (state.pendingLiveId === s.id || state.readyLiveId === s.id);
+      const pend = state && state.pendingLiveId, rdy = state && state.readyLiveId, sw = !!(pend && pend !== rdy);
+      const loading = !!state.liveLoading && s.id === (sw ? pend : rdy);
       const cls = loading ? 'loading' : s.status === 2 ? 'off' : watching ? 'live' : 'onair';
       const txt = loading ? '加载中' : s.status === 2 ? t('live_off') : watching ? t('live_on') : t('live_onair');
       badge.className = 'live-badge ' + cls;
