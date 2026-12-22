@@ -630,7 +630,7 @@
   .live-stage .dm-layer { position: absolute; inset: 0; overflow: hidden; z-index: 4; pointer-events: none; visibility: hidden; }
   /* 封面/垫图占位态不叠弹幕: 只有首帧就绪(video.ready)后弹幕层才可见。 */
   .live-stage .stage-video.ready ~ .dm-layer { visibility: visible; }
-  .live-stage .dm-item { position: absolute; left: 0; white-space: nowrap; font-weight: 500;
+  .live-stage .dm-item { position: absolute; left: 0; white-space: nowrap; font-weight: 500; line-height: 1.3;
     text-shadow: -1px 0 0 #000, 1px 0 0 #000, 0 -1px 0 #000, 0 1px 0 #000, -1px -1px 0 #000, 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000; will-change: transform; }
   .live-stage .dm-item.dm-top, .live-stage .dm-item.dm-bottom { left: 8px; }
   /* 弹幕发送条: 输入框 + 发送钮, 第三排(播放器下方)。 */
@@ -2945,13 +2945,15 @@ const Danmaku = {
     const item = document.createElement('div');
     item.className = 'dm-item' + (m.mode === 5 ? ' dm-top' : m.mode === 4 ? ' dm-bottom' : '');
     item.textContent = m.text;
-    item.style.fontSize = dmFontPx(m.fontSize, layer.clientHeight) + 'px';
+    const fsPx = dmFontPx(m.fontSize, layer.clientHeight);
+    item.style.fontSize = fsPx + 'px';
     item.style.opacity = dmOpacity();
     item.style.color = '#' + (m.color >>> 0).toString(16).padStart(6, '0');
     const track = this.freeTrack(m.mode);
     const availH = layer.clientHeight * dmAreaFraction();
     const n = m.mode === 5 ? 2 : m.mode === 4 ? 2 : 6;
-    const rowH = availH / n;
+    // 轨高贴合字号行盒(1.3 倍, 对齐原生), 不再把可用区高硬均分; 上限不超过均分轨高, 保证总高落在可用区里。
+    const rowH = Math.min(availH / n, Math.max(fsPx, Math.round(fsPx * 1.3)));
     const top = m.mode === 5 ? 10 + track * rowH
       : m.mode === 4 ? availH - (track + 1) * rowH
       : track * rowH;
