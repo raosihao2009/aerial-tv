@@ -495,6 +495,9 @@ fun HomeScreen(
     // 双排时屏幕上本来就有两排, 焦点停在第二排还压在卡片区里不算越界, 从第三排起才收。
     // 口径按用户给的: 双排 -> 第三排开始隐藏; 单排 -> 第二排开始隐藏。
     val pillRowLimit = if (AerialSettings.oneRowHome) 1 else 2
+    // 卡片上下文菜单 / 文件夹: 从卡片上打开的二级小菜单, 背后顶部条仍按菜单前的状态保留可见
+    // (控制中心胶囊本来就没隐), 弹幕组 / 壁纸声音不再被 overlay 布尔一并藏掉; 只是不可聚焦。
+    val cardMenuOpen = overlay is Overlay.AppMenu || overlay is Overlay.Folder
     val pillVisible = focusedRow < pillRowLimit &&
         !(channelPreviewVisible && vm.uiHidden && focusedPkg in AerialSettings.liveAppPackages)
     val homeDmSource = remember(vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
@@ -502,8 +505,8 @@ fun HomeScreen(
     }
     // 壁纸声音按钮: 仅纯壁纸桌面显示; 屏保、直播预览(聚焦直播卡起流全程)、任一浮层(个性化及其子页)
     // 一律隐藏。显隐口径与控制中心胶囊(pillVisible)对齐: 翻到第二排/沉浸隐藏/预览压盖时两者一起淡出。
-    val wallpaperSoundVisible = overlay == Overlay.None && !vm.screensaverVisible && !channelPreviewVisible && Wallpapers.moves() && pillVisible
-    val dmVisible = overlay == Overlay.None && channelPreviewVisible &&
+    val wallpaperSoundVisible = (overlay == Overlay.None || cardMenuOpen) && !vm.screensaverVisible && !channelPreviewVisible && Wallpapers.moves() && pillVisible
+    val dmVisible = (overlay == Overlay.None || cardMenuOpen) && channelPreviewVisible &&
         focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden
     // 顶部条首个焦点: 按可见性取最左按钮 —— B站直播卡落最左弹幕开关; 纯壁纸态落壁纸声音胶囊;
     // 其余(非B站/浮层/沉浸隐藏)兜底控制中心胶囊。任何场景首次/归还到顶部条都不直接落最右胶囊。
@@ -1603,7 +1606,10 @@ fun HomeScreen(
                             // 个性化面板、家长密码、儿童与长辈模式都不是"从某张卡片上打开"的浮层:
                             // 它们盖上来的时候, 上一次停留的那张卡不能继续按选中尺寸画 ——
                             // 面板背景是半透明的, 底下那张突然变大的卡看得一清二楚。
-                            preFocus = cardOverlay &&
+                            // 浮层关闭的恢复/settling 窗口里也要继续按住预选态: 菜单一摘 overlay 立刻变 None,
+                            // cardOverlay 同步失效, 若只认它, 来源卡会先缩回 1f 再等焦点归还放大,
+                            // 看到"关闭菜单瞬间应用卡缩小一下"(直播菜单由自己先还焦, 不暴露这一下)。
+                            preFocus = (cardOverlay || restoringFocus || overlaySettling) &&
                                 (overlay != Overlay.None || restoringFocus || overlaySettling) &&
                                 overlayFromCard && app.key == savedOverlayKey &&
                                 !(ccFromMenu && (overlay is Overlay.ControlCenter || overlay is Overlay.LiveSourceMenu)),
@@ -2006,6 +2012,7 @@ fun HomeScreen(
             dmAutoImmersive = dmAutoImmersiveReq,
             wallpaperSoundReq = wallpaperSoundReq,
             wallpaperSoundVisible = wallpaperSoundVisible,
+            menuOpen = cardMenuOpen,
             downTo = focusedKey?.let { requester(it) },
             rightNeighbor = pillRequester,
             barAlpha = pillAlpha,

@@ -153,6 +153,11 @@ internal fun DmControlBar(
     wallpaperSoundReq: FocusRequester? = null,
     /** 是否动态壁纸态: 决定壁纸声音胶囊显隐。 */
     wallpaperSoundVisible: Boolean = false,
+    /**
+     * 卡片上下文菜单 / 文件夹打开期间: 顶部按钮保留可见但一律不可聚焦, 焦点留在菜单内;
+     * 视觉上与仍在背后的控制中心胶囊保持一致, 不被菜单抢焦也不隐藏。
+     */
+    menuOpen: Boolean = false,
 ) {
     var dmRoomId by remember(sourceUrl) { mutableStateOf<Long?>(null) }
     // onClick 是普通 lambda, 不能在回调里取 @Composable 字符串资源, 顶层先取好。
@@ -242,7 +247,7 @@ internal fun DmControlBar(
                         left = FocusRequester.Cancel,
                         right = dmSend,
                         down = downTo,
-                        enabled = visible && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
+                        enabled = visible && !menuOpen && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
                         retiring = retiring,
                         // 与其余三键一致: 未持焦只留图标, 持焦/高亮才补名字与开关状态, 不再常驻文字填充。
                         onFocusState = { focused -> dmFocused = focused },
@@ -255,7 +260,7 @@ internal fun DmControlBar(
                         left = dmToggle,
                         right = dmSettings,
                         down = downTo,
-                        enabled = visible && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
+                        enabled = visible && !menuOpen && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
                         // 弹幕墙打开期间焦点在输入框, 按钮自身不持有焦点, 用 lit 保持白底高亮。
                         lit = showSend,
                         retainOnLose = showSend,
@@ -286,7 +291,7 @@ internal fun DmControlBar(
                             left = dmSend,
                             right = dmAutoImmersive,
                             down = downTo,
-                            enabled = visible && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
+                            enabled = visible && !menuOpen && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
                             lit = dmPanelOpen,
                             retainOnLose = dmPanelOpen,
                             retiring = retiring,
@@ -303,7 +308,7 @@ internal fun DmControlBar(
                         left = dmSettings,
                         right = if (wallpaperSoundVisible) wallpaperSoundReq else rightNeighbor,
                         down = downTo,
-                        enabled = visible && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
+                        enabled = visible && !menuOpen && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
                         retiring = retiring,
                         onFocusState = { focused -> dmFocused = focused },
                         onClick = { AerialSettings.chooseAutoImmersiveOn(!AerialSettings.autoImmersiveOn) },
@@ -321,7 +326,7 @@ internal fun DmControlBar(
                     left = dmAutoImmersive,
                     right = rightNeighbor,
                     down = downTo,
-                    enabled = wallpaperSoundVisible && !controlCenterOpen && !restoreWindow && !returningToPill && !showSend,
+                    enabled = wallpaperSoundVisible && !menuOpen && !controlCenterOpen && !restoreWindow && !returningToPill && !showSend,
                     retiring = retiring,
                     onClick = { AerialSettings.chooseWallpaperSound(!AerialSettings.wallpaperSoundOn) },
                 )
@@ -354,7 +359,7 @@ internal fun DmControlBar(
                         down = downTo,
                         // 与弹幕胶囊同一套可聚焦门控: 二级菜单关闭/浮层接管/退场窗口等隐藏态不进焦点树,
                         // 否则残留的隐藏加载胶囊会被兜底重搜索中, 持焦却被透明压掉看不到白底, 归还又落空。
-                        enabled = visible && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
+                        enabled = visible && !menuOpen && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
                         onFocusState = { focused ->
                             DiagLog.i("加载胶囊焦点: focused=$focused loading=$loading visible=$visible")
                             dmLoadingFocused = focused

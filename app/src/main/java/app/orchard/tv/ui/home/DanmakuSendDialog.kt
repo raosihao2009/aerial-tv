@@ -78,6 +78,9 @@ fun DanmakuSendDialog(
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var inputFocused by remember { mutableStateOf(false) }
+    // 是否允许拉起输入法: 开窗/按确认键置真; 离开输入框到按钮后回焦不自动弹, 等用户按 OK/回车。
+    // Compose 文本框重新获焦会由系统默认拉起 IME, 程序化回焦那一帧必须压掉, 否则未按键也会弹。
+    var imeAllowed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val loggedIn = BiliAccount.loggedIn
     val focusRequester = remember { FocusRequester() }
@@ -101,6 +104,7 @@ fun DanmakuSendDialog(
             withFrameNanos { }
             runCatching { focusRequester.requestFocus() }
             // 开窗直接拉起输入法: 焦点落到输入框后 show(); 之后若离开输入框再回来, 按确认键再次调起。
+            imeAllowed = true
             keyboard?.show()
         }
     }
@@ -201,7 +205,14 @@ fun DanmakuSendDialog(
                         .focusRequester(focusRequester)
                         .onFocusChanged {
                             inputFocused = it.isFocused
-                            if (it.isFocused) focusTarget = 0
+                            if (it.isFocused) {
+                                focusTarget = 0
+                                // 程序化回焦(从按钮 UP 回来)未按确认键: 压掉系统默认拉起的 IME。
+                                if (!imeAllowed) keyboard?.hide()
+                            } else {
+                                // 离开字段: 下次回焦不自动弹, 必须再按 OK/回车才调起。
+                                imeAllowed = false
+                            }
                             DiagLog.i("弹幕弹窗输入框聚焦: focused=${it.isFocused}")
                         }
                         .focusProperties { down = cancelReq }
@@ -226,6 +237,7 @@ fun DanmakuSendDialog(
                                 NativeKeyEvent.KEYCODE_DPAD_CENTER,
                                 NativeKeyEvent.KEYCODE_ENTER,
                                 NativeKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                                    imeAllowed = true
                                     keyboard?.show(); true
                                 }
                                 else -> false
