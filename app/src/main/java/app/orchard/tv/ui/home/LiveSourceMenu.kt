@@ -181,6 +181,8 @@ fun LiveSourceMenu(
     network: () -> app.orchard.tv.system.NetworkStatus = { app.orchard.tv.system.NetworkStatus() },
     /** 直播正在加载: 顶部条最右追加一颗不可聚焦的加载胶囊(与一级菜单一致)。 */
     loading: Boolean = false,
+    /** 正在加载的那一路卡片 id: 命中的卡片叠黄底黑字"加载中"角标(与手机端网格/详情页一致)。 */
+    loadingId: String? = null,
 ) {
     var focusedId by remember { mutableStateOf(currentId) }
     // 按钮真的拿到焦点没有: 请求可能落在"canFocus 还没打开"的那一帧, 得能验到。
@@ -756,6 +758,18 @@ fun LiveSourceMenu(
                         showName = if (AerialSettings.homePlate) showAllNames else showAllNames || focusedId == source.id,
                         nameOnPlate = AerialSettings.homePlate,
                     )
+                    if (loading && loadingId != null && source.id == loadingId) {
+                        Box(
+                            Modifier.align(Alignment.TopEnd).padding(8.dp)
+                                .background(Color(0xFFFFD60A), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            BasicText(
+                                "加载中",
+                                style = TextStyle(color = Color(0xFF000000), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            )
+                        }
+                    }
                 }
                 }
             }

@@ -460,15 +460,6 @@ fun ChannelFocusPreview(
         }
     }
 
-    /**
-     * 旧源此刻是否仍在健康出流: 存在旧 player 且处于 READY。健康时新候选失败只需静默退回旧源,
-     * 不再弹"地址可能失效"类提示 —— 用户本来看着好好的, 不能因为去试另一个候选失败就误报当前这一路坏了。
-     */
-    fun oldSourceHealthy(): Boolean {
-        val p = player ?: return false
-        return p.playbackState == Player.STATE_READY && !st.paused
-    }
-
     /** 旧源(切换前本来在播的那一路)是否已被后台轮询确认下播(liveStatus==2)。 */
     fun oldSourceOffline(): Boolean {
         val oldId = playingSourceId ?: return false
@@ -1212,10 +1203,9 @@ fun ChannelFocusPreview(
                 // 切换源失败：回退到旧源(本来就在播), 把刚才停下的声音放回来
                 player?.playWhenReady = true
                 playingSourceId?.let { onRevert(it) }
-                // 旧源仍在健康出流: 试新候选失败不必惊扰用户, 静默退回; 旧源也已不稳才提示。
-                if (!oldSourceHealthy()) {
-                    showToast(failureToast(offline = offline, hasOld = true, oldLabel = currentPlayingName))
-                }
+                // 手动切到新源失败: 旧源是否健康都给一句提示, 说明新源没起来、仍在看旧源;
+                // 文案按新源归类, 不误报当前在看的旧源。
+                showToast(failureToast(offline = offline, hasOld = true, oldLabel = currentPlayingName))
                 onRevertFail()
             } else {
                 // 首次加载失败, 或旧源也已下播: 下播则就近顺延下一个开播源, 非下播走备用源兜底。
@@ -1292,9 +1282,8 @@ fun ChannelFocusPreview(
                     player?.playWhenReady = true
                     suspectHeld.set(false)
                     playingSourceId?.let { onRevert(it) }
-                    if (!oldSourceHealthy()) {
-                        showToast(failureToast(offline = offline, hasOld = true, oldLabel = currentPlayingName))
-                    }
+                    // 手动切到新源超时失败: 旧源健康与否都提示一句, 文案归新源。
+                    showToast(failureToast(offline = offline, hasOld = true, oldLabel = currentPlayingName))
                     onRevertFail()
                 } else {
                     val target = pickNextLiveOrLeave(source?.id, offline)
@@ -1556,10 +1545,8 @@ fun ChannelFocusPreview(
                             // 切换源失败: 回退到旧源(本来就在播)
                             setLoading(false, "错误回退旧源")
                             playingSourceId?.let { onRevert(it) }
-                            // 旧源仍在健康出流: 不弹失效提示, 静默退回; 旧源也不稳才告知。
-                            if (!oldSourceHealthy()) {
-                                showToast(failureToast(offline = offline, hasOld = true, oldLabel = currentPlayingName, decodeFail = fatalDecoder, httpRejected = lastErrorIsBadHttp))
-                            }
+                            // 手动切到新源失败: 旧源健康与否都提示一句, 文案归新源。
+                            showToast(failureToast(offline = offline, hasOld = true, oldLabel = currentPlayingName, decodeFail = fatalDecoder, httpRejected = lastErrorIsBadHttp))
                             onRevertFail()
                             onStatusRefresh()
                         } else {
@@ -1611,31 +1598,51 @@ fun ChannelFocusPreview(
         // 等待新流READY且缓冲够(至少3秒)
         val waitStart = System.currentTimeMillis()
         var lastProbe = 0L
+        // 单路空转计时: 某路长时间拿不到字节/轨/帧就顺延下一条候选, 不再把整段预算耗在死节点上。
+        var stallRouteStart = System.currentTimeMillis()
         withContext(Dispatchers.Main) {
             while (!ready && System.currentTimeMillis() < streamDeadline.get()) {
                 kotlinx.coroutines.delay(200)
                 val nowP = System.currentTimeMillis()
-                // 每 2s 记一行起流等待读数: 区分一直 BUFFERING(网络拉不到)、IDLE(源/解码)、READY 但没出帧
-                if (nowP - lastProbe >= 2000L) {
-                    lastProbe = nowP
-                    val renderedP = try {
-                        (exo.videoDecoderCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0L).toLong()
-                    } catch (t: Throwable) { 0L }
-                    // 选中音/视频轨计数: 区分"清单到了但没选上视频轨"(容器/编码不识别)与"纯网络拉不到分片"。
-                    val (vTrack, aTrack) = try {
-                        var v = 0; var a = 0
-                        exo.currentTracks.groups.forEach { g ->
-                            for (i in 0 until g.length) {
-                                if (g.isTrackSelected(i)) {
-                                    when (g.type) {
-                                        androidx.media3.common.C.TRACK_TYPE_VIDEO -> v++
-                                        androidx.media3.common.C.TRACK_TYPE_AUDIO -> a++
-                                    }
+                // 每拍读数: 缓冲位置/选中轨/已渲染帧(2s 诊断块复用同一组值)。
+                val renderedP = try {
+                    (exo.videoDecoderCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0L).toLong()
+                } catch (t: Throwable) { 0L }
+                val (vTrack, aTrack) = try {
+                    var v = 0; var a = 0
+                    exo.currentTracks.groups.forEach { g ->
+                        for (i in 0 until g.length) {
+                            if (g.isTrackSelected(i)) {
+                                when (g.type) {
+                                    androidx.media3.common.C.TRACK_TYPE_VIDEO -> v++
+                                    androidx.media3.common.C.TRACK_TYPE_AUDIO -> a++
                                 }
                             }
                         }
-                        v to a
-                    } catch (t: Throwable) { 0 to 0 }
+                    }
+                    v to a
+                } catch (t: Throwable) { 0 to 0 }
+                // 空转: 无缓冲位置、无选中轨、无已渲染帧。HLS 清单/首分片再慢也会在窗口内给出选中轨,
+                // 三条全零说明节点只接受了握手却不拉流(黑洞), 别等满整段超时。
+                val stalled = exo.bufferedPosition <= 0L && renderedP == 0L && (vTrack + aTrack) == 0
+                val curUrl = streamUrl
+                if (stalled && curUrl != null && nowP - stallRouteStart >= ROUTE_STALL_MS) {
+                    val nextUrl = cands?.cycleNext(exclude = curUrl)
+                    if (nextUrl != null) {
+                        StreamHealth.markBad(curUrl)
+                        DiagLog.i("直播预览: 单路空转 ${ROUTE_STALL_MS / 1000}s 无字节/轨/帧, 顺延候选 id=${source.id} file=${uriTail(nextUrl)}")
+                        val nextHls = buildLiveMediaSource(nextUrl, source.isBilibiliStream, context, loadBytes)
+                        loadBytes.set(0L); hbLastBytes = -1L; hbLastBytesAt = 0L
+                        runCatching { exo.setMediaSource(nextHls); exo.prepare() }
+                        currentExpiresAt = parseExpires(nextUrl)
+                        streamUrl = nextUrl
+                        streamDeadline.set(minOf(nowP + ROUTE_TIMEOUT_MS, startMs + TOTAL_CAP_MS))
+                        stallRouteStart = nowP
+                    }
+                }
+                // 每 2s 记一行起流等待读数: 区分一直 BUFFERING(网络拉不到)、IDLE(源/解码)、READY 但没出帧
+                if (nowP - lastProbe >= 2000L) {
+                    lastProbe = nowP
                     DiagLog.i(
                         "直播预览: 起流等待 id=${source.id} ${playerStateName(exo.playbackState)} " +
                             "loading=${exo.isLoading} pct=${exo.bufferedPercentage} pos=${exo.currentPosition} buf=${exo.bufferedPosition} " +
@@ -1758,10 +1765,8 @@ fun ChannelFocusPreview(
                 setLoading(false, "未就绪回退旧源")
                 val offline = withContext(Dispatchers.IO) { checkIfOffline(source, context) }
                 playingSourceId?.let { onRevert(it) }
-                // 旧源仍在健康出流: 不弹失效提示, 静默退回; 旧源也不稳才告知。
-                if (!oldSourceHealthy()) {
-                    showToast(failureToast(offline = offline, hasOld = true, oldLabel = currentPlayingName))
-                }
+                // 手动切到新源未就绪失败: 旧源健康与否都提示一句, 文案归新源。
+                showToast(failureToast(offline = offline, hasOld = true, oldLabel = currentPlayingName))
                 onRevertFail()
             } else {
                 // 开机首次加载超时：持续重试直到成功
@@ -2918,6 +2923,9 @@ private const val RELOAD_WARMUP_MS = 2_000L
 
 /** 绑定 surface 后等待首帧的窗口: 超时仍 rendered 无增量就判这路解码失败, 原地重载。 */
 private const val FIRST_FRAME_WATCH_MS = 6_000L
+
+/** 单路起流空转判定: 一路这么久连字节/选中轨/帧都没拿到(节点黑洞), 顺延池内下一条候选。 */
+private const val ROUTE_STALL_MS = 6_000L
 
 /** 退避重试: 首次等待基数, 之后指数翻倍(5s→10s→20s)。 */
 private const val RECOVER_BACKOFF_BASE_MS = 5_000L

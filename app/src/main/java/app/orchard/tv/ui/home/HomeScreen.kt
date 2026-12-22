@@ -1933,6 +1933,7 @@ fun HomeScreen(
             onStartOnPillDone = { vm.pillOnMenuReturn = false },
             onGlobalToast = { msg -> vm.showToast(msg) },
             loading = liveLoadingState.value && channelPreviewVisible,
+            loadingId = vm.pendingLiveSourceId ?: vm.currentLiveSourceId,
             onHomeLocked = { vm.noteHomeLocked() },
             network = { vm.network },
         )
