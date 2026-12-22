@@ -100,7 +100,8 @@ fun DanmakuSendDialog(
             runCatching { rootFocus.requestFocus() }
             withFrameNanos { }
             runCatching { focusRequester.requestFocus() }
-            // 不在这里主动拉起输入法: 焦点先落描边, 用户在输入框按确认键(OK/回车)再调起 IME。
+            // 开窗直接拉起输入法: 焦点落到输入框后 show(); 之后若离开输入框再回来, 按确认键再次调起。
+            keyboard?.show()
         }
     }
 
@@ -118,7 +119,8 @@ fun DanmakuSendDialog(
                 .focusRequester(rootFocus)
                 .focusable(true)
                 // 预览层按当前持焦节点手动转交方向键: 输入框/输入法可能吞键, 焦点邻居链接在本弹窗
-                // 不可靠, 不等到子节点再处理。DOWN 恒到取消; RIGHT 取消→发送; LEFT 发送→取消; UP 按钮→输入框。
+                // 不可靠, 不等到子节点再处理。DOWN 恒到取消; RIGHT 取消→发送; LEFT 发送→取消。
+                // UP 不在预览层抢: 祖先预览里 requestFocus 不稳定, 交给按钮自身 onKey 转交输入框。
                 .onPreviewKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (e.nativeKeyEvent.keyCode) {
@@ -130,9 +132,6 @@ fun DanmakuSendDialog(
                         }
                         NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
                             if (focusTarget == 2) { runCatching { cancelReq.requestFocus() }; true } else false
-                        }
-                        NativeKeyEvent.KEYCODE_DPAD_UP -> {
-                            if (focusTarget == 1 || focusTarget == 2) { runCatching { focusRequester.requestFocus() }; true } else false
                         }
                         else -> false
                     }
@@ -215,13 +214,15 @@ fun DanmakuSendDialog(
                                 // 遥控器左右键手动移动光标: 电视 IME 不把方向键喂给文本框, 默认走焦点搜索。
                                 NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
                                     val pos = (field.selection.end - 1).coerceAtLeast(0)
-                                    field = field.copy(selection = TextRange(pos)); true
+                                    field = field.copy(selection = TextRange(pos))
+                                    DiagLog.i("弹幕弹窗光标左移: 段=${field.selection.start}-${field.selection.end} 长度=${field.text.length}"); true
                                 }
                                 NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
                                     val pos = (field.selection.end + 1).coerceAtMost(field.text.length)
-                                    field = field.copy(selection = TextRange(pos)); true
+                                    field = field.copy(selection = TextRange(pos))
+                                    DiagLog.i("弹幕弹窗光标右移: 段=${field.selection.start}-${field.selection.end} 长度=${field.text.length}"); true
                                 }
-                                // 确认键(OK/回车)才调起输入法, 单纯聚焦不弹 IME。
+                                // 开窗已直接拉起 IME; 离开输入框再回来时按确认键(OK/回车)再次调起。
                                 NativeKeyEvent.KEYCODE_DPAD_CENTER,
                                 NativeKeyEvent.KEYCODE_ENTER,
                                 NativeKeyEvent.KEYCODE_NUMPAD_ENTER -> {
@@ -245,6 +246,11 @@ fun DanmakuSendDialog(
                         focusRequester = cancelReq,
                         onFocusState = { f -> if (f) focusTarget = 1; DiagLog.i("弹幕弹窗按钮聚焦: 取消 focused=$f") },
                         modifier = Modifier.focusProperties { right = sendReq; up = focusRequester },
+                        onKey = { e ->
+                            if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_UP) {
+                                runCatching { focusRequester.requestFocus() }; true
+                            } else false
+                        },
                     ) { state ->
                         val bg = if (state.focused) Palette.Focus else Palette.Fill
                         val fg = if (state.focused) Palette.OnFocus else Palette.Label
@@ -286,6 +292,11 @@ fun DanmakuSendDialog(
                         focusRequester = sendReq,
                         onFocusState = { f -> if (f) focusTarget = 2; DiagLog.i("弹幕弹窗按钮聚焦: 发送 focused=$f") },
                         modifier = Modifier.focusProperties { left = cancelReq; up = focusRequester },
+                        onKey = { e ->
+                            if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_UP) {
+                                runCatching { focusRequester.requestFocus() }; true
+                            } else false
+                        },
                     ) { state ->
                         val bg = if (state.focused) Palette.Focus else Palette.Fill
                         val fg = if (state.focused) Palette.OnFocus else Palette.Label
