@@ -371,10 +371,15 @@ private fun isBlocked(mode: Int, color: Long, text: String): Boolean {
 private fun freeTrack(freeAt: LongArray, now: Long, releaseAt: Long, trackCount: Int): Int {
     var best = 0; var bestFree = Long.MAX_VALUE
     for (i in 0 until trackCount) {
-        if (freeAt[i] <= now) { freeAt[i] = releaseAt; return i }
+        if (freeAt[i] <= now) {
+            freeAt[i] = releaseAt
+            DiagLog.i("弹幕轨分配: 空轨=$i 各轨ms=[${freeAt.joinToString(",") { (it / 1_000_000).toString() }}] nowMs=${now / 1_000_000}")
+            return i
+        }
         if (freeAt[i] < bestFree) { bestFree = freeAt[i]; best = i }
     }
     freeAt[best] = releaseAt
+    DiagLog.i("弹幕轨分配: 满轨退回=$best 各轨ms=[${freeAt.joinToString(",") { (it / 1_000_000).toString() }}] nowMs=${now / 1_000_000}")
     return best
 }
 
