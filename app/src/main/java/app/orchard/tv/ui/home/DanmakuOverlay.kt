@@ -91,6 +91,10 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
     val blockedCount = remember { mutableLongStateOf(0L) }
     // 被闸门(播放器不活跃/画面未就绪)挡下、未上屏的弹幕计数; 用来区分"真漏"还是"窗口期丢弃"。
     val gateDrop = remember { mutableLongStateOf(0L) }
+    // 被去重指纹挡下的弹幕计数; 与闸门/屏蔽分开, 定位"用户弹幕是否被重复判定误杀"。
+    val dedupDrop = remember { mutableLongStateOf(0L) }
+    // 实际加入在屏列表(上屏成功)的弹幕计数; 与累计收到对照算出漏斗净上屏数。
+    val addedCount = remember { mutableLongStateOf(0L) }
     // 最近弹幕指纹(uid|text) → 纳秒时间戳, 挡 ws 重连/重复帧导致的同一条重复上屏。
     val seen = remember { mutableStateMapOf<String, Long>() }
 
@@ -108,11 +112,19 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
             val mi = when (msg.mode) { 5 -> 2; 4 -> 3; 1 -> 1; else -> 0 }
             modeRecv[mi]++
             // 同 uid 同文字在 60s 内重复到达(重连补发/重复帧)只上屏一次。
-            val fp = "${msg.uid}|${msg.text}"
+            // 指纹优先唯一 dmid; 真实 uid 退回 uid|text; 匿名(uid<=0)且无 dmid 不参与文本去重,
+            // 避免不同观众发相同高频词(666/哈哈)被当成重复补发误杀。
+            val fp = when {
+                msg.dmId != 0L -> "d:${msg.dmId}"
+                msg.uid > 0L -> "u:${msg.uid}|${msg.text}"
+                else -> null
+            }
             val nowNano = System.nanoTime()
-            seen.entries.removeAll { nowNano - it.value > 60_000_000_000L }
-            if (seen.containsKey(fp)) return@remember
-            seen[fp] = nowNano
+            if (fp != null) {
+                seen.entries.removeAll { nowNano - it.value > 60_000_000_000L }
+                if (seen.containsKey(fp)) { dedupDrop.longValue++; return@remember }
+                seen[fp] = nowNano
+            }
             if (isBlocked(msg.mode, msg.color, msg.text)) { blockedCount.longValue++; return@remember }
             val now = System.nanoTime()
             val track: Int
@@ -135,6 +147,7 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                     track = track, bornAt = now, ttlMs = ttl,
                 )
             )
+            addedCount.longValue++
         }
     }
 
@@ -173,7 +186,7 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
             val snap = clientRef.value?.packetSnapshot()
             // 在屏占用了几条不同滚动轨: 用来区分"只排了一行(轨占用=1)"还是"多行叠在一起看着像一行"。
             val rollTracksOn = entries.filter { it.mode != 5 && it.mode != 4 }.map { it.track }.distinct().size
-            DiagLog.i("弹幕汇总: 累计收到=${recvCount.longValue} 闸门丢弃=${gateDrop.longValue} 屏蔽=${blockedCount.longValue} 在屏=${entries.size} 滚动轨=${rollTracksOn} 滚动=${modeRecv[1]} 顶=${modeRecv[2]} 底=${modeRecv[3]} 其他=${modeRecv[0]} 包=${snap?.first ?: 0} 解压失败=${snap?.second ?: 0} 链路=${snap?.third.orEmpty()}")
+            DiagLog.i("弹幕汇总: 累计收到=${recvCount.longValue} 上屏=${addedCount.longValue} 闸门丢弃=${gateDrop.longValue} 去重丢弃=${dedupDrop.longValue} 屏蔽=${blockedCount.longValue} 在屏=${entries.size} 滚动轨=${rollTracksOn} 滚动=${modeRecv[1]} 顶=${modeRecv[2]} 底=${modeRecv[3]} 其他=${modeRecv[0]} 包=${snap?.first ?: 0} 解压失败=${snap?.second ?: 0} 链路=${snap?.third.orEmpty()}")
             delay(5000)
         }
     }

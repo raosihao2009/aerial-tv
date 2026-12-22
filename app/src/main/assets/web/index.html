@@ -2787,6 +2787,7 @@ const Danmaku = {
   added: 0,
   received: 0,
   blocked: 0,
+  dedup: 0,
   reconnectTimer: null,
   summaryTimer: null,
   // 连接序号: attach/detach/换房时递增, 旧 ws 在途消息与异步解压完成后据此丢弃, 不混入当前房。
@@ -2861,7 +2862,7 @@ const Danmaku = {
     const mySeq = this.seq;
     this.summaryTimer = setInterval(() => {
       if (this.seq !== mySeq) return;
-      reportFeDiag('dm-summary', `收到=${this.received} 屏蔽=${this.blocked} 在屏=${this.layer ? this.layer.children.length : 0} 上屏=${this.added}`);
+      reportFeDiag('dm-summary', `收到=${this.received} 上屏=${this.added} 去重=${this.dedup} 屏蔽=${this.blocked} 在屏=${this.layer ? this.layer.children.length : 0}`);
     }, 5000);
   },
   // 断线/报错 5s 后重连, 对齐原生端重连口径; 换房/ detach/关闭弹幕时 seq 翻转或 enabled=false, 重连自动放弃。
@@ -2916,15 +2917,19 @@ const Danmaku = {
       color: num(meta ? meta[3] : info[3], 0xFFFFFF),
       mode: num(meta ? meta[1] : info[4], 1),
       fontSize: num(meta ? meta[2] : null, 25),
+      dmId: num(meta ? meta[7] : 0, 0),
     };
     if (!m.text) return;
     this.received++;
-    // 同 uid 同文字在 60s 内重复到达(重连补发/重复帧)只上屏一次。
-    const fp = m.uid + '|' + m.text;
+    // 去重指纹优先唯一 dmid; 真实 uid 退回 uid|text; 匿名(uid=0)且无 dmid 不参与文本去重,
+    // 避免不同观众发相同高频词(666/哈哈)被当成重复补发误杀。
+    const fp = m.dmId > 0 ? 'd:' + m.dmId : (m.uid > 0 ? 'u:' + m.uid + '|' + m.text : null);
     const now = Date.now();
-    for (const [k, t] of this.seen) if (now - t > 60_000) this.seen.delete(k);
-    if (this.seen.has(fp)) return;
-    this.seen.set(fp, now);
+    if (fp != null) {
+      for (const [k, t] of this.seen) if (now - t > 60_000) this.seen.delete(k);
+      if (this.seen.has(fp)) { this.dedup++; return; }
+      this.seen.set(fp, now);
+    }
     this.addDanmaku(m);
   },
 

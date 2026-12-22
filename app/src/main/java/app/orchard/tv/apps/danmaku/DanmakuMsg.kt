@@ -15,4 +15,6 @@ data class DanmakuMsg(
     val color: Long,
     val mode: Int,
     val fontSize: Int = 25,
+    /** 弹幕唯一 id(dmid, info[0][7]); 用于去重指纹, 缺失为 0 时退回 uid|text。 */
+    val dmId: Long = 0L,
 )

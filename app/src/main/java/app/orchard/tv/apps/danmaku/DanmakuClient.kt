@@ -68,6 +68,9 @@ class DanmakuClient(
     private var op5Fail = 0
     // 整帧长度/JSON 解析失败计数(坏帧被跳过、残余包体未能继续拆), 与解压失败分开统计。
     private var parseFail = 0
+    // DANMU_MSG 解析漏斗: info 缺失 / 文本为空 各自计数, 与解压失败分开, 供定位"用户弹幕掉在哪段"。
+    private var dmNoInfo = 0
+    private var dmEmptyText = 0
     private val cmdCount = LinkedHashMap<String, Int>()
 
     // 订阅降级看门狗: 握手成功不等于订阅生效。高人气房连上后若长期零 DANMU_MSG, 判定当前节点
@@ -85,7 +88,7 @@ class DanmakuClient(
     fun packetSnapshot(): Triple<Int, Int, String> {
         val op = opCount.withIndex().filter { it.value > 0 }.joinToString(",") { "op${it.index}=${it.value}" }
         val cmd = cmdCount.entries.joinToString(",") { "${it.key}:${it.value}" }
-        return Triple(opCount[5], op5Fail, "op[$op] cmd[$cmd] parse=$parseFail")
+        return Triple(opCount[5], op5Fail, "op[$op] cmd[$cmd] parse=$parseFail noInfo=$dmNoInfo emptyText=$dmEmptyText")
     }
 
     fun start() {
@@ -317,9 +320,9 @@ class DanmakuClient(
         val cmd = root.optString("cmd", "")
         cmdCount[cmd] = (cmdCount[cmd] ?: 0) + 1
         if (!cmd.startsWith("DANMU_MSG")) return
-        val info = root.optJSONArray("info") ?: return
+        val info = root.optJSONArray("info") ?: run { dmNoInfo++; return }
         val text = info.opt(1)?.toString().orEmpty()
-        if (text.isEmpty()) return
+        if (text.isEmpty()) { dmEmptyText++; return }
         dmCount++
         val author: JSONArray? = info.optJSONArray(2)
         val uid = author?.optLong(0, 0L) ?: 0L
@@ -330,20 +333,23 @@ class DanmakuClient(
         val color: Long
         val mode: Int
         val fontSize: Int
+        val dmId: Long
         if (meta != null) {
             mode = meta.optInt(1, 1)
             color = meta.optLong(3, 0xFFFFFFL)
             fontSize = meta.optInt(2, 25).coerceIn(12, 64)
+            dmId = meta.optLong(7, 0L)
         } else {
             mode = info.optInt(4, 1)
             color = info.optLong(3, 0xFFFFFFL)
             fontSize = 25
+            dmId = 0L
         }
         if (meta != null && !metaLogged) {
             metaLogged = true
             DiagLog.i("弹幕解析: info0=${meta.toString()} text=${text.take(12)}")
         }
-        main.post { if (!stopped) listener.onDanmaku(DanmakuMsg(uid, uname, text, color, mode, fontSize)) }
+        main.post { if (!stopped) listener.onDanmaku(DanmakuMsg(uid, uname, text, color, mode, fontSize, dmId)) }
     }
 
     private fun zlibInflate(input: ByteArray): ByteArray? = runCatching {
