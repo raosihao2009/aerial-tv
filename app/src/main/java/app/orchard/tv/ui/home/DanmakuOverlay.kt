@@ -26,6 +26,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -267,6 +269,10 @@ private fun RollingDm(
             .height(with(density) { trackHpx.toDp() })
             .graphicsLayer {
                 translationX = lerp(containerW, -textW, anim.value)
+            }
+            .onGloballyPositioned { c ->
+                val b = c.boundsInParent()
+                DiagLog.i("弹幕盒坐标: id=${entry.id} track=$track 期望Y=${trackYPx.toInt()} 盒top=${b.top.toInt()} 盒h=${c.size.height} 盒w=${c.size.width}")
             },
         contentAlignment = Alignment.CenterStart,
     ) {
