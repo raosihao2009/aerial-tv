@@ -85,7 +85,7 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
     var roomId by remember { mutableStateOf<Long?>(null) }
     // 收到弹幕累计计数, 周期汇总到诊断日志, 用来区分"链路没推弹幕"还是"推了但没渲染"。
     val recvCount = remember { mutableLongStateOf(0L) }
-    // 按 mode 累计: 0=其他/滚动, 1=滚动, 2=顶部固定, 3=底部固定。
+    // 按 mode 累计: 0=其他, 1=滚动(1/2/3/6), 2=顶部固定(5), 3=底部固定(4)。
     val modeRecv = remember { LongArray(4) }
     // 被屏蔽词/类型/彩色规则挡下的弹幕计数(不计入在屏), 用来区分"链路没推"还是"规则挡了"。
     val blockedCount = remember { mutableLongStateOf(0L) }
@@ -104,7 +104,9 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
             recvCount.longValue++
             // 播放器不活跃或画面未就绪时丢弃弹幕, 不上屏; 链路是否保持连接由 active 闸门管。
             if (!activeRef.value || !readyRef.value) { gateDrop.longValue++; return@remember }
-            val mi = msg.mode.coerceIn(0, 3); modeRecv[mi]++
+            // B 站协议: 1/2/3/6=滚动, 4=固定底部, 5=固定顶部; 其余归其他。
+            val mi = when (msg.mode) { 5 -> 2; 4 -> 3; 1 -> 1; else -> 0 }
+            modeRecv[mi]++
             // 同 uid 同文字在 60s 内重复到达(重连补发/重复帧)只上屏一次。
             val fp = "${msg.uid}|${msg.text}"
             val nowNano = System.nanoTime()
@@ -115,9 +117,9 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
             val now = System.nanoTime()
             val track: Int
             val ttl: Long
-            when (msg.mode) {
-                2 -> { track = freeTrack(topFreeAt, now, now + 5_000_000_000L, TOP_TRACKS); ttl = 5_000 }
-                3 -> { track = freeTrack(bottomFreeAt, now, now + 5_000_000_000L, BOTTOM_TRACKS); ttl = 5_000 }
+            when {
+                msg.mode == 5 -> { track = freeTrack(topFreeAt, now, now + 5_000_000_000L, TOP_TRACKS); ttl = 5_000 }
+                msg.mode == 4 -> { track = freeTrack(bottomFreeAt, now, now + 5_000_000_000L, BOTTOM_TRACKS); ttl = 5_000 }
                 // 滚动弹幕: 动画时长按横穿距离(容器宽+字宽)自适应; 兜底 ttl 留足长文字与卡顿余量,
                 // 不能比动画短, 否则滚到一半被定时清理掐掉。
                 else -> {
@@ -169,7 +171,9 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
     LaunchedEffect(AerialSettings.danmakuOn) {
         while (AerialSettings.danmakuOn) {
             val snap = clientRef.value?.packetSnapshot()
-            DiagLog.i("弹幕汇总: 累计收到=${recvCount.longValue} 闸门丢弃=${gateDrop.longValue} 屏蔽=${blockedCount.longValue} 在屏=${entries.size} 滚动=${modeRecv[1]} 顶=${modeRecv[2]} 底=${modeRecv[3]} 其他=${modeRecv[0]} 包=${snap?.first ?: 0} 解压失败=${snap?.second ?: 0} 链路=${snap?.third.orEmpty()}")
+            // 在屏占用了几条不同滚动轨: 用来区分"只排了一行(轨占用=1)"还是"多行叠在一起看着像一行"。
+            val rollTracksOn = entries.filter { it.mode != 5 && it.mode != 4 }.map { it.track }.distinct().size
+            DiagLog.i("弹幕汇总: 累计收到=${recvCount.longValue} 闸门丢弃=${gateDrop.longValue} 屏蔽=${blockedCount.longValue} 在屏=${entries.size} 滚动轨=${rollTracksOn} 滚动=${modeRecv[1]} 顶=${modeRecv[2]} 底=${modeRecv[3]} 其他=${modeRecv[0]} 包=${snap?.first ?: 0} 解压失败=${snap?.second ?: 0} 链路=${snap?.third.orEmpty()}")
             delay(5000)
         }
     }
@@ -179,7 +183,9 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
         val containerH = constraints.maxHeight.toFloat()
         val dmDensity = LocalDensity.current
         LaunchedEffect(containerW, containerH) {
-            DiagLog.i("弹幕渲染: 容器W=${containerW.toInt()} 容器H=${containerH.toInt()} density=${"%.2f".format(dmDensity.density)}")
+            val areaFrac = (AerialSettings.danmakuArea / 100f).coerceIn(0.1f, 1f)
+            val avail = containerH * areaFrac
+            DiagLog.i("弹幕渲染: 容器W=${containerW.toInt()} 容器H=${containerH.toInt()} density=${"%.2f".format(dmDensity.density)} 可用H=${avail.toInt()} 滚动轨高=${(avail / ROLL_TRACKS).toInt()}px")
         }
         // 显示区域: 弹幕只在纵向占比 area/100 的范围内排布轨道。
         val areaFraction = (AerialSettings.danmakuArea / 100f).coerceIn(0.1f, 1f)
@@ -192,8 +198,8 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
             // 内部 Animatable 被重置, 残留弹幕从右缘重新滚一遍(看着像中途消失又重走)。
             key(entry.id) {
                 when (entry.mode) {
-                    2 -> FixedDm(entry, trackTop = true, availH = availH)
-                    3 -> FixedDm(entry, trackTop = false, availH = availH)
+                    5 -> FixedDm(entry, trackTop = true, availH = availH)
+                    4 -> FixedDm(entry, trackTop = false, availH = availH)
                     else -> RollingDm(entry, containerW, rollTrackH, rollTracks) { id ->
                         entries.removeAll { it.id == id }
                     }
@@ -333,8 +339,8 @@ private fun dmColor(color: Long): androidx.compose.ui.graphics.Color =
         .getOrDefault(androidx.compose.ui.graphics.Color.White)
 
 private fun isBlocked(mode: Int, color: Long, text: String): Boolean {
-    if (AerialSettings.danmakuBlockTop && mode == 2) return true
-    if (AerialSettings.danmakuBlockBottom && mode == 3) return true
+    if (AerialSettings.danmakuBlockTop && mode == 5) return true
+    if (AerialSettings.danmakuBlockBottom && mode == 4) return true
     if (AerialSettings.danmakuBlockColor && color != 0xFFFFFFL) return true
     return AerialSettings.danmakuBlockWords.any { it.isNotBlank() && text.contains(it, ignoreCase = true) }
 }

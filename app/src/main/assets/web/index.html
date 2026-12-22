@@ -1068,7 +1068,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1601;
+const PAGE_VER = 1602;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2936,21 +2936,21 @@ const Danmaku = {
     if (this.added <= 3) reportFeDiag('dm-add', `n=${this.added} W=${layer.clientWidth} H=${layer.clientHeight} win=${window.innerWidth}x${window.innerHeight} dpr=${window.devicePixelRatio} android=${typeof window.Android} mode=${m.mode} fs=${m.fontSize} | ${dmBoxChain(layer)}`);
     const W = layer.clientWidth;
     const item = document.createElement('div');
-    item.className = 'dm-item' + (m.mode === 2 ? ' dm-top' : m.mode === 3 ? ' dm-bottom' : '');
+    item.className = 'dm-item' + (m.mode === 5 ? ' dm-top' : m.mode === 4 ? ' dm-bottom' : '');
     item.textContent = m.text;
     item.style.fontSize = dmFontPx(m.fontSize, layer.clientHeight) + 'px';
     item.style.opacity = dmOpacity();
     item.style.color = '#' + (m.color >>> 0).toString(16).padStart(6, '0');
     const track = this.freeTrack(m.mode);
     const availH = layer.clientHeight * dmAreaFraction();
-    const n = m.mode === 2 ? 2 : m.mode === 3 ? 2 : 6;
+    const n = m.mode === 5 ? 2 : m.mode === 4 ? 2 : 6;
     const rowH = availH / n;
-    const top = m.mode === 2 ? 10 + track * rowH
-      : m.mode === 3 ? availH - (track + 1) * rowH
+    const top = m.mode === 5 ? 10 + track * rowH
+      : m.mode === 4 ? availH - (track + 1) * rowH
       : track * rowH;
     item.style.top = top + 'px';
     layer.appendChild(item);
-    if (m.mode !== 2 && m.mode !== 3) {
+    if (m.mode !== 5 && m.mode !== 4) {
       const w = item.offsetWidth;
       // 滚动弹幕统一右→左, 对齐 BT 主观感(不再按 mode=4 做反向)。
       const kf = [{ transform: 'translateX(' + W + 'px)' }, { transform: 'translateX(' + (-w) + 'px)' }];
@@ -2961,7 +2961,7 @@ const Danmaku = {
     }
   },
   freeTrack(mode) {
-    const n = mode === 2 ? 2 : mode === 3 ? 2 : 6;
+    const n = mode === 5 ? 2 : mode === 4 ? 2 : 6;
     if (!this.trackFree[n]) this.trackFree[n] = [];
     const free = this.trackFree[n];
     const now = Date.now();
@@ -2975,8 +2975,8 @@ const Danmaku = {
     free[best] = releaseAt; return best;
   },
   blocked(m) {
-    if (dmPrefBool('danmakuBlockTop', false) && m.mode === 2) return true;
-    if (dmPrefBool('danmakuBlockBottom', false) && m.mode === 3) return true;
+    if (dmPrefBool('danmakuBlockTop', false) && m.mode === 5) return true;
+    if (dmPrefBool('danmakuBlockBottom', false) && m.mode === 4) return true;
     if (dmPrefBool('danmakuBlockColor', false) && m.color !== 0xFFFFFF) return true;
     const words = (state && state.danmakuBlockWords) || [];
     return words.some(function (w) { return w && m.text.indexOf(w) >= 0; });
@@ -6050,6 +6050,7 @@ window.addEventListener('orientationchange', measureHead);
 /* 键盘弹起避让: Resize 模式下视口高度随键盘压缩, 用收起态基准高减去可见高得到键盘高度。
    键盘态给 <html> 挂 .keyboard: 底部导航下移出屏(不贴在键盘上方), 聚焦输入框滚动到可见区; 收起后还原。 */
 let baseInnerH = window.innerHeight;
+let baseInnerW = window.innerWidth;
 const mainEl = document.querySelector('main');
 function curViewH() {
   const vv = window.visualViewport;
@@ -6097,6 +6098,17 @@ function alignToKeyboard() {
 }
 function syncKeyboard() {
   const h = curViewH();
+  const w = window.innerWidth;
+  const widthChanged = Math.abs(w - baseInnerW) > 2;
+  // 窗口被拖成小窗/分屏(宽也变), 或当前没聚焦文本框: 高度变小属于窗口尺寸变化, 不是弹键盘。
+  // 回校基准高/宽并解除键盘态, 避免导航被藏、主区被锁滚动(进小窗后卡在"键盘态"的旧 bug)。
+  if (widthChanged || !kbFocused) {
+    baseInnerH = h; baseInnerW = w;
+    document.documentElement.classList.remove('keyboard');
+    if (mainEl) mainEl.style.height = '';
+    kbWasUp = false;
+    return;
+  }
   const kb = Math.max(0, baseInnerH - h);
   const kbUp = kb > 100;
   if (kbUp) kbWasUp = true;
@@ -6119,6 +6131,7 @@ function syncKeyboard() {
   } else {
     // 收起态重置基准高: 避免只增不减导致基准漂移、kb 偏大。
     baseInnerH = window.innerHeight;
+    baseInnerW = window.innerWidth;
   }
 }
 function revealFocused() {
@@ -6150,7 +6163,7 @@ if (mainEl) {
     if (document.documentElement.classList.contains('keyboard')) e.preventDefault();
   }, { passive: false });
 }
-window.addEventListener('resize', () => { baseInnerH = Math.max(baseInnerH, window.innerHeight); syncKeyboard(); });
+window.addEventListener('resize', () => { syncKeyboard(); });
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', syncKeyboard);
   window.visualViewport.addEventListener('scroll', syncKeyboard);
