@@ -4279,6 +4279,8 @@ function renderLive() {
         dot.className = 'live-dot ' + (playingSrc.status === 2 ? 'off' : 'onlive');
       }
     }
+    const lb = oldStage.querySelector('.load-badge');
+    if (lb) lb.style.display = switching ? '' : 'none';
     const frameU = liveFrameUrl(playingSrc);
     const iconU = liveIconUrl(playingSrc);
     const pimg = oldStage.querySelector('.stage-poster img');
@@ -4333,8 +4335,12 @@ function renderLive() {
       e.stopPropagation();
       fetch(base + 'api/live/leave', { method: 'POST' }).catch(() => {});
     };
+    // 切源加载期(对应电视端右上蓝胶囊): 大预览卡挂黄底黑字「加载中」角标, 就绪提交后撤掉。
+    const loadBadge = el('span', 'lbadge loading load-badge'); loadBadge.textContent = '加载中';
+    const paintLoadBadge = () => { loadBadge.style.display = switching ? '' : 'none'; };
+    paintLoadBadge();
     const headMeta = el('span', 'live-meta');
-    headMeta.append(leaveBtn, stageName);
+    headMeta.append(leaveBtn, loadBadge, stageName);
     phead.append(liveTitle, headMeta);
     card.appendChild(phead);
     card.appendChild(el('div', 'psub', t('live_preview_hint')));
@@ -4802,7 +4808,7 @@ function liveSheet(s) {
       badge.className = 'live-badge ' + cls;
       badge.textContent = txt;
     };
-    if ((state && state.pendingLiveId === s.id) || (s.bili !== false && s.status !== 0)) {
+    if ((state && state.pendingLiveId === s.id) || s.bili !== false) {
       badge = el('span', 'live-badge');
       pic.appendChild(badge); paintBadge();
     }
