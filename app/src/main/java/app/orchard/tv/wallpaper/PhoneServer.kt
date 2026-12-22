@@ -143,6 +143,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                     .put("focusLiveId", HomeViewModel.instance?.focusedLiveId ?: "")
                     .put("pendingLiveId", HomeViewModel.instance?.pendingLiveSourceId ?: "")
                     .put("readyLiveId", if (HomeViewModel.instance?.liveActuallyPlaying == true) HomeViewModel.instance?.currentLiveSourceId ?: "" else "")
+                    .put("liveLoading", HomeViewModel.instance?.liveLoading == true)
                 )
                 // 手机端「更多」: 默认把内容回到页面里显示, 带 download=1 才作为附件下载。
                 // 这两种是同一份文本, 区别只在响应头 —— 页面里看和存到手机上下载目录各走一条。
@@ -940,6 +941,8 @@ class PhoneServer private constructor(private val context: Context, private val 
             .put("playingLiveId", if (HomeViewModel.instance?.livePlaying == true) HomeViewModel.instance?.currentLiveSourceId ?: "" else "")
             // 刚选中、还在等新流开播提交的源; 非空表示正在切源, 手机端切换期间不重新挂载/起流旧路。
             .put("pendingLiveId", HomeViewModel.instance?.pendingLiveSourceId ?: "")
+            // 预览遮罩加载中(蓝胶囊)真实亮灭; 与待挂起目标解耦, 冷启动/切源/缓冲期都为真, 供 H5 加载角标对齐触发时机。
+            .put("liveLoading", HomeViewModel.instance?.liveLoading == true)
             // 真正出帧在播的源: 新流开播成功(onSwitched)且在播才给 current; 手机端等这一路就绪后再加载, 不在电视 pending 起流期抢跑新源。
             .put("readyLiveId", if (HomeViewModel.instance?.liveActuallyPlaying == true) HomeViewModel.instance?.currentLiveSourceId ?: "" else "")
             // 电视直给模式: 仅在当前在播源一致时, 把电视探速排好的有序候选流下发给手机端。

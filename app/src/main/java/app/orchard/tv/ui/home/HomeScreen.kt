@@ -1429,7 +1429,7 @@ fun HomeScreen(
                         null
                     },
                     onReadyChange = { liveReadyState.value = it },
-                    onLoadingChange = { liveLoadingState.value = it },
+                    onLoadingChange = { liveLoadingState.value = it; vm.liveLoading = it },
                     onStatusRefresh = { vm.checkLiveStatuses(); liveStatusTickState.value++ },
                     onSwitched = { vm.commitPendingLiveSource() },
                     onRevertFail = {

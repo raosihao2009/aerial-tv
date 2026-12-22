@@ -4219,6 +4219,8 @@ function renderLive() {
   const readyId = state.readyLiveId || '';
   // 有待开播的新源且还没就绪提交: 处于切源加载期。此阶段保留手机旧路, 不解析/起流新源, 等电视端出帧后再切。
   const switching = !!(pendingId && pendingId !== readyId);
+  // 预览遮罩加载中(电视端右上蓝胶囊)真实亮灭: 冷启动/切源/缓冲期都为真。加载角标跟随此态, 不靠 pending/ready 差值判定时机。
+  const loadingActive = !!state.liveLoading;
   // 起播目标只认 TV 原生已出帧在播(ready): 手机端预览气泡跟随电视真正在看的那一路。
   // readyId 空说明电视端已回桌面/未开播, 不再退到焦点源或上次选中源兜底起流, 避免旧房间画面残留。
   const selectedId = state.selectedLiveId || '';
@@ -4280,7 +4282,7 @@ function renderLive() {
       }
     }
     const lb = oldStage.querySelector('.load-badge');
-    if (lb) lb.style.display = switching ? '' : 'none';
+    if (lb) lb.style.display = loadingActive ? '' : 'none';
     const frameU = liveFrameUrl(playingSrc);
     const iconU = liveIconUrl(playingSrc);
     const pimg = oldStage.querySelector('.stage-poster img');
@@ -4337,7 +4339,7 @@ function renderLive() {
     };
     // 切源加载期(对应电视端右上蓝胶囊): 大预览卡挂黄底黑字「加载中」角标, 就绪提交后撤掉。
     const loadBadge = el('span', 'lbadge loading load-badge'); loadBadge.textContent = '加载中';
-    const paintLoadBadge = () => { loadBadge.style.display = switching ? '' : 'none'; };
+    const paintLoadBadge = () => { loadBadge.style.display = loadingActive ? '' : 'none'; };
     paintLoadBadge();
     const headMeta = el('span', 'live-meta');
     headMeta.append(leaveBtn, loadBadge, stageName);
@@ -4622,7 +4624,7 @@ function renderLive() {
     // 状态角标: 加载中=黄黑字, 当前在看=蓝「直播中」, 已开播=绿「已开播」, 未开播=红「未开播」; 非 B 站流/未知状态不标。
     const focused = gridFocusId === s.id;
     const watching = gridReadyId === s.id;
-    const loading = gridPendingId === s.id;
+    const loading = loadingActive && (s.id === gridPendingId || s.id === gridReadyId);
     if (focused) tile.classList.add('focused');
     if (loading || (s.bili !== false && s.status !== 0)) {
       let bcls, btxt;
@@ -4802,7 +4804,7 @@ function liveSheet(s) {
     const paintBadge = () => {
       if (!badge) return;
       const watching = state && state.readyLiveId === s.id;
-      const loading = !!(state && state.pendingLiveId && state.pendingLiveId === s.id);
+      const loading = !!state.liveLoading && (state.pendingLiveId === s.id || state.readyLiveId === s.id);
       const cls = loading ? 'loading' : s.status === 2 ? 'off' : watching ? 'live' : 'onair';
       const txt = loading ? '加载中' : s.status === 2 ? t('live_off') : watching ? t('live_on') : t('live_onair');
       badge.className = 'live-badge ' + cls;
@@ -7548,14 +7550,14 @@ function syncFocusClasses() {
     liveLog('live-focus', `sync live=${liveKey} focus=${liveFocus} pending=${livePending} app=${appKey}`);
   }
 }
-let lastFocusAppKey = '', lastFocusLiveId = '', lastReadyLiveId = '', lastPendingLiveId = '';
+let lastFocusAppKey = '', lastFocusLiveId = '', lastReadyLiveId = '', lastPendingLiveId = '', lastLiveLoading = false;
 async function pollFocusKeys() {
   try {
     const f = await api('api/focus-keys');
-    const ak = f.focusAppKey || '', lk = f.focusLiveId || '', rk = f.readyLiveId || '', pk = f.pendingLiveId || '';
-    if (ak === lastFocusAppKey && lk === lastFocusLiveId && rk === lastReadyLiveId && pk === lastPendingLiveId) return;
-    lastFocusAppKey = ak; lastFocusLiveId = lk; lastReadyLiveId = rk; lastPendingLiveId = pk;
-    if (state) { state.focusAppKey = ak; state.focusLiveId = lk; state.readyLiveId = rk; state.pendingLiveId = pk; }
+    const ak = f.focusAppKey || '', lk = f.focusLiveId || '', rk = f.readyLiveId || '', pk = f.pendingLiveId || '', ll = !!f.liveLoading;
+    if (ak === lastFocusAppKey && lk === lastFocusLiveId && rk === lastReadyLiveId && pk === lastPendingLiveId && ll === lastLiveLoading) return;
+    lastFocusAppKey = ak; lastFocusLiveId = lk; lastReadyLiveId = rk; lastPendingLiveId = pk; lastLiveLoading = ll;
+    if (state) { state.focusAppKey = ak; state.focusLiveId = lk; state.readyLiveId = rk; state.pendingLiveId = pk; state.liveLoading = ll; }
     liveLog('live-focus', `poll app=${ak} focus=${lk} pending=${pk} ready=${rk}`);
     syncFocusClasses();
     render();

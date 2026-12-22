@@ -233,6 +233,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     var livePlaying by mutableStateOf(false)
     /** player真正在播(由ChannelFocusPreview直接驱动, 不随焦点/菜单变化), 用于HOME键判断 */
     var liveActuallyPlaying by mutableStateOf(false)
+    /** 预览遮罩加载中(蓝胶囊), 由 ChannelFocusPreview 的 loading 态直接驱动; 透传 H5 供加载角标判定 */
+    var liveLoading by mutableStateOf(false)
     /** 控制中心是否从直播二级菜单打开(决定HOME关闭路径) */
     var ccFromLiveMenu by mutableStateOf(false)
     /**
