@@ -2737,6 +2737,8 @@ const sheetStack = [];
 const sheetTrace = [];
 let closeSource = 'program';
 let watchPolling = false;
+// 打开中的直播详情弹层需要随 state 轮询重绘角标/按钮; 关闭弹层时统一清掉定时器。
+let sheetRepaintFns = [];
 /* 顶部内嵌直播窗的元素 / video / hls 实例; 画面落在网页 DOM, 不再做原生悬浮叠加。 */
 let liveStageBox = null;
 let liveVideo = null;
@@ -3353,6 +3355,7 @@ function openSheet(build, cls) {
 }
 function closeSheet(src) {
   if (sheet.hidden || sheet.closing) return;
+  sheetRepaintFns.forEach(x => clearInterval(x.timer)); sheetRepaintFns = [];
   const prev = sheetStack.pop();
   // 路径后缀: revert=恢复上一层(直接换节点, 无下滑退出动画); dismiss=全关(走 .2s 过渡)。
   // 用户反馈"很快、没下滑动画"即命中 revert 或节点被直接替换, 据此区分。
@@ -4821,11 +4824,12 @@ function liveSheet(s) {
     // 未填直播地址的卡片不显示观看按钮(详情里仍可改名、换图标、填地址);
     // 有地址时按 正在看 > 全局未进场 > 单卡未开播 > 可观看 出按钮。
     const noUrl = !s.url || !String(s.url).trim();
+    let paintWatch = () => {};
     if (!noUrl) {
       const watchCard = el('div', 'list pcard');
       const watchBtn = el('button', 'pact soft', '');
       watchBtn.type = 'button';
-      const paintWatch = () => {
+      paintWatch = () => {
         const playing = state && state.playingLiveId === s.id;
         if (s.hidden) { watchBtn.textContent = t('watch_hidden'); watchBtn.disabled = true; }
         else if (playing) { watchBtn.textContent = t('watch_watching'); watchBtn.disabled = true; }
@@ -4856,6 +4860,13 @@ function liveSheet(s) {
       };
       watchCard.appendChild(watchBtn); body.appendChild(watchCard);
     }
+
+    // 详情弹层打开期间轻量轮询 state: 角标/按钮随切源/缓冲实时刷新, 不再停在打开那一刻的状态; 关弹层时统一清定时器。
+    const repaint = () => { paintBadge(); paintWatch(); };
+    const repTimer = setInterval(async () => {
+      try { const st = await api('api/state'); take(st); repaint(); } catch (e) {}
+    }, 1500);
+    sheetRepaintFns.push({ fn: repaint, timer: repTimer });
 
     // 卡片名称: 标题 + 说明 + 输入框(右边一颗保存按钮)。
     const nm = el('div', 'list pcard'); body.appendChild(nm);
