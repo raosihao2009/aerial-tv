@@ -213,7 +213,7 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                 when (entry.mode) {
                     5 -> FixedDm(entry, trackTop = true, availH = availH)
                     4 -> FixedDm(entry, trackTop = false, availH = availH)
-                    else -> RollingDm(entry, containerW, rollTrackH, rollTracks) { id ->
+                    else -> RollingDm(entry, containerW, availH, rollTrackH, rollTracks) { id ->
                         entries.removeAll { it.id == id }
                     }
                 }
@@ -227,6 +227,7 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
 private fun RollingDm(
     entry: DmEntry,
     containerW: Float,
+    availH: Float,
     trackHpx: Float,
     rollTracks: Int,
     onDone: (Long) -> Unit,
@@ -240,6 +241,10 @@ private fun RollingDm(
     val trackYPx = track * trackHpx
     var textW by remember { mutableStateOf(0f) }
     val anim = remember(entry.id) { Animatable(0f) }
+    // 几何诊断: 前几条 + 每 20 条打一次轨道号/轨高/纵向偏移/容器与可用高/密度, 对照"只显一行"是轨高压扁、位移失效还是满轨叠压。
+    if (entry.id <= 3 || entry.id % 20L == 0L) {
+        DiagLog.i("弹幕滚动几何: id=${entry.id} track=$track 轨高=${trackHpx.toInt()}px Y=${trackYPx.toInt()}px 可用H=${availH.toInt()} density=${"%.2f".format(density.density)} fs=$fontSize")
+    }
     // 字宽 measure 出来后再启动横穿: 否则终点按 0 宽度算, 文字会贴在边缘停住。
     LaunchedEffect(entry.id, textW) {
         if (textW <= 0f) return@LaunchedEffect
