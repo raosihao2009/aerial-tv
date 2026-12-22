@@ -90,7 +90,6 @@ import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.GlyphIcon
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.IntSize
 
@@ -643,24 +642,28 @@ fun LiveSourceMenu(
                         }
                     }
                 }
+                val isLoadingBadge = loading && loadingId != null && source.id == loadingId
                 val artState = androidx.compose.runtime.produceState<app.orchard.tv.apps.TileArt?>(
-                    initialValue = fallback.art, baseBmpState.value, source.liveStatus, source.id == currentId
+                    initialValue = fallback.art, baseBmpState.value, source.liveStatus, source.id == currentId, isLoadingBadge
                 ) {
                     val statusText = when {
+                        isLoadingBadge -> "加载中"
                         source.liveStatus == 2 -> "未开播"
                         source.id == currentId -> "直播中"
                         source.liveStatus == 1 -> "已开播"
                         else -> null
                     }
                     val statusColor = when {
+                        isLoadingBadge -> 0xFFFFD60A.toInt()
                         source.liveStatus == 2 -> 0xFFFF3B30.toInt()
                         source.id == currentId -> 0xFF007AFF.toInt()
                         source.liveStatus == 1 -> 0xFF34C759.toInt()
                         else -> 0
                     }
+                    val statusTextColor = if (isLoadingBadge) 0xFF000000.toInt() else android.graphics.Color.WHITE
                     value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                         val (top, bottom) = liveColors[source.colorIndex % liveColors.size]
-                        runCatching { TileArtFactory.bitmapTileFromBitmap(context, baseBmpState.value, top, bottom, statusText, statusColor) }.getOrNull() ?: fallback.art
+                        runCatching { TileArtFactory.bitmapTileFromBitmap(context, baseBmpState.value, top, bottom, statusText, statusColor, statusTextColor) }.getOrNull() ?: fallback.art
                     }
                 }
                 val app = remember(fallback, artState.value) { fallback.copy(art = artState.value ?: fallback.art) }
@@ -758,18 +761,6 @@ fun LiveSourceMenu(
                         showName = if (AerialSettings.homePlate) showAllNames else showAllNames || focusedId == source.id,
                         nameOnPlate = AerialSettings.homePlate,
                     )
-                    if (loading && loadingId != null && source.id == loadingId) {
-                        Box(
-                            Modifier.align(Alignment.TopEnd).padding(8.dp)
-                                .background(Color(0xFFFFD60A), RoundedCornerShape(999.dp))
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            BasicText(
-                                "加载中",
-                                style = TextStyle(color = Color(0xFF000000), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                            )
-                        }
-                    }
                 }
                 }
             }

@@ -252,7 +252,7 @@ object TileArtFactory {
         return bitmapTileFromBitmap(ctx, bmp, top, bottom)
     }
 
-    fun bitmapTileFromBitmap(ctx: android.content.Context, bmp: android.graphics.Bitmap?, top: Int, bottom: Int, statusText: String? = null, statusColor: Int = 0): TileArt {
+    fun bitmapTileFromBitmap(ctx: android.content.Context, bmp: android.graphics.Bitmap?, top: Int, bottom: Int, statusText: String? = null, statusColor: Int = 0, statusTextColor: Int = android.graphics.Color.WHITE): TileArt {
         val back = createBitmap(W, H)
         Canvas(back).apply {
             if (bmp != null) {
@@ -279,7 +279,7 @@ object TileArtFactory {
             }
             // 把状态标签直接画到位图上
             if (statusText != null && statusColor != 0) {
-                val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; textSize = H * 0.12f; isFakeBoldText = true }
+                val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = statusTextColor; textSize = H * 0.12f; isFakeBoldText = true }
                 val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = statusColor }
                 val tw = textPaint.measureText(statusText)
                 val th = textPaint.descent() - textPaint.ascent()
