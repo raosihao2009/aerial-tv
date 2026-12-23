@@ -1068,7 +1068,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1613;
+const PAGE_VER = 1614;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2790,6 +2790,7 @@ const Danmaku = {
   received: 0,
   blocked: 0,
   dedup: 0,
+  outside: 0,
   reconnectTimer: null,
   summaryTimer: null,
   // 连接序号: attach/detach/换房时递增, 旧 ws 在途消息与异步解压完成后据此丢弃, 不混入当前房。
@@ -2889,7 +2890,7 @@ const Danmaku = {
     const mySeq = this.seq;
     this.summaryTimer = setInterval(() => {
       if (this.seq !== mySeq) return;
-      reportFeDiag('dm-summary', `收到=${this.received} 上屏=${this.added} 去重=${this.dedup} 屏蔽=${this.blocked} 在屏=${this.layer ? this.layer.children.length : 0}`);
+      reportFeDiag('dm-summary', `收到=${this.received} 上屏=${this.added} 去重=${this.dedup} 屏蔽=${this.blocked} 越界=${this.outside} 在屏=${this.layer ? this.layer.children.length : 0}`);
     }, 5000);
   },
   // 断线/报错 5s 后重连, 对齐原生端重连口径; 换房/ detach/关闭弹幕时 seq 翻转或 enabled=false, 重连自动放弃。
@@ -2974,18 +2975,22 @@ const Danmaku = {
     item.style.fontSize = fsPx + 'px';
     item.style.opacity = dmOpacity();
     item.style.color = '#' + (m.color >>> 0).toString(16).padStart(6, '0');
-    const availH = layer.clientHeight * dmAreaFraction();
-    // 轨高固定为字号行盒(1.3 倍, 不随可用区压扁); 轨数按可用区高能容几条行盒动态取, 上限 8。
-    // 对齐 B站/西瓜: 滚动区从顶部向下排, 底部固定贴底, 区域底部留白。
-    const lineH = Math.max(fsPx, Math.round(fsPx * 1.3));
-    const rollCount = Math.max(1, Math.min(8, Math.floor(availH / lineH)));
-    const n = m.mode === 5 ? 2 : m.mode === 4 ? 2 : rollCount;
+    const availH = layer.clientHeight / 5 * dmAreaParts();
+    // 槽位按中字 100% 基准行盒排布(不随本条字号放大压扁); 轨数=可用区高能容几条基准行盒, 上限 10,
+    // 火爆直播间全区域要能铺满多行。本条字号偏大在槽内居中, 不按自身行盒误滤后半轨。
+    const baseFsPx = dmFontPx(25, layer.clientHeight);
+    const baseLineH = Math.max(baseFsPx, Math.round(baseFsPx * 1.3));
+    const rollCount = Math.max(1, Math.min(10, Math.floor(availH / baseLineH)));
+    // 固定弹幕(顶5/底4)每条占独立轨, 预留 4 槽; 不受分区影响。
+    const n = m.mode === 5 || m.mode === 4 ? 4 : rollCount;
     const track = this.freeTrack(m.mode, n);
-    const rowH = lineH;
+    const rowH = baseLineH;
     const trackH = layer.clientHeight;
     const top = m.mode === 5 ? 10 + track * rowH
       : m.mode === 4 ? trackH - (track + 1) * rowH
       : track * rowH;
+    // 滚动槽位跨可用区底边(落在可用/不可用分区之间)整条不上屏; 固定弹幕不受分区限制。
+    if (m.mode !== 5 && m.mode !== 4 && top + rowH > availH + 0.5) { this.outside++; return; }
     item.style.top = top + 'px';
     // 几何诊断: 固定弹幕每条都打(顶/底定位是否贴边), 滚动前 6 条对照轨号/行高/可用高, 区分"固定误归滚动轨"还是"定位偏移"。
     if (m.mode === 5 || m.mode === 4 || this.added <= 6) {
@@ -3025,11 +3030,14 @@ const Danmaku = {
     const fixed = mode === 5 || mode === 4;
     // 固定条停留 5s 出屏; 滚动先按整条横穿占位, measure 字宽后按领先窗回填(见 addDanmaku)。
     const releaseAt = now + (fixed ? 5000 : dmDuration());
-    // 挑最早释放的轨: 多条同时在屏时优先分散到最空的轨, 不总堆第一行。
-    let best = 0, bestFree = Infinity;
+    // 优先挑已释放的空闲轨复用, 不在仍在屏的轨上叠压; 全部忙时才退回最早释放轨兜底。
+    let idle = -1, idleFree = Infinity, busy = 0, busyFree = Infinity;
     for (let i = 0; i < n; i++) {
-      if ((free[i] || 0) < bestFree) { bestFree = free[i]; best = i; }
+      const f = free[i] || 0;
+      if (f <= now) { if (f < idleFree) { idleFree = f; idle = i; } }
+      else if (f < busyFree) { busyFree = f; busy = i; }
     }
+    const best = idle >= 0 ? idle : busy;
     free[best] = releaseAt;
     return best;
   },
@@ -3060,10 +3068,9 @@ function dmDuration() {
 function dmFontPx(biliSize, stageH) {
   const pct = dmPrefInt('danmakuFont', 100);
   const fs = Number(biliSize) || 25;
-  // 手机端按自身舞台高定中字基准(字高约舞台高 8.8%), 不再套电视 1080/18sp 口径再打 0.62 折——
-  // 原先二次压缩后 120% 字号还不及 B 站客户端 100%。舞台高兜底 173, 全屏放大时封顶 22px。
+  // 100% 中字取一个分区高的 1/3(partH = H/5, 即 H/15), 与电视端同口径; 舞台高兜底 173, 封顶 22px。
   const h = stageH || 173;
-  const base = h * 0.088;
+  const base = h / 5 / 3;
   const px = base * (fs / 25) * pct / 100;
   return Math.max(8, Math.min(22, Math.round(px)));
 }
@@ -3071,9 +3078,13 @@ function dmOpacity() {
   const pct = dmPrefInt('danmakuOpacity', 80);
   return Math.max(0.2, Math.min(1, pct / 100));
 }
+// 显示区域档位 → 累计分区数: 10→1, 25→2, 50→3, 75→4, 100→5(自上而下)。
+function dmAreaParts() {
+  const a = dmPrefInt('danmakuArea', 25);
+  return a <= 10 ? 1 : a <= 25 ? 2 : a <= 50 ? 3 : a <= 75 ? 4 : 5;
+}
 function dmAreaFraction() {
-  const a = dmPrefInt('danmakuArea', 25) / 100;
-  return Math.max(0.1, Math.min(1, a));
+  return dmAreaParts() / 5;
 }
 function dmPostSetting(key, value) {
   const fd = new URLSearchParams({ key: key, value: value, on: value === '1' ? '1' : '0' });

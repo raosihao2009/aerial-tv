@@ -498,14 +498,14 @@ fun HomeScreen(
     // 卡片上下文菜单 / 文件夹: 从卡片上打开的二级小菜单, 背后顶部条仍按菜单前的状态保留可见
     // (控制中心胶囊本来就没隐), 弹幕组 / 壁纸声音不再被 overlay 布尔一并藏掉; 只是不可聚焦。
     val cardMenuOpen = overlay is Overlay.AppMenu || overlay is Overlay.Folder
-    val pillVisible = focusedRow < pillRowLimit &&
+    val pillVisible = kidsLock == null && focusedRow < pillRowLimit &&
         !(channelPreviewVisible && vm.uiHidden && focusedPkg in AerialSettings.liveAppPackages)
     val homeDmSource = remember(vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
         vm.liveSources.firstOrNull { it.id == (vm.pendingLiveSourceId ?: vm.currentLiveSourceId) }
     }
     // 壁纸声音按钮: 仅纯壁纸桌面显示; 屏保、直播预览(聚焦直播卡起流全程)、任一浮层(个性化及其子页)
     // 一律隐藏。显隐口径与控制中心胶囊(pillVisible)对齐: 翻到第二排/沉浸隐藏/预览压盖时两者一起淡出。
-    val wallpaperSoundVisible = (overlay == Overlay.None || cardMenuOpen) && !vm.screensaverVisible && !channelPreviewVisible && Wallpapers.moves() && pillVisible
+    val wallpaperSoundVisible = kidsLock == null && (overlay == Overlay.None || cardMenuOpen) && !vm.screensaverVisible && !channelPreviewVisible && Wallpapers.moves() && pillVisible
     val dmVisible = (overlay == Overlay.None || cardMenuOpen) && channelPreviewVisible &&
         focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden
     // 顶部条首个焦点: 按可见性取最左按钮 —— B站直播卡落最左弹幕开关; 纯壁纸态落壁纸声音胶囊;
@@ -2036,7 +2036,8 @@ fun HomeScreen(
                 }
                 // 屏保态右上角不显示控制中心胶囊(角标时钟 CornerClock 保留), 避免屏保画面上还压着可点按钮;
                 // 条件摘除后胶囊不进焦点树, 退出/恢复屏保时随组合重新挂载。
-                if (!vm.screensaverVisible) {
+                // 儿童/长辈锁定态同样摘除胶囊与壁纸声音, 焦点只落在锁屏核心交互按钮上。
+                if (!vm.screensaverVisible && kidsLock == null) {
                 StatusPill(
                     now = now,
                     network = { vm.network },

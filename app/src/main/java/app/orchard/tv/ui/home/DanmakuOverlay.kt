@@ -58,9 +58,11 @@ private data class DmEntry(
 )
 
 // 滚动轨分配容量上限; 实际轨数按可用区高能容几条行盒动态取(对齐 B站/西瓜: 区域从顶向下, 轨高固定不压扁)。
-private const val ROLL_TRACKS = 8
-private const val TOP_TRACKS = 2
-private const val BOTTOM_TRACKS = 2
+// 上限 10: 春晚量级火爆直播间全区域要能铺满多行, 不被常数压成一两行。
+private const val ROLL_TRACKS = 10
+// 固定弹幕每条占独立轨(不叠压); 预留 4 槽, 超出才退回最早释放轨。
+private const val TOP_TRACKS = 4
+private const val BOTTOM_TRACKS = 4
 private const val TOP_ROW = 10
 
 /**
@@ -200,18 +202,18 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
         val containerW = constraints.maxWidth.toFloat()
         val containerH = constraints.maxHeight.toFloat()
         val dmDensity = LocalDensity.current
-        // 显示区域: 弹幕只在纵向占比 area/100 的范围内排布轨道(从顶部向下, 对齐 B站/西瓜播放器)。
-        val areaFraction = (AerialSettings.danmakuArea / 100f).coerceIn(0.1f, 1f)
-        val availH = containerH * areaFraction
-        // 行盒基准(中字 18sp ×1.3 行高); 轨高固定为行盒, 不随可用区压扁, 避免区域小的时候字被挤成一行。
-        val baseFs = fontSizeSp(25, AerialSettings.danmakuFont)
-        val linePx = with(dmDensity) { dmLineHeightSp(baseFs).sp.toPx() }
-        // 轨数 = 可用区高能容的整行盒数, 夹在 1~ROLL_TRACKS; 区域大能多排几行, 区域小则少几行而不是压窄每行。
+        // 显示区域: 纵向均分 5 分区, 档位累计 n 个分区(自上而下); 滚动轨只在可用区内排, 跨底边的行盒整条不上屏。
+        val parts = areaPartitions(AerialSettings.danmakuArea)
+        val availH = availBottomPx(containerH, AerialSettings.danmakuArea)
+        // 字号基准: 一个分区高的 1/3; 行盒 1.3 倍; 轨高固定行盒, 不随可用区压扁。
+        val baseFsPx = fontSizePx(25, AerialSettings.danmakuFont, containerH)
+        val linePx = dmLineHeightPx(baseFsPx)
+        // 轨数 = 可用区高能容的整行盒数, 夹在 1~ROLL_TRACKS; 末条行盒整体落在可用区内才计入。
         val rollTracks = (availH / linePx).toInt().coerceIn(1, ROLL_TRACKS)
         val rollRowDp = with(dmDensity) { linePx.toDp() }
         val fixedRowDp = with(dmDensity) { linePx.toDp() }
         rollTrackCountRef.intValue = rollTracks
-        DiagLog.i("弹幕渲染: 容器W=${containerW.toInt()} 容器H=${containerH.toInt()} density=${"%.2f".format(dmDensity.density)} 可用H=${availH.toInt()} 滚动轨数=$rollTracks 行盒=${linePx.toInt()}px")
+        DiagLog.i("弹幕渲染: 容器W=${containerW.toInt()} 容器H=${containerH.toInt()} 分区=$parts 可用H=${availH.toInt()} 滚动轨数=$rollTracks 行盒=${linePx.toInt()}px")
         // 按轨分组: 纵向位置全部交给 Column 槽位流决定, 不再用 offset 纵向位移。
         // 部分 TV 固件 offset 的 y 偏移不介入布局摆放(盒 top 恒 0), 多轨叠在同一行, 顶/底固定轨
         // 也被压在顶部显不出来; 槽位由布局测量摆放, 固件无关。
@@ -231,15 +233,16 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                 ) {
                     rollEntries.filter { it.track == t }.forEach { e ->
                         key(e.id) {
-                            RollingDm(e, containerW, availH, linePx, rollTracks) { id ->
-                                entries.removeAll { it.id == id }
-                            }
+                            RollingDm(e, containerW, containerH, availH, linePx, rollTracks,
+                                onDone = { id -> entries.removeAll { it.id == id } },
+                                onTrackFree = { tr, releaseAt -> rollFreeAt[tr] = releaseAt }
+                            )
                         }
                     }
                 }
             }
         }
-        // 顶部固定: 贴容器顶(留 TOP_ROW 前导, 对齐 H5), 2 槽, 槽高收口到行盒。
+        // 顶部固定: 贴容器顶(留 TOP_ROW 前导, 对齐 H5), 独立轨不叠压, 从上至下排。
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(top = TOP_ROW.dp)) {
             for (t in 0 until TOP_TRACKS) {
                 Box(
@@ -254,7 +257,7 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                 }
             }
         }
-        // 底部固定: 贴容器底, 2 槽, 槽高收口到行盒。
+        // 底部固定: 贴容器底, 独立轨不叠压, 从下至上排。
         Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
             for (t in 0 until BOTTOM_TRACKS) {
                 Box(
@@ -277,23 +280,28 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
 private fun RollingDm(
     entry: DmEntry,
     containerW: Float,
+    containerH: Float,
     availH: Float,
     trackHpx: Float,
     rollTracks: Int,
     onDone: (Long) -> Unit,
+    onTrackFree: (Int, Long) -> Unit,
 ) {
     val density = LocalDensity.current
     val speed = AerialSettings.danmakuSpeed
-    val fontSize = fontSizeSp(entry.fontSize, AerialSettings.danmakuFont)
+    val fontSize = fontSizePx(entry.fontSize, AerialSettings.danmakuFont, containerH)
     val alpha = opacityAlpha(AerialSettings.danmakuOpacity)
     val track = entry.track.coerceIn(0, rollTracks - 1)
     // 滚动弹幕顶边对齐可用区 0(与 H5 一致, 不再加顶部前导偏移), 避免整条轨道被下挤一排。
     val trackYPx = track * trackHpx
+    // 槽位(基准行盒)整体落在可用区内才显示; 单条字号偏大时在槽内垂直居中, 不按自身行盒把后半轨整条误滤,
+    // 避免火爆直播间可用区后半段被大字号判成越界、只剩前几行。
+    val inBounds = trackYPx + trackHpx <= availH + 0.5f
     var textW by remember { mutableStateOf(0f) }
     val anim = remember(entry.id) { Animatable(0f) }
     // 几何诊断: 前 10 条 + 每 10 条打一次轨道号/轨高/纵向偏移/容器与可用高/密度, 对照"只显一行"是轨高压扁、位移失效还是满轨叠压。
     if (entry.id <= 10 || entry.id % 10L == 0L) {
-        DiagLog.i("弹幕滚动几何: id=${entry.id} track=$track 轨高=${trackHpx.toInt()}px Y=${trackYPx.toInt()}px 可用H=${availH.toInt()} density=${"%.2f".format(density.density)} fs=$fontSize")
+        DiagLog.i("弹幕滚动几何: id=${entry.id} track=$track 轨高=${trackHpx.toInt()}px Y=${trackYPx.toInt()}px 可用H=${availH.toInt()} density=${"%.2f".format(density.density)} fsPx=${fontSize.toInt()}")
     }
     // 字宽 measure 出来后再启动横穿: 否则终点按 0 宽度算, 文字会贴在边缘停住。
     LaunchedEffect(entry.id, textW) {
@@ -302,6 +310,10 @@ private fun RollingDm(
         val baseDur = speedDuration(speed)
         // 横穿距离 = 容器宽 + 字宽; 长文字按比例延长时长, 避免被固定速度拉快后半截贴边挤出。
         val dur = (baseDur * (containerW + textW) / containerW).toInt().coerceAtLeast(baseDur)
+        // 同轨错峰复用: 车头走过(字宽 + 安全间距)对应距离后即让出同轨, 短弹幕很快放回; 长字占整轨自然占满。
+        val gapPx = 40f
+        val lead = dur * (textW + gapPx) / (containerW + textW)
+        onTrackFree(track, System.nanoTime() + (lead * 1_000_000).toLong())
         // 单次横穿: 从右屏外滚到左屏外, 结束即由条目清理移除; 不再循环重复(循环会被看成同一条刷两遍)。
         // 滚动弹幕统一右→左, 对齐 BT 主观感(不再按 mode=4 做反向)。
         anim.animateTo(1f, tween(dur, easing = LinearEasing))
@@ -322,14 +334,14 @@ private fun RollingDm(
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        BasicText(
+        if (inBounds) BasicText(
             entry.text,
             style = TextStyle(
                 color = dmColor(entry.color),
-                fontSize = fontSize.sp,
+                fontSize = with(density) { (fontSize / density.density).sp },
                 fontWeight = FontWeight.Medium,
                 // 行盒必须高于字号: 中文 descent 占约 0.2em, 行高压到 1.0 倍字号会把下半截裁掉。
-                lineHeight = dmLineHeightSp(fontSize).sp,
+                lineHeight = with(density) { (dmLineHeightPx(fontSize) / density.density).sp },
                 shadow = dmShadow(),
             ),
             onTextLayout = {
@@ -344,10 +356,10 @@ private fun RollingDm(
 @Composable
 private fun FixedDm(entry: DmEntry, trackTop: Boolean, containerH: Float) {
     val density = LocalDensity.current
-    val fontSize = fontSizeSp(entry.fontSize, AerialSettings.danmakuFont)
+    val fontSize = fontSizePx(entry.fontSize, AerialSettings.danmakuFont, containerH)
     val alpha = opacityAlpha(AerialSettings.danmakuOpacity)
     // 固定轨轨高=行盒(不随可用区压扁); 顶部贴顶留前导, 底部贴容器底。
-    val rowH = with(density) { dmLineHeightSp(fontSize).sp.toPx() }
+    val rowH = dmLineHeightPx(fontSize)
     val trackYPx = with(density) {
         val top = TOP_ROW.dp.toPx()
         if (trackTop) top + entry.track * rowH
@@ -369,9 +381,9 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, containerH: Float) {
             entry.text,
             style = TextStyle(
                 color = dmColor(entry.color),
-                fontSize = fontSize.sp,
+                fontSize = with(density) { (fontSize / density.density).sp },
                 fontWeight = FontWeight.Medium,
-                lineHeight = dmLineHeightSp(fontSize).sp,
+                lineHeight = with(density) { (dmLineHeightPx(fontSize) / density.density).sp },
                 shadow = dmShadow(),
             ),
         )
@@ -380,12 +392,31 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, containerH: Float) {
 
 // ---- 偏好档位映射 ----
 
-/** 弹幕 B 站字号档(px) 映射 sp: 25(中字) 对应基准 18sp, 再乘用户字号百分比 50~200。 */
-private fun fontSizeSp(biliSize: Int, pct: Int): Int =
-    (18 * (biliSize / 25f) * pct / 100f).roundToInt().coerceIn(9, 36)
+// 纵向均分 5 个分区; 档位 10/25/50/75/100 分别累计 1/2/3/4/5 个分区(自上而下)。
+private const val PARTITIONS = 5
 
-/** 行高: 字号 1.3 倍, 给中文 descent 留余量, 避免行盒把下半截裁掉。 */
-private fun dmLineHeightSp(fontSize: Int): Int = (fontSize * 1.3f).roundToInt()
+/** 字高基准: 100% 中字取一个分区高的 1/3(partH = H/5, 即 H/15), 随 B 站字号档/用户百分比缩放, 区间夹取。 */
+private fun fontSizePx(biliSize: Int, pct: Int, containerH: Float): Float {
+    val partH = containerH / PARTITIONS
+    val px = partH / 3f * (biliSize / 25f) * pct / 100f
+    return px.coerceIn(12f, 64f)
+}
+
+/** 行高(px): 字号 1.3 倍, 给中文 descent 留余量, 避免行盒把下半截裁掉。 */
+private fun dmLineHeightPx(fontPx: Float): Float = fontPx * 1.3f
+
+/** 显示区域档位 → 累计分区数: 10→1, 25→2, 50→3, 75→4, 100→5。 */
+private fun areaPartitions(area: Int): Int = when (area) {
+    10 -> 1
+    25 -> 2
+    50 -> 3
+    75 -> 4
+    else -> PARTITIONS
+}
+
+/** 可用区底边(px): 顶部起累计 n 个分区; 固定弹幕不受分区影响。 */
+private fun availBottomPx(containerH: Float, area: Int): Float =
+    containerH / PARTITIONS * areaPartitions(area)
 
 /** 不透明度百分比 20~100 → alpha。 */
 private fun opacityAlpha(pct: Int): Float = (pct / 100f).coerceIn(0.2f, 1f)
@@ -426,14 +457,18 @@ private fun isBlocked(mode: Int, color: Long, text: String): Boolean {
  * 快档早释放避免误占, 慢档晚释放避免同轨两条叠压。
  */
 private fun freeTrack(freeAt: LongArray, now: Long, releaseAt: Long, trackCount: Int): Int {
-    // 挑当前释放时间最早的轨: 多条同时在屏时优先分散到最空的轨, 不再总复用最小编号轨把弹幕都堆在第一行。
-    var best = 0; var bestFree = Long.MAX_VALUE
+    // 优先挑已释放的空闲轨(复用), 不在仍在屏的轨上叠压; 全部忙时才退回最早释放轨兜底。
+    var idle = -1; var idleFree = Long.MAX_VALUE
+    var busy = 0; var busyFree = Long.MAX_VALUE
     for (i in 0 until trackCount) {
-        if (freeAt[i] < bestFree) { bestFree = freeAt[i]; best = i }
+        val f = freeAt[i]
+        if (f <= now) { if (f < idleFree) { idleFree = f; idle = i } }
+        else if (f < busyFree) { busyFree = f; busy = i }
     }
+    val best = if (idle >= 0) idle else busy
     freeAt[best] = releaseAt
-    val idle = bestFree <= now
-    DiagLog.i("弹幕轨分配: ${if (idle) "空轨" else "满轨退回"}=$best 各轨ms=[${freeAt.joinToString(",") { (it / 1_000_000).toString() }}] nowMs=${now / 1_000_000}")
+    val reused = idle >= 0
+    DiagLog.i("弹幕轨分配: ${if (reused) "空轨复用" else "满轨退回"}=$best 各轨ms=[${freeAt.joinToString(",") { (it / 1_000_000).toString() }}] nowMs=${now / 1_000_000}")
     return best
 }
 

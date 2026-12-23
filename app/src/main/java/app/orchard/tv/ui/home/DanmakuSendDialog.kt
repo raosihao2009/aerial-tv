@@ -43,6 +43,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
@@ -94,14 +95,26 @@ fun DanmakuSendDialog(
     var focusTarget by remember { mutableStateOf(0) }
     val keyboard = LocalSoftwareKeyboardController.current
     val view = LocalView.current
-    // Compose 键盘控制器之外再走系统 IMM 兜底: 部分 TV 固件 keyboard.show() 不通, 直接对宿主
-    // View showSoftInput 拉起系统输入法; 两者都调, 互不干扰。
+    // Compose 键盘控制器之外再走系统 IMM 兜底: 部分 TV 固件 keyboard.show() 不通, 直接对当前
+    // 聚焦 View 调 showSoftInput 拉起系统输入法; 两者都调, 互不干扰。目标用 findFocus() —— 宿主根
+    // View 通常不聚焦, 对它 showSoftInput 会被系统拒掉。
     val showIme: () -> Unit = {
         keyboard?.show()
         runCatching {
             val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            view.post { imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT) }
+            val target = view.findFocus() ?: view
+            view.post {
+                val ok = imm.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
+                DiagLog.i("弹幕弹窗 showSoftInput: target=${target.javaClass.simpleName} ok=$ok")
+            }
         }.onFailure { DiagLog.i("弹幕弹窗 IMM 兜底异常: ${it.message}") }
+    }
+    // 遥控器左右键手动移动光标: TV IME 不把方向键喂给文本框, 默认走焦点搜索。dir=-1 左 / +1 右。
+    // 根预览层与输入框 onKeyEvent 两路都调它, 保证按键能移动光标(部分固件输入框节点收不到键)。
+    val moveCursor: (Int) -> Unit = { dir ->
+        val pos = (field.selection.end + dir).coerceIn(0, field.text.length)
+        field = field.copy(selection = TextRange(pos))
+        DiagLog.i("弹幕弹窗光标${if (dir < 0) "左" else "右"}移: 段=${field.selection.start}-${field.selection.end} 长度=${field.text.length}")
     }
     val dismiss: () -> Unit = { keyboard?.hide(); onDismiss() }
     BackHandler(enabled = visible, onBack = dismiss)
@@ -159,10 +172,28 @@ fun DanmakuSendDialog(
                             } else false
                         }
                         NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            if (focusTarget == 1) { runCatching { sendReq.requestFocus() }; true } else false
+                            when {
+                                focusTarget == 0 -> { moveCursor(1); true }
+                                focusTarget == 1 -> { runCatching { sendReq.requestFocus() }; true }
+                                else -> false
+                            }
                         }
                         NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
-                            if (focusTarget == 2) { runCatching { cancelReq.requestFocus() }; true } else false
+                            when {
+                                focusTarget == 0 -> { moveCursor(-1); true }
+                                focusTarget == 2 -> { runCatching { cancelReq.requestFocus() }; true }
+                                else -> false
+                            }
+                        }
+                        // 输入框持焦时按确认键调起系统输入法: 根预览兜底, 不依赖输入框节点收到键。
+                        NativeKeyEvent.KEYCODE_DPAD_CENTER,
+                        NativeKeyEvent.KEYCODE_ENTER,
+                        NativeKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                            if (focusTarget == 0) {
+                                imeAllowed = true
+                                DiagLog.i("弹幕弹窗 根预览 OK 调起 IME: keyboard=${keyboard != null}")
+                                showIme(); true
+                            } else false
                         }
                         else -> false
                     }
@@ -258,16 +289,8 @@ fun DanmakuSendDialog(
                                     runCatching { cancelReq.requestFocus() }; true
                                 }
                                 // 遥控器左右键手动移动光标: 电视 IME 不把方向键喂给文本框, 默认走焦点搜索。
-                                NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
-                                    val pos = (field.selection.end - 1).coerceAtLeast(0)
-                                    field = field.copy(selection = TextRange(pos))
-                                    DiagLog.i("弹幕弹窗光标左移: 段=${field.selection.start}-${field.selection.end} 长度=${field.text.length}"); true
-                                }
-                                NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                    val pos = (field.selection.end + 1).coerceAtMost(field.text.length)
-                                    field = field.copy(selection = TextRange(pos))
-                                    DiagLog.i("弹幕弹窗光标右移: 段=${field.selection.start}-${field.selection.end} 长度=${field.text.length}"); true
-                                }
+                                NativeKeyEvent.KEYCODE_DPAD_LEFT -> { moveCursor(-1); true }
+                                NativeKeyEvent.KEYCODE_DPAD_RIGHT -> { moveCursor(1); true }
                                 // 开窗已直接拉起 IME; 离开输入框再回来时按确认键(OK/回车)再次调起。
                                 NativeKeyEvent.KEYCODE_DPAD_CENTER,
                                 NativeKeyEvent.KEYCODE_ENTER,
@@ -285,6 +308,7 @@ fun DanmakuSendDialog(
                         .border(1.dp, if (inputFocused) Palette.Focus else Palette.Hairline, RoundedCornerShape(12.dp))
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     textStyle = TextStyle(color = Palette.Label, fontSize = 17.sp, fontWeight = FontWeight.Medium),
+                    cursorBrush = SolidColor(Color.White),
                     singleLine = true,
                 )
                 Spacer(Modifier.height(18.dp))
