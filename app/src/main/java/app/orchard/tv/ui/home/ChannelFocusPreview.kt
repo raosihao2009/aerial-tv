@@ -245,15 +245,27 @@ fun ChannelFocusPreview(
     suspend fun decodePoster(id: String): android.graphics.Bitmap? {
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { app.orchard.tv.apps.LiveAvatar.ensureBlur(context, id) }
+                .onFailure { DiagLog.i("直播预览: 垫图 ensureBlur 异常 id=$id 原因=${it.message}") }
             runCatching {
+                // 垫片图优先级对齐手机端 H5: 实时抓帧 > 房间封面 > 主播头像/图标模糊。
+                // 浅色系头像直接做衬底会显发白, 房间封面是横版海报, 铺满留边更贴合观感。
                 val snapshot = if (AerialSettings.surfaceViewRender) null
                 else app.orchard.tv.apps.LiveAvatar.frameFile(context, id).takeIf { it.exists() }
-                val file = snapshot ?: app.orchard.tv.apps.LiveAvatar.blurFile(context, id)
-                DiagLog.i("直播预览: 垫图 id=$id 来源=${if (snapshot != null) "快照" else "图标图"} 模糊=是")
-                // 图标模糊图本身已经是软的, 再 frost 一次无副作用; 快照必须 frost。
-                android.graphics.BitmapFactory.decodeFile(file.path)?.let { bmp ->
-                    if (snapshot != null) app.orchard.tv.wallpaper.Images.frost(bmp) else bmp
+                val cover = app.orchard.tv.apps.LiveAvatar.coverFile(context, id).takeIf { it.exists() }
+                val file = snapshot ?: cover ?: app.orchard.tv.apps.LiveAvatar.blurFile(context, id)
+                val src = when { snapshot != null -> "快照"; cover != null -> "封面"; else -> "图标图" }
+                if (!file.exists()) {
+                    DiagLog.i("直播预览: 垫图文件不存在 id=$id 来源=$src")
+                    return@runCatching null
                 }
+                val bmp = android.graphics.BitmapFactory.decodeFile(file.path)
+                if (bmp == null) {
+                    DiagLog.i("直播预览: 垫图解码为空 id=$id 来源=$src 大小=${file.length()}B")
+                    return@runCatching null
+                }
+                DiagLog.i("直播预览: 垫图 id=$id 来源=$src 尺寸=${bmp.width}x${bmp.height}")
+                // 头像模糊图本身已经是软的; 抓帧/封面必须 frost 一次才当衬底。
+                if (snapshot != null || cover != null) app.orchard.tv.wallpaper.Images.frost(bmp) else bmp
             }.getOrNull()
         }
     }
