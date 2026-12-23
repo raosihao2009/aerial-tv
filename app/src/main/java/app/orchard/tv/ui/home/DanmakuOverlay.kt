@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,7 +57,8 @@ private data class DmEntry(
     val ttlMs: Long,
 )
 
-private const val ROLL_TRACKS = 6
+// 滚动轨分配容量上限; 实际轨数按可用区高能容几条行盒动态取(对齐 B站/西瓜: 区域从顶向下, 轨高固定不压扁)。
+private const val ROLL_TRACKS = 8
 private const val TOP_TRACKS = 2
 private const val BOTTOM_TRACKS = 2
 private const val TOP_ROW = 10
@@ -82,6 +84,8 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
     val rollFreeAt = remember { LongArray(ROLL_TRACKS) }
     val topFreeAt = remember { LongArray(TOP_TRACKS) }
     val bottomFreeAt = remember { LongArray(BOTTOM_TRACKS) }
+    // 当前滚动轨数(按可用区动态算), 供收弹幕分配轨号时读取; 避免分配到不画的轨而丢弹幕。
+    val rollTrackCountRef = remember { mutableIntStateOf(ROLL_TRACKS) }
     val nextId = remember { mutableLongStateOf(1L) }
     var roomId by remember { mutableStateOf<Long?>(null) }
     // 收到弹幕累计计数, 周期汇总到诊断日志, 用来区分"链路没推弹幕"还是"推了但没渲染"。
@@ -137,7 +141,7 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                 // 不能比动画短, 否则滚到一半被定时清理掐掉。
                 else -> {
                     val dur = speedDuration(AerialSettings.danmakuSpeed)
-                    track = freeTrack(rollFreeAt, now, now + dur * 1_000_000L, ROLL_TRACKS)
+                    track = freeTrack(rollFreeAt, now, now + dur * 1_000_000L, rollTrackCountRef.intValue)
                     ttl = (dur * 2 + 2_000).toLong()
                 }
             }
@@ -196,23 +200,18 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
         val containerW = constraints.maxWidth.toFloat()
         val containerH = constraints.maxHeight.toFloat()
         val dmDensity = LocalDensity.current
-        LaunchedEffect(containerW, containerH) {
-            val areaFrac = (AerialSettings.danmakuArea / 100f).coerceIn(0.1f, 1f)
-            val avail = containerH * areaFrac
-            DiagLog.i("弹幕渲染: 容器W=${containerW.toInt()} 容器H=${containerH.toInt()} density=${"%.2f".format(dmDensity.density)} 可用H=${avail.toInt()} 滚动轨高=${(avail / ROLL_TRACKS).toInt()}px")
-        }
-        // 显示区域: 弹幕只在纵向占比 area/100 的范围内排布轨道。
+        // 显示区域: 弹幕只在纵向占比 area/100 的范围内排布轨道(从顶部向下, 对齐 B站/西瓜播放器)。
         val areaFraction = (AerialSettings.danmakuArea / 100f).coerceIn(0.1f, 1f)
         val availH = containerH * areaFraction
-        // 与 H5(手机端)同为 6 条滚动轨, 行高逐行对齐, 避免自适应轨数造成错位。
-        val rollTracks = ROLL_TRACKS
-        // 行盒基准(中字 18sp ×1.3 行高); 轨高收口到行盒、上限均分可用区, 避免可用区被拉高在轨上留白(对齐 H5)。
+        // 行盒基准(中字 18sp ×1.3 行高); 轨高固定为行盒, 不随可用区压扁, 避免区域小的时候字被挤成一行。
         val baseFs = fontSizeSp(25, AerialSettings.danmakuFont)
         val linePx = with(dmDensity) { dmLineHeightSp(baseFs).sp.toPx() }
-        val rollTrackH = minOf(availH / rollTracks, linePx)
-        val fixedTrackH = minOf(availH / TOP_TRACKS, linePx)
-        val rollRowDp = with(dmDensity) { rollTrackH.toDp() }
-        val fixedRowDp = with(dmDensity) { fixedTrackH.toDp() }
+        // 轨数 = 可用区高能容的整行盒数, 夹在 1~ROLL_TRACKS; 区域大能多排几行, 区域小则少几行而不是压窄每行。
+        val rollTracks = (availH / linePx).toInt().coerceIn(1, ROLL_TRACKS)
+        val rollRowDp = with(dmDensity) { linePx.toDp() }
+        val fixedRowDp = with(dmDensity) { linePx.toDp() }
+        rollTrackCountRef.intValue = rollTracks
+        DiagLog.i("弹幕渲染: 容器W=${containerW.toInt()} 容器H=${containerH.toInt()} density=${"%.2f".format(dmDensity.density)} 可用H=${availH.toInt()} 滚动轨数=$rollTracks 行盒=${linePx.toInt()}px")
         // 按轨分组: 纵向位置全部交给 Column 槽位流决定, 不再用 offset 纵向位移。
         // 部分 TV 固件 offset 的 y 偏移不介入布局摆放(盒 top 恒 0), 多轨叠在同一行, 顶/底固定轨
         // 也被压在顶部显不出来; 槽位由布局测量摆放, 固件无关。
@@ -220,19 +219,19 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
         val topEntries = entries.filter { it.mode == 5 }
         val bottomEntries = entries.filter { it.mode == 4 }
 
-        // 滚动轨: 6 槽, 槽高收口到行盒。显式顶对齐: 不继承父 Box 可能的居中对齐,
-        // 避免可用区被拉高时轨道组在画面垂直方向居中(area 小挤顶、area 大居中的错位)。
+        // 滚动轨: 轨数按可用区动态取, 槽高=行盒; 显式顶对齐(不继承父 Box 默认居中), 轨道组从画面顶部向下排,
+        // 区域底部留白, 不随 area 拉大而整体居中。
         Column(Modifier.fillMaxWidth().align(Alignment.TopStart)) {
-            for (t in 0 until ROLL_TRACKS) {
+            for (t in 0 until rollTracks) {
                 Box(
                     Modifier.fillMaxWidth().height(rollRowDp).onGloballyPositioned { c ->
-                        DiagLog.i("弹幕槽位: track=$t 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height}")
+                        DiagLog.i("弹幕槽位: track=$t 轨数=$rollTracks 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height}")
                     },
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     rollEntries.filter { it.track == t }.forEach { e ->
                         key(e.id) {
-                            RollingDm(e, containerW, availH, rollTrackH, rollTracks) { id ->
+                            RollingDm(e, containerW, availH, linePx, rollTracks) { id ->
                                 entries.removeAll { it.id == id }
                             }
                         }
@@ -250,7 +249,7 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                     contentAlignment = Alignment.Center,
                 ) {
                     topEntries.filter { it.track == t }.forEach { e ->
-                        key(e.id) { FixedDm(e, trackTop = true, containerH = containerH, availH = availH) }
+                        key(e.id) { FixedDm(e, trackTop = true, containerH = containerH) }
                     }
                 }
             }
@@ -265,7 +264,7 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                     contentAlignment = Alignment.Center,
                 ) {
                     bottomEntries.filter { it.track == t }.forEach { e ->
-                        key(e.id) { FixedDm(e, trackTop = false, containerH = containerH, availH = availH) }
+                        key(e.id) { FixedDm(e, trackTop = false, containerH = containerH) }
                     }
                 }
             }
@@ -343,12 +342,12 @@ private fun RollingDm(
 
 /** 顶部/底部固定弹幕: 停在对应轨道, 不滚动; 顶部贴容器顶, 底部贴容器底(不再落在可用区底)。 */
 @Composable
-private fun FixedDm(entry: DmEntry, trackTop: Boolean, containerH: Float, availH: Float) {
+private fun FixedDm(entry: DmEntry, trackTop: Boolean, containerH: Float) {
     val density = LocalDensity.current
     val fontSize = fontSizeSp(entry.fontSize, AerialSettings.danmakuFont)
     val alpha = opacityAlpha(AerialSettings.danmakuOpacity)
-    val trackCount = if (trackTop) TOP_TRACKS else BOTTOM_TRACKS
-    val rowH = availH / trackCount
+    // 固定轨轨高=行盒(不随可用区压扁); 顶部贴顶留前导, 底部贴容器底。
+    val rowH = with(density) { dmLineHeightSp(fontSize).sp.toPx() }
     val trackYPx = with(density) {
         val top = TOP_ROW.dp.toPx()
         if (trackTop) top + entry.track * rowH

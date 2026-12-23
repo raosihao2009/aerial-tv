@@ -1068,7 +1068,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1612;
+const PAGE_VER = 1613;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2974,11 +2974,14 @@ const Danmaku = {
     item.style.fontSize = fsPx + 'px';
     item.style.opacity = dmOpacity();
     item.style.color = '#' + (m.color >>> 0).toString(16).padStart(6, '0');
-    const track = this.freeTrack(m.mode);
     const availH = layer.clientHeight * dmAreaFraction();
-    const n = m.mode === 5 ? 2 : m.mode === 4 ? 2 : 6;
-    // 轨高贴合字号行盒(1.3 倍, 对齐原生), 不再把可用区高硬均分; 上限不超过均分轨高, 保证总高落在可用区里。
-    const rowH = Math.min(availH / n, Math.max(fsPx, Math.round(fsPx * 1.3)));
+    // 轨高固定为字号行盒(1.3 倍, 不随可用区压扁); 轨数按可用区高能容几条行盒动态取, 上限 8。
+    // 对齐 B站/西瓜: 滚动区从顶部向下排, 底部固定贴底, 区域底部留白。
+    const lineH = Math.max(fsPx, Math.round(fsPx * 1.3));
+    const rollCount = Math.max(1, Math.min(8, Math.floor(availH / lineH)));
+    const n = m.mode === 5 ? 2 : m.mode === 4 ? 2 : rollCount;
+    const track = this.freeTrack(m.mode, n);
+    const rowH = lineH;
     const trackH = layer.clientHeight;
     const top = m.mode === 5 ? 10 + track * rowH
       : m.mode === 4 ? trackH - (track + 1) * rowH
@@ -3011,11 +3014,11 @@ const Danmaku = {
       setTimeout(function () { item.remove(); }, 5000);
     }
   },
-  freeTrack(mode) {
+  freeTrack(mode, count) {
     // 顶(5)/底(4)/滚动三条占用链各自独立分桶: 原先顶底都按 n=2 共用同一桶, 轨号互相串用,
     // 多条固定弹幕会叠到同一行或方向错位。对齐原生 topFree/bottomFree/rollFree 三套数组。
     const key = mode === 5 ? 'top' : mode === 4 ? 'bottom' : 'roll';
-    const n = mode === 5 ? 2 : mode === 4 ? 2 : 6;
+    const n = count;
     if (!this.trackFree[key]) this.trackFree[key] = [];
     const free = this.trackFree[key];
     const now = Date.now();
