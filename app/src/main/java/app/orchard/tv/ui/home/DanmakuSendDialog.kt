@@ -1,6 +1,8 @@
 package app.orchard.tv.ui.home
 
 import android.view.KeyEvent as NativeKeyEvent
+import android.content.Context
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -42,6 +44,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -90,6 +93,16 @@ fun DanmakuSendDialog(
     // 当前持焦节点: 0 输入框 / 1 取消 / 2 发送。预览层按它手动转交, 不依赖焦点邻居链接。
     var focusTarget by remember { mutableStateOf(0) }
     val keyboard = LocalSoftwareKeyboardController.current
+    val view = LocalView.current
+    // Compose 键盘控制器之外再走系统 IMM 兜底: 部分 TV 固件 keyboard.show() 不通, 直接对宿主
+    // View showSoftInput 拉起系统输入法; 两者都调, 互不干扰。
+    val showIme: () -> Unit = {
+        keyboard?.show()
+        runCatching {
+            val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            view.post { imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT) }
+        }.onFailure { DiagLog.i("弹幕弹窗 IMM 兜底异常: ${it.message}") }
+    }
     val dismiss: () -> Unit = { keyboard?.hide(); onDismiss() }
     BackHandler(enabled = visible, onBack = dismiss)
 
@@ -105,7 +118,7 @@ fun DanmakuSendDialog(
             runCatching { focusRequester.requestFocus() }
             // 开窗直接拉起输入法: 焦点落到输入框后 show(); 之后若离开输入框再回来, 按确认键再次调起。
             imeAllowed = true
-            keyboard?.show()
+            showIme()
         }
     }
 
@@ -259,8 +272,9 @@ fun DanmakuSendDialog(
                                 NativeKeyEvent.KEYCODE_DPAD_CENTER,
                                 NativeKeyEvent.KEYCODE_ENTER,
                                 NativeKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                                    DiagLog.i("弹幕弹窗 OK 调起 IME: keyboard=${keyboard != null}")
                                     imeAllowed = true
-                                    keyboard?.show(); true
+                                    showIme(); true
                                 }
                                 else -> false
                             }

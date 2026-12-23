@@ -831,7 +831,15 @@ fun LiveSourceMenu(
                         )
                         .width(250.dp)
                         .liquidGlass(20.dp)
-                        .padding(8.dp),
+                        .padding(8.dp)
+                        // 上下文菜单开期间四向隔离: 首行按 UP 越界不逸出到顶部 pill/上层卡片,
+                        // 菜单内纵向邻居由 Column 自动识别; 回上级页走 BACK 键, 不受影响。
+                        .focusProperties {
+                            up = FocusRequester.Cancel
+                            down = FocusRequester.Cancel
+                            left = FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                        },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     BasicText(

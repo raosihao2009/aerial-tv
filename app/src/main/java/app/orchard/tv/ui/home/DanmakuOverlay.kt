@@ -27,7 +27,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -220,10 +220,16 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
         val topEntries = entries.filter { it.mode == 5 }
         val bottomEntries = entries.filter { it.mode == 4 }
 
-        // 滚动轨: 6 槽, 槽高收口到行盒。
-        Column(Modifier.fillMaxWidth()) {
+        // 滚动轨: 6 槽, 槽高收口到行盒。显式顶对齐: 不继承父 Box 可能的居中对齐,
+        // 避免可用区被拉高时轨道组在画面垂直方向居中(area 小挤顶、area 大居中的错位)。
+        Column(Modifier.fillMaxWidth().align(Alignment.TopStart)) {
             for (t in 0 until ROLL_TRACKS) {
-                Box(Modifier.fillMaxWidth().height(rollRowDp), contentAlignment = Alignment.CenterStart) {
+                Box(
+                    Modifier.fillMaxWidth().height(rollRowDp).onGloballyPositioned { c ->
+                        DiagLog.i("弹幕槽位: track=$t 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height}")
+                    },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
                     rollEntries.filter { it.track == t }.forEach { e ->
                         key(e.id) {
                             RollingDm(e, containerW, availH, rollTrackH, rollTracks) { id ->
@@ -237,7 +243,12 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
         // 顶部固定: 贴容器顶(留 TOP_ROW 前导, 对齐 H5), 2 槽, 槽高收口到行盒。
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(top = TOP_ROW.dp)) {
             for (t in 0 until TOP_TRACKS) {
-                Box(Modifier.fillMaxWidth().height(fixedRowDp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.fillMaxWidth().height(fixedRowDp).onGloballyPositioned { c ->
+                        DiagLog.i("弹幕顶槽: track=$t 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height}")
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
                     topEntries.filter { it.track == t }.forEach { e ->
                         key(e.id) { FixedDm(e, trackTop = true, containerH = containerH, availH = availH) }
                     }
@@ -247,7 +258,12 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
         // 底部固定: 贴容器底, 2 槽, 槽高收口到行盒。
         Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
             for (t in 0 until BOTTOM_TRACKS) {
-                Box(Modifier.fillMaxWidth().height(fixedRowDp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.fillMaxWidth().height(fixedRowDp).onGloballyPositioned { c ->
+                        DiagLog.i("弹幕底槽: track=$t 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height}")
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
                     bottomEntries.filter { it.track == t }.forEach { e ->
                         key(e.id) { FixedDm(e, trackTop = false, containerH = containerH, availH = availH) }
                     }
@@ -302,8 +318,8 @@ private fun RollingDm(
                 translationX = lerp(containerW, -textW, anim.value)
             }
             .onGloballyPositioned { c ->
-                val b = c.boundsInParent()
-                DiagLog.i("弹幕盒坐标: id=${entry.id} track=$track 期望Y=${trackYPx.toInt()} 盒top=${b.top.toInt()} 盒h=${c.size.height} 盒w=${c.size.width}")
+                val b = c.boundsInRoot()
+                DiagLog.i("弹幕盒坐标: id=${entry.id} track=$track 期望Y=${trackYPx.toInt()} 盒rootTop=${b.top.toInt()} 盒h=${c.size.height} 盒w=${c.size.width}")
             },
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -344,9 +360,9 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, containerH: Float, availH
             .alpha(alpha)
             .padding(horizontal = 8.dp)
             .onGloballyPositioned { c ->
-                // 固定弹幕总量小(顶2/底2), 每条都打盒坐标, 便于真机对照底轨条目盒 top 是否贴底。
-                val b = c.boundsInParent()
-                DiagLog.i("固定弹幕盒坐标: id=${entry.id} mode=${entry.mode} track=${entry.track} 期望Y=${trackYPx.toInt()} 盒top=${b.top.toInt()} 盒h=${c.size.height} 盒w=${c.size.width}")
+                // 固定弹幕总量小(顶2/底2), 每条都打盒坐标, 便于真机对照底轨条目盒 root top 是否贴底。
+                val b = c.boundsInRoot()
+                DiagLog.i("固定弹幕盒坐标: id=${entry.id} mode=${entry.mode} track=${entry.track} 期望Y=${trackYPx.toInt()} 盒rootTop=${b.top.toInt()} 盒h=${c.size.height} 盒w=${c.size.width}")
             },
         contentAlignment = Alignment.Center,
     ) {
