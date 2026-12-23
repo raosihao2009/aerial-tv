@@ -213,8 +213,8 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
             // 内部 Animatable 被重置, 残留弹幕从右缘重新滚一遍(看着像中途消失又重走)。
             key(entry.id) {
                 when (entry.mode) {
-                    5 -> FixedDm(entry, trackTop = true, availH = availH)
-                    4 -> FixedDm(entry, trackTop = false, availH = availH)
+                    5 -> FixedDm(entry, trackTop = true, containerH = containerH, availH = availH)
+                    4 -> FixedDm(entry, trackTop = false, containerH = containerH, availH = availH)
                     else -> RollingDm(entry, containerW, availH, rollTrackH, rollTracks) { id ->
                         entries.removeAll { it.id == id }
                     }
@@ -243,8 +243,8 @@ private fun RollingDm(
     val trackYPx = track * trackHpx
     var textW by remember { mutableStateOf(0f) }
     val anim = remember(entry.id) { Animatable(0f) }
-    // 几何诊断: 前几条 + 每 20 条打一次轨道号/轨高/纵向偏移/容器与可用高/密度, 对照"只显一行"是轨高压扁、位移失效还是满轨叠压。
-    if (entry.id <= 3 || entry.id % 20L == 0L) {
+    // 几何诊断: 前 10 条 + 每 10 条打一次轨道号/轨高/纵向偏移/容器与可用高/密度, 对照"只显一行"是轨高压扁、位移失效还是满轨叠压。
+    if (entry.id <= 10 || entry.id % 10L == 0L) {
         DiagLog.i("弹幕滚动几何: id=${entry.id} track=$track 轨高=${trackHpx.toInt()}px Y=${trackYPx.toInt()}px 可用H=${availH.toInt()} density=${"%.2f".format(density.density)} fs=$fontSize")
     }
     // 字宽 measure 出来后再启动横穿: 否则终点按 0 宽度算, 文字会贴在边缘停住。
@@ -294,9 +294,9 @@ private fun RollingDm(
     }
 }
 
-/** 顶部/底部固定弹幕: 停在对应轨道, 不滚动; 轨道在可用区域内排上/下沿。 */
+/** 顶部/底部固定弹幕: 停在对应轨道, 不滚动; 顶部贴容器顶, 底部贴容器底(不再落在可用区底)。 */
 @Composable
-private fun FixedDm(entry: DmEntry, trackTop: Boolean, availH: Float) {
+private fun FixedDm(entry: DmEntry, trackTop: Boolean, containerH: Float, availH: Float) {
     val density = LocalDensity.current
     val fontSize = fontSizeSp(entry.fontSize, AerialSettings.danmakuFont)
     val alpha = opacityAlpha(AerialSettings.danmakuOpacity)
@@ -305,7 +305,7 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, availH: Float) {
     val trackYPx = with(density) {
         val top = TOP_ROW.dp.toPx()
         if (trackTop) top + entry.track * rowH
-        else availH - (entry.track + 1) * rowH
+        else containerH - (entry.track + 1) * rowH
     }
     Box(
         Modifier
@@ -315,10 +315,9 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, availH: Float) {
             .height(with(density) { rowH.toDp() })
             .padding(horizontal = 8.dp)
             .onGloballyPositioned { c ->
-                if (entry.id <= 3 || entry.id % 20L == 0L) {
-                    val b = c.boundsInParent()
-                    DiagLog.i("固定弹幕盒坐标: id=${entry.id} mode=${entry.mode} track=${entry.track} 期望Y=${trackYPx.toInt()} 盒top=${b.top.toInt()} 盒h=${c.size.height} 盒w=${c.size.width}")
-                }
+                // 固定弹幕总量小(顶2/底2), 每条都打盒坐标, 便于真机对照底轨条目盒 top 是否贴底。
+                val b = c.boundsInParent()
+                DiagLog.i("固定弹幕盒坐标: id=${entry.id} mode=${entry.mode} track=${entry.track} 期望Y=${trackYPx.toInt()} 盒top=${b.top.toInt()} 盒h=${c.size.height} 盒w=${c.size.width}")
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -383,17 +382,14 @@ private fun isBlocked(mode: Int, color: Long, text: String): Boolean {
  * 快档早释放避免误占, 慢档晚释放避免同轨两条叠压。
  */
 private fun freeTrack(freeAt: LongArray, now: Long, releaseAt: Long, trackCount: Int): Int {
+    // 挑当前释放时间最早的轨: 多条同时在屏时优先分散到最空的轨, 不再总复用最小编号轨把弹幕都堆在第一行。
     var best = 0; var bestFree = Long.MAX_VALUE
     for (i in 0 until trackCount) {
-        if (freeAt[i] <= now) {
-            freeAt[i] = releaseAt
-            DiagLog.i("弹幕轨分配: 空轨=$i 各轨ms=[${freeAt.joinToString(",") { (it / 1_000_000).toString() }}] nowMs=${now / 1_000_000}")
-            return i
-        }
         if (freeAt[i] < bestFree) { bestFree = freeAt[i]; best = i }
     }
     freeAt[best] = releaseAt
-    DiagLog.i("弹幕轨分配: 满轨退回=$best 各轨ms=[${freeAt.joinToString(",") { (it / 1_000_000).toString() }}] nowMs=${now / 1_000_000}")
+    val idle = bestFree <= now
+    DiagLog.i("弹幕轨分配: ${if (idle) "空轨" else "满轨退回"}=$best 各轨ms=[${freeAt.joinToString(",") { (it / 1_000_000).toString() }}] nowMs=${now / 1_000_000}")
     return best
 }
 

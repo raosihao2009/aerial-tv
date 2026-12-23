@@ -132,9 +132,17 @@ fun DanmakuSendDialog(
                             runCatching { cancelReq.requestFocus() }; true
                         }
                         NativeKeyEvent.KEYCODE_DPAD_UP -> {
+                            // 先记录 UP 是否到达弹窗: 区分"键被 IME/系统吞掉"和"到达了但转移失败"。
+                            DiagLog.i("弹幕弹窗 根预览 UP: focusTarget=$focusTarget")
                             if (focusTarget == 1 || focusTarget == 2) {
-                                runCatching { focusRequester.requestFocus() }
-                                DiagLog.i("弹幕弹窗 UP 回焦输入框: focusTarget=$focusTarget"); true
+                                // 同帧 requestFocus 与按钮 onKey 竞争易被当前焦点态覆盖; 下一帧再请求,
+                                // 避免同步转移在当前键帧被回滚。
+                                scope.launch {
+                                    withFrameNanos { }
+                                    runCatching { focusRequester.requestFocus() }
+                                        .onFailure { DiagLog.i("弹幕弹窗 UP 回焦异常: ${it.message}") }
+                                }
+                                true
                             } else false
                         }
                         NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
@@ -197,7 +205,7 @@ fun DanmakuSendDialog(
                     Modifier
                         .height(20.dp)
                         .widthIn(min = 260.dp),
-                    contentAlignment = Alignment.CenterStart,
+                    contentAlignment = Alignment.Center,
                 ) {
                     val fe = error
                     if (fe != null) {
@@ -274,7 +282,8 @@ fun DanmakuSendDialog(
                         modifier = Modifier.focusProperties { right = sendReq; up = focusRequester },
                         onKey = { e ->
                             if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_UP) {
-                                runCatching { focusRequester.requestFocus() }; true
+                                scope.launch { withFrameNanos { }; runCatching { focusRequester.requestFocus() } }
+                                true
                             } else false
                         },
                     ) { state ->
@@ -320,7 +329,8 @@ fun DanmakuSendDialog(
                         modifier = Modifier.focusProperties { left = cancelReq; up = focusRequester },
                         onKey = { e ->
                             if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_UP) {
-                                runCatching { focusRequester.requestFocus() }; true
+                                scope.launch { withFrameNanos { }; runCatching { focusRequester.requestFocus() } }
+                                true
                             } else false
                         },
                     ) { state ->
