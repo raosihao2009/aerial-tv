@@ -49,7 +49,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -73,6 +72,7 @@ import app.orchard.tv.system.DiagLog
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.bubbleGlass
 import app.orchard.tv.ui.components.consumeTaps
+import app.orchard.tv.ui.components.smoothBackground
 import app.orchard.tv.ui.control.SliderRow
 import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.GlyphIcon
@@ -560,6 +560,7 @@ private fun BlockChip(
         onClick = onClick,
         modifier = modifier,
         focusRequester = focusRequester,
+        focusedScale = 1.03f,
         label = label,
     ) { state ->
         val bg by animateColorAsState(
@@ -574,9 +575,8 @@ private fun BlockChip(
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .drawBehind { drawRect(bg) }
-                .height(38.dp)
+                .smoothBackground({ bg }, 14.dp)
+                .height(40.dp)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,

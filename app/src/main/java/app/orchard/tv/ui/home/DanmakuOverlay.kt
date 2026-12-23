@@ -5,10 +5,10 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -31,7 +31,6 @@ import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.orchard.tv.apps.danmaku.DanmakuClient
@@ -205,18 +204,52 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
         // 显示区域: 弹幕只在纵向占比 area/100 的范围内排布轨道。
         val areaFraction = (AerialSettings.danmakuArea / 100f).coerceIn(0.1f, 1f)
         val availH = containerH * areaFraction
-        // 轨高 = 可用高 / 固定轨数; 与 H5(手机端)同为 6 条滚动轨, 行高逐行对齐, 避免自适应轨数造成错位。
+        // 与 H5(手机端)同为 6 条滚动轨, 行高逐行对齐, 避免自适应轨数造成错位。
         val rollTracks = ROLL_TRACKS
-        val rollTrackH = availH / rollTracks
-        entries.forEach { entry ->
-            // 显式固定条目节点: 否则中间条目被清理后后面条目位置前移, Compose 按位置复用节点,
-            // 内部 Animatable 被重置, 残留弹幕从右缘重新滚一遍(看着像中途消失又重走)。
-            key(entry.id) {
-                when (entry.mode) {
-                    5 -> FixedDm(entry, trackTop = true, containerH = containerH, availH = availH)
-                    4 -> FixedDm(entry, trackTop = false, containerH = containerH, availH = availH)
-                    else -> RollingDm(entry, containerW, availH, rollTrackH, rollTracks) { id ->
-                        entries.removeAll { it.id == id }
+        // 行盒基准(中字 18sp ×1.3 行高); 轨高收口到行盒、上限均分可用区, 避免可用区被拉高在轨上留白(对齐 H5)。
+        val baseFs = fontSizeSp(25, AerialSettings.danmakuFont)
+        val linePx = with(dmDensity) { dmLineHeightSp(baseFs).sp.toPx() }
+        val rollTrackH = minOf(availH / rollTracks, linePx)
+        val fixedTrackH = minOf(availH / TOP_TRACKS, linePx)
+        val rollRowDp = with(dmDensity) { rollTrackH.toDp() }
+        val fixedRowDp = with(dmDensity) { fixedTrackH.toDp() }
+        // 按轨分组: 纵向位置全部交给 Column 槽位流决定, 不再用 offset 纵向位移。
+        // 部分 TV 固件 offset 的 y 偏移不介入布局摆放(盒 top 恒 0), 多轨叠在同一行, 顶/底固定轨
+        // 也被压在顶部显不出来; 槽位由布局测量摆放, 固件无关。
+        val rollEntries = entries.filter { it.mode != 5 && it.mode != 4 }
+        val topEntries = entries.filter { it.mode == 5 }
+        val bottomEntries = entries.filter { it.mode == 4 }
+
+        // 滚动轨: 6 槽, 槽高收口到行盒。
+        Column(Modifier.fillMaxWidth()) {
+            for (t in 0 until ROLL_TRACKS) {
+                Box(Modifier.fillMaxWidth().height(rollRowDp), contentAlignment = Alignment.CenterStart) {
+                    rollEntries.filter { it.track == t }.forEach { e ->
+                        key(e.id) {
+                            RollingDm(e, containerW, availH, rollTrackH, rollTracks) { id ->
+                                entries.removeAll { it.id == id }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // 顶部固定: 贴容器顶(留 TOP_ROW 前导, 对齐 H5), 2 槽, 槽高收口到行盒。
+        Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(top = TOP_ROW.dp)) {
+            for (t in 0 until TOP_TRACKS) {
+                Box(Modifier.fillMaxWidth().height(fixedRowDp), contentAlignment = Alignment.Center) {
+                    topEntries.filter { it.track == t }.forEach { e ->
+                        key(e.id) { FixedDm(e, trackTop = true, containerH = containerH, availH = availH) }
+                    }
+                }
+            }
+        }
+        // 底部固定: 贴容器底, 2 槽, 槽高收口到行盒。
+        Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
+            for (t in 0 until BOTTOM_TRACKS) {
+                Box(Modifier.fillMaxWidth().height(fixedRowDp), contentAlignment = Alignment.Center) {
+                    bottomEntries.filter { it.track == t }.forEach { e ->
+                        key(e.id) { FixedDm(e, trackTop = false, containerH = containerH, availH = availH) }
                     }
                 }
             }
@@ -259,14 +292,12 @@ private fun RollingDm(
         anim.animateTo(1f, tween(dur, easing = LinearEasing))
         onDone(entry.id)
     }
-    // 纵向定位走布局 offset(与 FixedDm 一致, 渲染链上确定生效); 横向横穿是每帧动画, 留在 graphicsLayer
-    // 只刷绘制层。此前纵向 Y 也放在 graphicsLayer, 部分 TV 固件上层 translationY 未合入, 多轨弹幕叠在同一行看着像只显一行。
+    // 纵向位置由外层槽位流决定, 这里只留横向横穿动画(graphicsLayer 只刷绘制层)。
+    // 此前纵向 Y 也放在 offset/translationY, 部分 TV 固件上层位移未合入布局盒, 多轨叠在同一行看着像只显一行。
     Box(
         Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .alpha(alpha)
-            .offset { IntOffset(0, trackYPx.roundToInt()) }
-            .height(with(density) { trackHpx.toDp() })
             .graphicsLayer {
                 translationX = lerp(containerW, -textW, anim.value)
             }
@@ -309,10 +340,8 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, containerH: Float, availH
     }
     Box(
         Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .alpha(alpha)
-            .offset { IntOffset(0, trackYPx.roundToInt()) }
-            .height(with(density) { rowH.toDp() })
             .padding(horizontal = 8.dp)
             .onGloballyPositioned { c ->
                 // 固定弹幕总量小(顶2/底2), 每条都打盒坐标, 便于真机对照底轨条目盒 top 是否贴底。

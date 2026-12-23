@@ -446,7 +446,9 @@ fun LiveSourceMenu(
                     if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_UP && e.type == KeyEventType.KeyDown) {
                         val fi = sources.indexOfFirst { it.id == focusedId }
                         val isTopRow = fi >= 0 && fi < columns
-                        if (isTopRow && menuForId == null && movingId == null && !dmPanelOpen) {
+                        // 发送弹幕弹窗打开时必须放行: 否则 UP 被这里截胡抢回顶部胶囊, 焦点回不到
+                        // 弹窗输入框(#1), 也表现为菜单焦点逸出到顶部按钮(#9)。弹窗内部自行处理 UP。
+                        if (isTopRow && menuForId == null && movingId == null && !dmPanelOpen && !showSend) {
                             runCatching { topBarReq.requestFocus() }
                             return@onPreviewKeyEvent true
                         }
