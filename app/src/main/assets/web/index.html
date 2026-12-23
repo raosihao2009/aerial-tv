@@ -1068,7 +1068,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1608;
+const PAGE_VER = 1609;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2823,6 +2823,21 @@ const Danmaku = {
     if (!this.enabled) return;
     this.connect();
   },
+  // 回前台/重渲染后自检: 层节点已脱离 DOM 时重新挂到当前 dm-layer; WS 处于半死(非 OPEN)时重连。
+  // 后台 WebView 被暂停/省电杀连接后, 旧 ws 往往不触发 onclose, 遗留一个收不到消息的连接, 回前台需主动兜底。
+  healthCheck() {
+    const layer = document.querySelector('.live-stage .dm-layer');
+    const video = document.querySelector('.live-stage .stage-video');
+    const wsSt = this.ws ? this.ws.readyState : -1;
+    const inDom = this.layer ? this.layer.isConnected : false;
+    const layerVisible = layer ? getComputedStyle(layer).visibility === 'visible' : false;
+    const vidReady = video ? video.classList.contains('ready') : false;
+    reportFeDiag('dm-health', `enabled=${this.enabled} layer=${!!layer} conn=${wsSt} inDom=${inDom} on=${this.layer ? this.layer.children.length : 0} layerVis=${layerVisible} vidReady=${vidReady} url=${(this.attachedUrl || '').slice(0, 40)}`);
+    if (!this.enabled) return;
+    if (layer && this.layer !== layer) { this.attach(this.attachedUrl, layer); return; }
+    if (this.layer && !this.layer.isConnected) this.layer = null;
+    if (this.ws && wsSt !== WebSocket.OPEN) this.restart();
+  },
   async connect() {
     try {
       const rawUrl = this.attachedUrl || '';
@@ -2970,12 +2985,15 @@ const Danmaku = {
     }
   },
   freeTrack(mode) {
+    // 顶(5)/底(4)/滚动三条占用链各自独立分桶: 原先顶底都按 n=2 共用同一桶, 轨号互相串用,
+    // 多条固定弹幕会叠到同一行或方向错位。对齐原生 topFree/bottomFree/rollFree 三套数组。
+    const key = mode === 5 ? 'top' : mode === 4 ? 'bottom' : 'roll';
     const n = mode === 5 ? 2 : mode === 4 ? 2 : 6;
-    if (!this.trackFree[n]) this.trackFree[n] = [];
-    const free = this.trackFree[n];
+    if (!this.trackFree[key]) this.trackFree[key] = [];
+    const free = this.trackFree[key];
     const now = Date.now();
-    // 轨道占用到该轨最后一条横穿结束才释放, 与原生一致: 快档早释放不误占, 慢档晚释放不叠压。
-    const releaseAt = now + dmDuration();
+    // 固定条停留 5s 出屏, 占用只锁 5s; 滚动轨占用到横穿结束(速度档位时长)。
+    const releaseAt = now + ((mode === 5 || mode === 4) ? 5000 : dmDuration());
     for (let i = 0; i < n; i++) {
       if ((free[i] || 0) <= now) { free[i] = releaseAt; return i; }
     }
@@ -3010,16 +3028,12 @@ function dmDuration() {
 function dmFontPx(biliSize, stageH) {
   const pct = dmPrefInt('danmakuFont', 100);
   const fs = Number(biliSize) || 25;
-  // 以电视端中字基准为参照(电视全屏舞台高 1080、中字基准 18sp, 与电视端 fontSizeSp 同口径),
-  // 手机端按自身舞台高相对参照舞台的比例缩放, 不再写死绝对 px; 档位(fs/25)与字号滑块口径双端一致。
-  // 比例兜底下限防止极小舞台把字压到不可读, 上限避免大字铺满舞台。
-  const REF_STAGE_H = 1080;
-  const REF_BASE = 18;
+  // 手机端按自身舞台高定中字基准(字高约舞台高 8.8%), 不再套电视 1080/18sp 口径再打 0.62 折——
+  // 原先二次压缩后 120% 字号还不及 B 站客户端 100%。舞台高兜底 173, 全屏放大时封顶 22px。
   const h = stageH || 173;
-  const ratio = Math.max(h / REF_STAGE_H, 0.62);
-  const base = REF_BASE * ratio;
+  const base = h * 0.088;
   const px = base * (fs / 25) * pct / 100;
-  return Math.max(8, Math.min(20, Math.round(px)));
+  return Math.max(8, Math.min(22, Math.round(px)));
 }
 function dmOpacity() {
   const pct = dmPrefInt('danmakuOpacity', 80);
@@ -3963,6 +3977,7 @@ const resumeLiveOnShow = () => {
     livePlaying = true;
     liveCandIdx = 0;
     attachLiveCandidate();
+    Danmaku.healthCheck();
   } else {
     const old = document.querySelector('#liveBody > .live-card');
     if (old) old.remove();
@@ -4309,6 +4324,7 @@ function renderLive() {
         liveCandIdx = 0;
         reportFeDiag('live-reuse-resume', `id=${playingSrc.id} cands=${liveCands.length}`);
         attachLiveCandidate();
+        Danmaku.healthCheck();
       } else {
         reportFeDiag('live-reuse-rebuild', `id=${playingSrc.id} cands=0`);
         oldStage.remove();
@@ -4833,8 +4849,14 @@ function liveSheet(s) {
       watchBtn.type = 'button';
       paintWatch = () => {
         const playing = state && state.playingLiveId === s.id;
+        // 加载中口径与角标一致: 切源中亮 pending, 非切源缓冲期亮 ready; 此态按钮必须置灰,
+        // 否则起流期间详情页会从「直播加载中」错翻成「在电视端观看」可点。
+        const pend = state && state.pendingLiveId, rdy = state && state.readyLiveId;
+        const sw = !!(pend && pend !== rdy);
+        const loading = !!state.liveLoading && s.id === (sw ? pend : rdy);
         if (s.hidden) { watchBtn.textContent = t('watch_hidden'); watchBtn.disabled = true; }
         else if (playing) { watchBtn.textContent = t('watch_watching'); watchBtn.disabled = true; }
+        else if (loading) { watchBtn.textContent = t('watch_loading'); watchBtn.disabled = true; }
         else if (s.status === 2) { watchBtn.textContent = t('live_off'); watchBtn.disabled = true; }
         else { watchBtn.textContent = t('watch_enter'); watchBtn.disabled = false; }
       };

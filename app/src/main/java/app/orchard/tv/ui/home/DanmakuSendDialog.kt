@@ -123,13 +123,19 @@ fun DanmakuSendDialog(
                 .focusRequester(rootFocus)
                 .focusable(true)
                 // 预览层按当前持焦节点手动转交方向键: 输入框/输入法可能吞键, 焦点邻居链接在本弹窗
-                // 不可靠, 不等到子节点再处理。DOWN 恒到取消; RIGHT 取消→发送; LEFT 发送→取消。
-                // UP 不在预览层抢: 祖先预览里 requestFocus 不稳定, 交给按钮自身 onKey 转交输入框。
+                // 不可靠, 不等到子节点再处理。DOWN 恒到取消; RIGHT 取消→发送; LEFT 发送→取消;
+                // UP 取消/发送→输入框, 预览层先抢(按钮自身 onKey 仅兜底), 避免部分机型按钮键值不稳回不来。
                 .onPreviewKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (e.nativeKeyEvent.keyCode) {
                         NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
                             runCatching { cancelReq.requestFocus() }; true
+                        }
+                        NativeKeyEvent.KEYCODE_DPAD_UP -> {
+                            if (focusTarget == 1 || focusTarget == 2) {
+                                runCatching { focusRequester.requestFocus() }
+                                DiagLog.i("弹幕弹窗 UP 回焦输入框: focusTarget=$focusTarget"); true
+                            } else false
                         }
                         NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
                             if (focusTarget == 1) { runCatching { sendReq.requestFocus() }; true } else false
@@ -186,14 +192,22 @@ fun DanmakuSendDialog(
                     return@Column
                 }
 
-                val fieldError = error
-                if (fieldError != null) {
-                    androidx.compose.foundation.text.BasicText(
-                        fieldError,
-                        style = Type.Caption.copy(color = Palette.Red),
-                    )
-                    Spacer(Modifier.height(8.dp))
+                // 错误提示行固定占位: 无论有无红字都按"有提示"的高度留位, 避免有无错误时弹窗整体高度跳动。
+                Box(
+                    Modifier
+                        .height(20.dp)
+                        .widthIn(min = 260.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    val fe = error
+                    if (fe != null) {
+                        androidx.compose.foundation.text.BasicText(
+                            fe,
+                            style = Type.Caption.copy(color = Palette.Red),
+                        )
+                    }
                 }
+                Spacer(Modifier.height(8.dp))
                 BasicTextField(
                     value = field,
                     onValueChange = { v ->
@@ -215,7 +229,7 @@ fun DanmakuSendDialog(
                             }
                             DiagLog.i("弹幕弹窗输入框聚焦: focused=${it.isFocused}")
                         }
-                        .focusProperties { down = cancelReq }
+                        .focusProperties { down = cancelReq; up = FocusRequester.Cancel }
                         .onKeyEvent { e ->
                             if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                             when (e.nativeKeyEvent.keyCode) {

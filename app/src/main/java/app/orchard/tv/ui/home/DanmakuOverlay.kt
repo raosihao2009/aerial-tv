@@ -313,7 +313,13 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, availH: Float) {
             .alpha(alpha)
             .offset { IntOffset(0, trackYPx.roundToInt()) }
             .height(with(density) { rowH.toDp() })
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 8.dp)
+            .onGloballyPositioned { c ->
+                if (entry.id <= 3 || entry.id % 20L == 0L) {
+                    val b = c.boundsInParent()
+                    DiagLog.i("固定弹幕盒坐标: id=${entry.id} mode=${entry.mode} track=${entry.track} 期望Y=${trackYPx.toInt()} 盒top=${b.top.toInt()} 盒h=${c.size.height} 盒w=${c.size.width}")
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         BasicText(
