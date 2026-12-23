@@ -20,7 +20,7 @@ android {
         minSdk = 21
         targetSdk = 34
         versionCode = 1613
-        versionName = "8.0"
+        versionName = "7.10"
         // 只保留中文, 删掉其他语言资源减小包体
         resourceConfigurations += setOf("zh")
         // `./gradlew -Pdiag ...`: a build for one reporter's TV whose logcat shows no app lines;
