@@ -348,6 +348,7 @@ private fun RollingDm(
                 if (textW <= 0f) DiagLog.i("弹幕滚动: 首条 track=$track mode=${entry.mode} fs=${entry.fontSize} textW=${it.size.width} 起点W=${containerW.toInt()} anim=${"%.2f".format(anim.value)}")
                 textW = it.size.width.toFloat()
             },
+            softWrap = false,
         )
     }
 }
@@ -386,6 +387,7 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, containerH: Float) {
                 lineHeight = with(density) { (dmLineHeightPx(fontSize) / density.density).sp },
                 shadow = dmShadow(),
             ),
+            softWrap = false,
         )
     }
 }
@@ -395,10 +397,10 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, containerH: Float) {
 // 纵向均分 5 个分区; 档位 10/25/50/75/100 分别累计 1/2/3/4/5 个分区(自上而下)。
 private const val PARTITIONS = 5
 
-/** 字高基准: 100% 中字取一个分区高的 1/3(partH = H/5, 即 H/15), 随 B 站字号档/用户百分比缩放, 区间夹取。 */
+/** 字高基准: 100% 中字取一个分区高的 1/5(partH = H/5, 即 H/25), 随 B 站字号档/用户百分比缩放, 区间夹取。 */
 private fun fontSizePx(biliSize: Int, pct: Int, containerH: Float): Float {
     val partH = containerH / PARTITIONS
-    val px = partH / 3f * (biliSize / 25f) * pct / 100f
+    val px = partH / 5f * (biliSize / 25f) * pct / 100f
     return px.coerceIn(12f, 64f)
 }
 

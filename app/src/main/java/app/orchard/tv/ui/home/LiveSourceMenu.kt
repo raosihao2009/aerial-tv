@@ -832,11 +832,11 @@ fun LiveSourceMenu(
                         .width(250.dp)
                         .liquidGlass(20.dp)
                         .padding(8.dp)
-                        // 上下文菜单开期间四向隔离: 首行按 UP 越界不逸出到顶部 pill/上层卡片,
-                        // 菜单内纵向邻居由 Column 自动识别; 回上级页走 BACK 键, 不受影响。
+                        // 上下文菜单开期间隔离: 首行 UP 越界不逸出到顶部 pill/上层卡片, 左右不横跳;
+                        // DOWN 放行, 菜单内纵向邻居由 Column 自动识别下移(此前 down 一并 Cancel 导致无法往下走)。
+                        // 回上级页走 BACK 键, 不受影响。
                         .focusProperties {
                             up = FocusRequester.Cancel
-                            down = FocusRequester.Cancel
                             left = FocusRequester.Cancel
                             right = FocusRequester.Cancel
                         },
