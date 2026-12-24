@@ -109,8 +109,13 @@ fun MenuRow(
     trailing: String? = null,
     /** A small dot before [trailing]: something new here (a new version). */
     dot: Color? = null,
+    /** 首行拦截 UP: 菜单内其余行 UP 照常回到上一项, 仅首行 UP 越界不逸出到上层卡片/顶部按钮。 */
+    upBlocked: Boolean = false,
 ) {
-    Pressable(onClick = onClick, focusRequester = focusRequester, focusedScale = 1.03f, modifier = modifier.fillMaxWidth()) { state ->
+    val rowModifier = modifier
+        .then(if (upBlocked) Modifier.focusProperties { up = FocusRequester.Cancel } else Modifier)
+        .fillMaxWidth()
+    Pressable(onClick = onClick, focusRequester = focusRequester, focusedScale = 1.03f, modifier = rowModifier) { state ->
         val bg by animateColorAsState(
             if (state.focused) Palette.Focus else Color.Transparent, tween(140, easing = Motion.EaseOut), label = "row-bg",
         )

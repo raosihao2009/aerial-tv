@@ -833,11 +833,10 @@ fun LiveSourceMenu(
                         .width(250.dp)
                         .liquidGlass(20.dp)
                         .padding(8.dp)
-                        // 上下文菜单开期间隔离: 首行 UP 越界不逸出到顶部 pill/上层卡片, 左右不横跳;
-                        // DOWN 放行, 菜单内纵向邻居由 Column 自动识别下移(此前 down 一并 Cancel 导致无法往下走)。
-                        // 回上级页走 BACK 键, 不受影响。
+                        // 上下文菜单开期间隔离: 左右不横跳到相邻卡片; UP 在菜单条目间正常上移,
+                        // 仅首行 UP 越界由该行自己拦(upBlocked), 不逸出到顶部 pill/上层卡片。
+                        // DOWN 放行, 菜单内纵向邻居由 Column 自动识别下移。回上级页走 BACK 键。
                         .focusProperties {
-                            up = FocusRequester.Cancel
                             left = FocusRequester.Cancel
                             right = FocusRequester.Cancel
                         },
@@ -852,7 +851,7 @@ fun LiveSourceMenu(
                         modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
                     )
                     if (menuPage == LiveMenuPage.Main) {
-                        MenuRow(Glyph.Move, "移动", { movingId = source.id; menuForId = null }, focusRequester = mainFirst)
+                        MenuRow(Glyph.Move, "移动", { movingId = source.id; menuForId = null }, focusRequester = mainFirst, upBlocked = true)
                         if (source.id != "preset_2") {
                             MenuRow(Glyph.EyeSlash, "从直播菜单隐藏", {
                                 // 记录被隐藏项在旧列表中的索引, 用于隐藏后转移焦点到相邻项
@@ -899,6 +898,7 @@ fun LiveSourceMenu(
                                     }
                                 },
                                 focusRequester = if (index == 0) qualityFirst else null,
+                                upBlocked = index == 0,
                             )
                         }
                     }

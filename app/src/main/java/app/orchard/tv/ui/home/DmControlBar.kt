@@ -502,6 +502,7 @@ internal fun DmControlBar(
             visible = visible && showSend,
             roomId = dmRoomId,
             onDismiss = { showSend = false },
+            onToast = onToast,
         )
     }
 }

@@ -64,7 +64,6 @@ import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -77,11 +76,12 @@ fun DanmakuSendDialog(
     visible: Boolean,
     roomId: Long?,
     onDismiss: () -> Unit,
+    /** 全局底部磨砂提示(和直播切换同款 GlassToast): 失败/前置校验原因由上层在屏底滑出展示。 */
+    onToast: (String) -> Unit = {},
 ) {
     // 用 TextFieldValue 保留光标选区: 遥控器左右键需要手动移动光标, 纯字符串拿不到 selection。
     var field by remember { mutableStateOf(TextFieldValue("")) }
     var sending by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
     var inputFocused by remember { mutableStateOf(false) }
     // 是否允许拉起输入法: 开窗/按确认键置真; 离开输入框到按钮后回焦不自动弹, 等用户按 OK/回车。
     // Compose 文本框重新获焦会由系统默认拉起 IME, 程序化回焦那一帧必须压掉, 否则未按键也会弹。
@@ -122,9 +122,8 @@ fun DanmakuSendDialog(
 
     LaunchedEffect(visible) {
         if (visible) {
-            // 每次开窗重置内容/错误/发送态, 避免上次发送留下的文字残留。
+            // 每次开窗重置内容/发送态, 避免上次发送留下的文字残留。
             field = TextFieldValue("")
-            error = null
             sending = false
             // 根节点先接住焦点, 抢在上层胶囊/背景卡重搜之前; 不等帧, 避免两帧空档被候选抢走。
             runCatching { rootFocus.requestFocus() }
@@ -134,11 +133,6 @@ fun DanmakuSendDialog(
             imeAllowed = true
             showIme()
         }
-    }
-
-    // 失败胶囊停留约 2.2 秒后自动消失, 避免常驻红字压住弹窗。
-    LaunchedEffect(error) {
-        if (error != null) { delay(2200); error = null }
     }
 
     AnimatedVisibility(
@@ -250,26 +244,6 @@ fun DanmakuSendDialog(
                     return@Column
                 }
 
-                // 失败胶囊: 深灰底圆角提示, 出现约 2.2 秒后由 LaunchedEffect(error) 自动清空消失。
-                AnimatedVisibility(visible = error != null) {
-                    Box(
-                        Modifier.padding(top = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Palette.FillStronger)
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                        ) {
-                            androidx.compose.foundation.text.BasicText(
-                                error ?: "",
-                                style = Type.Caption.copy(color = Palette.Label),
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
                 BasicTextField(
                     value = field,
                     onValueChange = { v ->
@@ -351,7 +325,7 @@ fun DanmakuSendDialog(
                         onClick = {
                             val msg = field.text.trim()
                             if (msg.isNotEmpty() && roomId != null && !sending) {
-                                sending = true; error = null
+                                sending = true
                                 scope.launch {
                                     // send 是同步联网: 必须切 IO, 否则主线程抛 NetworkOnMainThreadException(消息为 null)。
                                     val r = withContext(Dispatchers.IO) { DanmakuApi.send(roomId, msg) }
@@ -359,16 +333,16 @@ fun DanmakuSendDialog(
                                         sending = false
                                         when (r) {
                                             // 发送成功清空输入框再关窗, 下次开窗不残留上次内容。
-                                            is SendResult.Success -> { field = TextFieldValue(""); error = null; dismiss() }
-                                            is SendResult.NotLoggedIn -> error = "请先登录 B 站账号"
-                                            is SendResult.Failure -> error = dmFailText(r.code, r.message)
+                                            is SendResult.Success -> { field = TextFieldValue(""); dismiss() }
+                                            is SendResult.NotLoggedIn -> onToast("请先登录 B 站账号")
+                                            is SendResult.Failure -> onToast(dmFailText(r.code, r.message))
                                         }
                                     }
                                 }
                             } else if (msg.isEmpty()) {
-                                error = "请输入弹幕内容"
+                                onToast("请输入弹幕内容")
                             } else if (roomId == null) {
-                                error = "当前直播间未解析到房间号"
+                                onToast("当前直播间未解析到房间号")
                             }
                         },
                         enabled = !sending,
