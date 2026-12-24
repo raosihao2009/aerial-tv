@@ -64,6 +64,7 @@ import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -133,6 +134,11 @@ fun DanmakuSendDialog(
             imeAllowed = true
             showIme()
         }
+    }
+
+    // 失败胶囊停留约 2.2 秒后自动消失, 避免常驻红字压住弹窗。
+    LaunchedEffect(error) {
+        if (error != null) { delay(2200); error = null }
     }
 
     AnimatedVisibility(
@@ -244,19 +250,23 @@ fun DanmakuSendDialog(
                     return@Column
                 }
 
-                // 错误提示行固定占位: 无论有无红字都按"有提示"的高度留位, 避免有无错误时弹窗整体高度跳动。
-                Box(
-                    Modifier
-                        .height(20.dp)
-                        .widthIn(min = 260.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val fe = error
-                    if (fe != null) {
-                        androidx.compose.foundation.text.BasicText(
-                            fe,
-                            style = Type.Caption.copy(color = Palette.Red),
-                        )
+                // 失败胶囊: 深灰底圆角提示, 出现约 2.2 秒后由 LaunchedEffect(error) 自动清空消失。
+                AnimatedVisibility(visible = error != null) {
+                    Box(
+                        Modifier.padding(top = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Palette.FillStronger)
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            androidx.compose.foundation.text.BasicText(
+                                error ?: "",
+                                style = Type.Caption.copy(color = Palette.Label),
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -350,8 +360,8 @@ fun DanmakuSendDialog(
                                         when (r) {
                                             // 发送成功清空输入框再关窗, 下次开窗不残留上次内容。
                                             is SendResult.Success -> { field = TextFieldValue(""); error = null; dismiss() }
-                                            is SendResult.NotLoggedIn -> error = "未登录，请重新登录"
-                                            is SendResult.Failure -> error = r.message.ifEmpty { "发送失败" }
+                                            is SendResult.NotLoggedIn -> error = "请先登录 B 站账号"
+                                            is SendResult.Failure -> error = dmFailText(r.code, r.message)
                                         }
                                     }
                                 }
@@ -391,4 +401,11 @@ fun DanmakuSendDialog(
             }
         }
     }
+}
+
+/** 发送失败文案统一口径(与手机端 H5 对齐): code=-1 归网络错误; 其余优先 B 站 message, 空则"发送失败", 并附错误码。 */
+private fun dmFailText(code: Int, msg: String): String {
+    if (code == -1) return "网络错误，请稍后重试"
+    val base = msg.ifBlank { "发送失败" }
+    return if (code != 0) "$base($code)" else base
 }

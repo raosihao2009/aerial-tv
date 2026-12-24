@@ -457,6 +457,7 @@ fun LiveSourceMenu(
                         requester(focusedId).requestFocus()
                         // 锁定主页时, 菜单键也不再开卡片上下文菜单(同长按)
                         if (!onHomeLocked()) sources.find { it.id == focusedId }?.let { menuForId = it.id }
+                        if (menuForId != null) Sounds.select()
                         true
                     } else if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_BACK && e.type == KeyEventType.KeyUp) {
                         when {

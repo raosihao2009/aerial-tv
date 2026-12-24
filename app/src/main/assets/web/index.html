@@ -642,7 +642,6 @@
   .live-stage .dm-send button:disabled { opacity: .45; }
   .live-stage .dm-send input:disabled { opacity: .45; cursor: not-allowed; }
   .live-stage .dm-send input:focus { outline: none; border-color: var(--tint); }
-  .live-stage .dm-err { margin-top: 6px; font-size: 12px; color: #e5484d; min-height: 0; }
   /* 弹幕设置弹层: 每项一张气泡卡, 标题在上、滑块在下(左图标/中滑块/右参数); 静态弹幕用个性化分段按钮。 */
   /* 弹窗高度/卡缝/标题留白对齐儿童长辈弹窗: 矮一档(24vh), 卡片间 margin-top 10px, 标题 head 上留白 8px。 */
   .sheet.dm-sheet { max-height: calc(100% - 24vh); padding-top: 0; }
@@ -1068,7 +1067,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1615;
+const PAGE_VER = 1616;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2415,6 +2414,10 @@ Object.assign(EXTRA.zh, {
   danmaku_placeholder: '发一条弹幕…',
   danmaku_login: '请先登录 B 站账号',
   danmaku_offline: '当前直播间未开播，无法发送弹幕',
+  danmaku_empty: '请输入弹幕内容',
+  danmaku_noroom: '当前直播间未解析到房间号',
+  danmaku_net: '网络错误，请稍后重试',
+  danmaku_fail: '发送失败',
   live_quality_login: '登录 B 站账号后即可调整直播画质，当前暂不可用。',
   send: '发送',
   sheet_name_h: '卡片名称',
@@ -2492,6 +2495,10 @@ Object.assign(EXTRA.en, {
   danmaku_placeholder: 'Say something…',
   danmaku_login: 'Log in to your Bilibili account',
   danmaku_offline: 'This room is offline; comments cannot be sent',
+  danmaku_empty: 'Type a comment first',
+  danmaku_noroom: 'Room not resolved for this stream',
+  danmaku_net: 'Network error, please retry',
+  danmaku_fail: 'Failed to send',
   live_quality_login: 'Log in to your Bilibili account to adjust quality.',
   send: 'Send',
   sheet_name_h: 'Card name',
@@ -4496,7 +4503,6 @@ function renderLive() {
     const dmSend = el('div', 'dm-send');
     const dmInput = el('input'); dmInput.maxLength = 30;
     const dmSendBtn = el('button'); dmSendBtn.type = 'button'; dmSendBtn.textContent = t('send') || '发送';
-    const dmErr = el('div', 'dm-err');
     // 未登录 / 非 B 站流 / 未开播房: 输入框与发送钮置灰, 占位文案说明原因; 可发时恢复输入。
     const dmLoggedIn = !!(state && state.loggedIn !== false);
     const dmSrc = playingSrc || {};
@@ -4510,15 +4516,22 @@ function renderLive() {
     } else {
       dmInput.placeholder = t('danmaku_placeholder') || '发一条弹幕…';
     }
+    // 发送失败文案两端统一口径: 未登录/无房号/网络错误给固定中文, 其余优先 B 站 message 并附错误码。
+    const dmFailText = res => {
+      if (res.reason === 'login') return t('danmaku_login') || '请先登录 B 站账号';
+      if (res.reason === 'no-room') return t('danmaku_noroom') || '当前直播间未解析到房间号';
+      if (res.code === -1) return t('danmaku_net') || '网络错误，请稍后重试';
+      const base = res.reason || (t('danmaku_fail') || '发送失败');
+      return res.code ? base + '(' + res.code + ')' : base;
+    };
     const doSend = () => {
-      const v = dmInput.value.trim(); if (!v) return;
-      dmSendBtn.disabled = true; dmErr.textContent = '';
+      const v = dmInput.value.trim();
+      if (!v) { toast(t('danmaku_empty') || '请输入弹幕内容'); return; }
+      dmSendBtn.disabled = true;
       Danmaku.send(v).then(res => {
         dmSendBtn.disabled = false;
         if (res.ok) { dmInput.value = ''; return; }
-        dmErr.textContent = res.reason === 'login'
-          ? (t('danmaku_login') || '')
-          : (res.reason || '发送失败');
+        toast(dmFailText(res));
       });
     };
     dmSendBtn.onclick = doSend;
@@ -4528,7 +4541,6 @@ function renderLive() {
     stage.appendChild(stageBox);
     stage.appendChild(dmSend);
     stage.appendChild(rowBottom);
-    stage.appendChild(dmErr);
     card.appendChild(stage);
     if (playingSrc.bili !== false && playingSrc.status !== 0) {
       const dcls = playingSrc.status === 2 ? 'off' : 'onlive';

@@ -123,7 +123,7 @@ object DanmakuApi {
             val root = runCatching { JSONObject(body) }.getOrNull()
             val respCode = root?.optInt("code", code) ?: code
             val respMsg = root?.optString("message", "") ?: ""
-            DiagLog.i("弹幕发送结果 code=$respCode msg=$respMsg")
+            DiagLog.i("弹幕发送结果 http=$code code=$respCode msg=$respMsg body=${body.take(200)}")
             when {
                 respCode == 0 -> SendResult.Success
                 respCode == -101 -> SendResult.NotLoggedIn

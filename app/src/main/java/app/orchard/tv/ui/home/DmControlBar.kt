@@ -518,7 +518,10 @@ private fun DanmakuBlockGrid(requesters: List<FocusRequester>, upReq: FocusReque
         Triple("底部可见", requesters[1], !AerialSettings.danmakuBlockBottom),
     )
     Row(
-        Modifier.fillMaxWidth(),
+        Modifier
+            .fillMaxWidth()
+            // 末行按钮下方补一段呼吸: 否则两枚按钮顶着面板底内边距, 持焦放大后底边像被裁掉一角(对齐 H5 .prows 底 12px)。
+            .padding(bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items.forEachIndexed { i, (label, req, visible) ->

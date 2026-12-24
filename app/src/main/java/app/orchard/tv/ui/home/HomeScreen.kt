@@ -110,6 +110,7 @@ import androidx.compose.runtime.snapshotFlow
 import app.orchard.tv.system.DiagLog
 import app.orchard.tv.system.LaunchFallback
 import app.orchard.tv.system.NetKind
+import app.orchard.tv.system.Sounds
 import app.orchard.tv.system.SystemProbe
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -1068,6 +1069,7 @@ fun HomeScreen(
                             // 菜单键：二级菜单没开就开，开了就透传给卡片呼出上下文菜单
                             NativeKeyEvent.KEYCODE_MENU -> {
                                 if (overlay is Overlay.LiveSourceMenu) return@onPreviewKeyEvent false
+                                Sounds.select()
                                 vm.overlay = Overlay.LiveSourceMenu
                             }
                             // 返回键：二级菜单开着就透传给BackHandler关菜单，没开才恢复UI
@@ -1127,6 +1129,7 @@ fun HomeScreen(
                         if (overlay == Overlay.None && !pillFocused && focusedIndex >= 0) return@onPreviewKeyEvent false
                         // Inside a folder, Menu is the focused app's, as on Home.
                         if (overlay is Overlay.Folder) return@onPreviewKeyEvent false
+                        Sounds.select()
                         vm.overlay = if (overlay is Overlay.ControlCenter) {
                             if (liveMenuOpen) Overlay.LiveSourceMenu else Overlay.None
                         } else Overlay.ControlCenter()
@@ -1160,6 +1163,7 @@ fun HomeScreen(
                         // as Control Center's Inputs button does: the key reached Aerial and only
                         // showed an empty Inputs page (Philips 75PUF6393/T3, TV838, MStar, Android
                         // 6, issue #1580, the reporter's log on 1.99).
+                        Sounds.select()
                         vm.overlay = if (vm.sources.isEmpty() && SystemProbe.openInputPicker(appContext)) Overlay.None
                         else Overlay.ControlCenter(CcPage.Inputs)
                         true
