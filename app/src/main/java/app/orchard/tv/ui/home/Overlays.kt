@@ -59,6 +59,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
@@ -239,6 +240,7 @@ fun AppMenu(
                     .liquidGlass(20.dp)
                     .verticalScroll(scroll)
                     .padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 val title = when (page) {
                     MenuPage.Main -> shownApp.label
@@ -247,7 +249,7 @@ fun AppMenu(
                     MenuPage.Device -> stringResource(R.string.menu_source_device)
                 }
                 BasicText(
-                    title, style = Type.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    title, style = Type.Title.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
                 )
                 when (page) {
