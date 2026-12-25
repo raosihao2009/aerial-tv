@@ -1067,7 +1067,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1620;
+const PAGE_VER = 1621;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2813,6 +2813,7 @@ const Danmaku = {
     this.seq++;
     this.seen.clear();
     this.restart();
+    dmRenderDebugTest();
   },
   detach() {
     this.seq++;
@@ -3066,6 +3067,25 @@ const Danmaku = {
     } catch (e) { return { ok: false, reason: '网络错误', code: -1 }; }
   }
 };
+// 调试: 常驻测试弹幕(纯内存, 不回写原生设置), 用于手机端/电视端字号并排对比。
+let dmDebugTestOn = false;
+let dmDebugTestFont = 100;
+function dmRenderDebugTest() {
+  const layer = document.querySelector('.live-stage .dm-layer');
+  if (!layer) return;
+  let el = layer.querySelector('.dm-debug-test');
+  if (!dmDebugTestOn) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'dm-item dm-top dm-debug-test';
+    el.textContent = '弹幕测试哈哈哈哈';
+    layer.appendChild(el);
+  }
+  el.style.fontSize = dmFontPx(25, layer.clientHeight, dmDebugTestFont) + 'px';
+  el.style.top = '10px';
+  el.style.opacity = '1';
+  el.style.color = '#ffffff';
+}
 function dmPrefBool(k, d) { return state && state[k] != null ? !!state[k] : d; }
 function dmPrefInt(k, d) { return state && state[k] != null ? state[k] : d; }
 function dmDuration() {
@@ -3073,8 +3093,8 @@ function dmDuration() {
   const t = Math.max(0, Math.min(4, s - 1)) / 4;
   return Math.round(16000 - t * 11000);
 }
-function dmFontPx(biliSize, stageH) {
-  const pct = dmPrefInt('danmakuFont', 100);
+function dmFontPx(biliSize, stageH, overridePct) {
+  const pct = overridePct != null ? overridePct : dmPrefInt('danmakuFont', 100);
   const fs = Number(biliSize) || 25;
   // 100% 中字取一个分区高的 1/5(partH = H/5, 即 H/25), 与电视端同口径; 舞台高兜底 173, 封顶 22px。
   const h = stageH || 173;
@@ -3187,6 +3207,26 @@ function openDmSettings() {
     prows.appendChild(prow);
     staticCard.appendChild(prows);
     wrap.appendChild(staticCard);
+    // 调试: 常驻测试弹幕开关 + 独立字号滑块, 纯内存不回写原生, 双端字号对比用。
+    const debugCard = el('div', 'list pcard');
+    const dHead = el('div', 'item phead');
+    const dTxt = el('span', 'txt');
+    dTxt.appendChild(el('span', '', '调试'));
+    dHead.appendChild(dTxt);
+    debugCard.appendChild(dHead);
+    const dRows = el('div', 'prows');
+    const dProw = el('div', 'prow cols-2');
+    let dOn = dmDebugTestOn;
+    const dBtn = el('button', 'pbtn', '测试弹幕');
+    dBtn.type = 'button';
+    const dPaint = () => dBtn.setAttribute('aria-checked', String(dOn));
+    dBtn.onclick = () => { dOn = !dOn; dmDebugTestOn = dOn; dPaint(); dmRenderDebugTest(); };
+    dPaint();
+    dProw.appendChild(dBtn);
+    dRows.appendChild(dProw);
+    debugCard.appendChild(dRows);
+    wrap.appendChild(debugCard);
+    sliderCard(icons.font, '测试字号', 50, 200, 1, dmDebugTestFont, v => v + '%', v => { dmDebugTestFont = v; dmRenderDebugTest(); });
     body.appendChild(wrap);
   }, 'dm-sheet');
 }

@@ -306,6 +306,11 @@ object AerialSettings {
     /** 自定义屏蔽词(命中即屏蔽)。 */
     var danmakuBlockWords by mutableStateOf<Set<String>>(emptySet()); private set
 
+    /** 调试: 常驻测试弹幕开关(纯内存, 不落 prefs), 双端字号对比用。 */
+    var dmDebugTestOn by mutableStateOf(false); private set
+    /** 调试: 测试弹幕字号百分比(纯内存), 独立于正式字体大小。 */
+    var dmDebugTestFont by mutableIntStateOf(100); private set
+
     /** This TV counts as low-end for [Effects.Auto]; see DeviceClass. */
     var lowEnd = false; private set
 
@@ -648,6 +653,12 @@ object AerialSettings {
         danmakuFont = v.coerceIn(50, 200)
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putInt("danmaku_font", danmakuFont) }
     }
+
+    /** 调试: 测试弹幕开关, 纯内存不持久化。 */
+    fun toggleDmDebugTest(on: Boolean) { dmDebugTestOn = on }
+
+    /** 调试: 测试弹幕字号, 纯内存不持久化。 */
+    fun chooseDmDebugTestFont(v: Int) { dmDebugTestFont = v.coerceIn(50, 200) }
 
     fun chooseDanmakuArea(v: Int) {
         danmakuArea = v.coerceIn(10, 100)

@@ -487,6 +487,37 @@ internal fun DmControlBar(
                 )
                 DmSectionTitle("静态弹幕")
                 DanmakuBlockGrid(reqBlock, reqSpeed)
+                // 调试区: 常驻一条测试弹幕 + 独立字号滑块, 纯内存不持久化, 用于双端字号对比。
+                DmSectionTitle("调试")
+                BlockChip(
+                    label = "测试弹幕",
+                    selected = AerialSettings.dmDebugTestOn,
+                    focusRequester = null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusProperties {
+                            up = reqBlock[0]
+                            down = FocusRequester.Cancel
+                            left = FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                        },
+                    onClick = { AerialSettings.toggleDmDebugTest(!AerialSettings.dmDebugTestOn) },
+                )
+                SliderRow(
+                    glyph = Glyph.FontSize,
+                    label = "测试字号",
+                    level = (AerialSettings.dmDebugTestFont - 50) / 150f,
+                    value = "${AerialSettings.dmDebugTestFont}%",
+                    steps = 150,
+                    onStep = { by -> AerialSettings.chooseDmDebugTestFont(AerialSettings.dmDebugTestFont + by) },
+                    modifier = Modifier.focusProperties {
+                        up = FocusRequester.Cancel
+                        down = FocusRequester.Cancel
+                        left = FocusRequester.Cancel
+                        right = FocusRequester.Cancel
+                    },
+                    onClick = {},
+                )
             }
         }
 
@@ -556,7 +587,7 @@ private fun DanmakuBlockGrid(requesters: List<FocusRequester>, upReq: FocusReque
 private fun BlockChip(
     label: String,
     selected: Boolean,
-    focusRequester: FocusRequester,
+    focusRequester: FocusRequester? = null,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
