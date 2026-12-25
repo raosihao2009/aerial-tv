@@ -1067,7 +1067,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1622;
+const PAGE_VER = 1623;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3096,11 +3096,12 @@ function dmDuration() {
 function dmFontPx(biliSize, stageH, overridePct) {
   const pct = overridePct != null ? overridePct : dmPrefInt('danmakuFont', 100);
   const fs = Number(biliSize) || 25;
-  // 100% 中字取一个分区高的 1/5(partH = H/5, 即 H/25), 与电视端同口径; 舞台高兜底 173, 封顶 22px。
+  // 100% 中字取一个分区高的 1/5(partH = H/5, 即 H/25)。手机端整体基准 ×1.3: 100% 按电视端 130% 的大小渲染
+  // (手机屏小, 两端同 px 字在手机上显偏小); 电视端口径不动。舞台高兜底 173, 上限随基准放大到 28px。
   const h = stageH || 173;
   const base = h / 5 / 5;
-  const px = base * (fs / 25) * pct / 100;
-  return Math.max(8, Math.min(22, Math.round(px)));
+  const px = base * (fs / 25) * pct / 100 * 1.3;
+  return Math.max(8, Math.min(28, Math.round(px)));
 }
 function dmOpacity() {
   const pct = dmPrefInt('danmakuOpacity', 80);
