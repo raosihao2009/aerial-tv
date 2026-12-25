@@ -242,27 +242,6 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                 }
             }
         }
-        // 调试: 常驻测试弹幕, 贴顶常驻一行, 字号走独立调试档位(纯内存), 用于双端字号对比。
-        if (AerialSettings.dmDebugTestOn) {
-            val density = dmDensity
-            val debugFs = fontSizePx(25, AerialSettings.dmDebugTestFont, containerH)
-            Box(
-                Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(top = TOP_ROW.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(
-                    "弹幕测试哈哈哈哈",
-                    style = TextStyle(
-                        color = androidx.compose.ui.graphics.Color.White,
-                        fontSize = with(density) { (debugFs / density.density).sp },
-                        fontWeight = FontWeight.Medium,
-                        lineHeight = with(density) { (dmLineHeightPx(debugFs) / density.density).sp },
-                        shadow = dmShadow(),
-                    ),
-                    softWrap = false,
-                )
-            }
-        }
         // 顶部固定: 贴容器顶(留 TOP_ROW 前导, 对齐 H5), 独立轨不叠压, 从上至下排。
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(top = TOP_ROW.dp)) {
             for (t in 0 until TOP_TRACKS) {

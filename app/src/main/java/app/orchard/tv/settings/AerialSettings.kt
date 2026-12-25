@@ -306,11 +306,6 @@ object AerialSettings {
     /** 自定义屏蔽词(命中即屏蔽)。 */
     var danmakuBlockWords by mutableStateOf<Set<String>>(emptySet()); private set
 
-    /** 调试: 常驻测试弹幕开关(纯内存, 不落 prefs), 双端字号对比用。 */
-    var dmDebugTestOn by mutableStateOf(false); private set
-    /** 调试: 测试弹幕字号百分比(纯内存), 独立于正式字体大小。 */
-    var dmDebugTestFont by mutableIntStateOf(100); private set
-
     /** This TV counts as low-end for [Effects.Auto]; see DeviceClass. */
     var lowEnd = false; private set
 
@@ -629,57 +624,52 @@ object AerialSettings {
     }
 
     // ---- 弹幕偏好 setter ----
+    // 弹幕项走同步 commit 落盘: 手机端高频调节/进程易被回收, apply 的异步掉盘窗口内被杀会丢设置。
     fun chooseDanmakuOn(on: Boolean) {
         danmakuOn = on
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("danmaku_on", on) }
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putBoolean("danmaku_on", on) }
     }
 
     fun chooseAutoImmersiveOn(on: Boolean) {
         autoImmersiveOn = on
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("auto_immersive_on", on) }
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putBoolean("auto_immersive_on", on) }
     }
 
     fun chooseDanmakuSpeed(v: Int) {
         danmakuSpeed = v.coerceIn(1, 5)
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putInt("danmaku_speed", danmakuSpeed) }
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putInt("danmaku_speed", danmakuSpeed) }
     }
 
     fun chooseDanmakuOpacity(v: Int) {
         danmakuOpacity = v.coerceIn(20, 100)
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putInt("danmaku_opacity", danmakuOpacity) }
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putInt("danmaku_opacity", danmakuOpacity) }
     }
 
     fun chooseDanmakuFont(v: Int) {
         danmakuFont = v.coerceIn(50, 200)
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putInt("danmaku_font", danmakuFont) }
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putInt("danmaku_font", danmakuFont) }
     }
-
-    /** 调试: 测试弹幕开关, 纯内存不持久化。 */
-    fun toggleDmDebugTest(on: Boolean) { dmDebugTestOn = on }
-
-    /** 调试: 测试弹幕字号, 纯内存不持久化。 */
-    fun chooseDmDebugTestFont(v: Int) { dmDebugTestFont = v.coerceIn(50, 200) }
 
     fun chooseDanmakuArea(v: Int) {
         danmakuArea = v.coerceIn(10, 100)
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putInt("danmaku_area", danmakuArea) }
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putInt("danmaku_area", danmakuArea) }
     }
 
     fun chooseDanmakuBlockTop(on: Boolean) {
         danmakuBlockTop = on
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("danmaku_block_top", on) }
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putBoolean("danmaku_block_top", on) }
     }
 
     fun chooseDanmakuBlockBottom(on: Boolean) {
         danmakuBlockBottom = on
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("danmaku_block_bottom", on) }
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putBoolean("danmaku_block_bottom", on) }
     }
 
     /** 屏蔽四态单选: 一次写定顶部/底部两路是否屏蔽。 */
     fun chooseDanmakuBlock(top: Boolean, bottom: Boolean) {
         danmakuBlockTop = top
         danmakuBlockBottom = bottom
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) {
             putBoolean("danmaku_block_top", top)
             putBoolean("danmaku_block_bottom", bottom)
         }
@@ -687,12 +677,12 @@ object AerialSettings {
 
     fun chooseDanmakuBlockColor(on: Boolean) {
         danmakuBlockColor = on
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("danmaku_block_color", on) }
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putBoolean("danmaku_block_color", on) }
     }
 
     fun chooseDanmakuBlockWords(words: Set<String>) {
         danmakuBlockWords = words
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putStringSet("danmaku_block_words", words) }
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putStringSet("danmaku_block_words", words) }
     }
 
 }

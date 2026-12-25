@@ -183,8 +183,6 @@ internal fun DmControlBar(
     val reqFont = remember { FocusRequester() }
     val reqSpeed = remember { FocusRequester() }
     val reqBlock = List(4) { remember { FocusRequester() } }
-    val reqDebugChip = remember { FocusRequester() }
-    val reqDebugSlider = remember { FocusRequester() }
     val dmLoading = remember { FocusRequester() }
     // 加载胶囊当前是否持焦; 加载结束时据此把焦点归还控制中心胶囊, 避免节点摘除后焦点悬空重搜。
     var dmLoadingFocused by remember { mutableStateOf(false) }
@@ -488,39 +486,7 @@ internal fun DmControlBar(
                     onClick = {},
                 )
                 DmSectionTitle("静态弹幕")
-                DanmakuBlockGrid(reqBlock, reqSpeed, reqDebugChip)
-                // 调试区: 常驻一条测试弹幕 + 独立字号滑块, 纯内存不持久化, 用于双端字号对比。
-                DmSectionTitle("调试")
-                BlockChip(
-                    label = "测试弹幕",
-                    selected = AerialSettings.dmDebugTestOn,
-                    focusRequester = reqDebugChip,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusProperties {
-                            up = reqBlock[1]
-                            down = reqDebugSlider
-                            left = FocusRequester.Cancel
-                            right = FocusRequester.Cancel
-                        },
-                    onClick = { AerialSettings.toggleDmDebugTest(!AerialSettings.dmDebugTestOn) },
-                )
-                SliderRow(
-                    glyph = Glyph.FontSize,
-                    label = "测试字号",
-                    level = (AerialSettings.dmDebugTestFont - 50) / 150f,
-                    value = "${AerialSettings.dmDebugTestFont}%",
-                    steps = 150,
-                    onStep = { by -> AerialSettings.chooseDmDebugTestFont(AerialSettings.dmDebugTestFont + by) },
-                    focusRequester = reqDebugSlider,
-                    modifier = Modifier.focusProperties {
-                        up = reqDebugChip
-                        down = FocusRequester.Cancel
-                        left = FocusRequester.Cancel
-                        right = FocusRequester.Cancel
-                    },
-                    onClick = {},
-                )
+                DanmakuBlockGrid(reqBlock, reqSpeed)
             }
         }
 
@@ -546,7 +512,7 @@ internal fun DmControlBar(
  * 底层存的仍是屏蔽位(是否屏蔽该路): 勾选=可见=对应屏蔽位取反; 不勾选=屏蔽该路。
  */
 @Composable
-private fun DanmakuBlockGrid(requesters: List<FocusRequester>, upReq: FocusRequester, downReq: FocusRequester) {
+private fun DanmakuBlockGrid(requesters: List<FocusRequester>, upReq: FocusRequester) {
     // 0=顶部, 1=底部。visible = 该路当前可见。
     val items = listOf(
         Triple("顶部可见", requesters[0], !AerialSettings.danmakuBlockTop),
@@ -568,7 +534,7 @@ private fun DanmakuBlockGrid(requesters: List<FocusRequester>, upReq: FocusReque
                     .weight(1f)
                     .focusProperties {
                         up = upReq
-                        down = if (i == 1) downReq else FocusRequester.Cancel
+                        down = FocusRequester.Cancel
                         left = if (i == 1) requesters[0] else FocusRequester.Cancel
                         right = if (i == 0) requesters[1] else FocusRequester.Cancel
                     },

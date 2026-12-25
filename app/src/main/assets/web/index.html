@@ -1067,7 +1067,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1624;
+const PAGE_VER = 1625;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2795,7 +2795,7 @@ const Danmaku = {
   msgBytes: 0,
   added: 0,
   received: 0,
-  blocked: 0,
+  blockedCount: 0,
   dedup: 0,
   outside: 0,
   reconnectTimer: null,
@@ -2813,7 +2813,6 @@ const Danmaku = {
     this.seq++;
     this.seen.clear();
     this.restart();
-    dmRenderDebugTest();
   },
   detach() {
     this.seq++;
@@ -2898,7 +2897,7 @@ const Danmaku = {
     const mySeq = this.seq;
     this.summaryTimer = setInterval(() => {
       if (this.seq !== mySeq) return;
-      reportFeDiag('dm-summary', `收到=${this.received} 上屏=${this.added} 去重=${this.dedup} 屏蔽=${this.blocked} 越界=${this.outside} 在屏=${this.layer ? this.layer.children.length : 0}`);
+      reportFeDiag('dm-summary', `收到=${this.received} 上屏=${this.added} 去重=${this.dedup} 屏蔽=${this.blockedCount} 越界=${this.outside} 在屏=${this.layer ? this.layer.children.length : 0}`);
     }, 5000);
   },
   // 断线/报错 5s 后重连, 对齐原生端重连口径; 换房/ detach/关闭弹幕时 seq 翻转或 enabled=false, 重连自动放弃。
@@ -2970,7 +2969,7 @@ const Danmaku = {
   },
 
   addDanmaku(m) {
-    if (this.blocked(m)) { this.blocked++; return; }
+    if (this.blocked(m)) { this.blockedCount++; return; }
     const layer = this.layer;
     if (!layer) { reportFeDiag('dm-add', 'no layer'); return; }
     this.added++;
@@ -2979,7 +2978,7 @@ const Danmaku = {
     const item = document.createElement('div');
     item.className = 'dm-item' + (m.mode === 5 ? ' dm-top' : m.mode === 4 ? ' dm-bottom' : '');
     item.textContent = m.text;
-    const fsPx = dmFontPx(m.fontSize, layer.clientHeight);
+    const fsPx = dmFontPx(m.fontSize);
     item.style.fontSize = fsPx + 'px';
     item.style.opacity = dmOpacity();
     item.style.color = '#' + (m.color >>> 0).toString(16).padStart(6, '0');
@@ -2987,7 +2986,7 @@ const Danmaku = {
     const areaPct = dmPrefInt('danmakuArea', 25);
     // 槽位按中字 100% 基准行盒排布(不随本条字号放大压扁); 轨数=可用区高能容几条基准行盒, 上限 10,
     // 火爆直播间全区域要能铺满多行。本条字号偏大在槽内居中, 不按自身行盒误滤后半轨。
-    const baseFsPx = dmFontPx(25, layer.clientHeight);
+    const baseFsPx = dmFontPx(25);
     const baseLineH = Math.max(baseFsPx, Math.round(baseFsPx * 1.3));
     const rollCount = Math.max(1, Math.min(10, Math.floor(availH / baseLineH)));
     // 固定弹幕(顶5/底4)每条占独立轨, 预留 4 槽; 不受分区影响。
@@ -3067,25 +3066,6 @@ const Danmaku = {
     } catch (e) { return { ok: false, reason: '网络错误', code: -1 }; }
   }
 };
-// 调试: 常驻测试弹幕(纯内存, 不回写原生设置), 用于手机端/电视端字号并排对比。
-let dmDebugTestOn = false;
-let dmDebugTestFont = 100;
-function dmRenderDebugTest() {
-  const layer = document.querySelector('.live-stage .dm-layer');
-  if (!layer) return;
-  let el = layer.querySelector('.dm-debug-test');
-  if (!dmDebugTestOn) { if (el) el.remove(); return; }
-  if (!el) {
-    el = document.createElement('div');
-    el.className = 'dm-item dm-top dm-debug-test';
-    el.textContent = '弹幕测试哈哈哈哈';
-    layer.appendChild(el);
-  }
-  el.style.fontSize = dmFontPx(25, layer.clientHeight, dmDebugTestFont) + 'px';
-  el.style.top = '10px';
-  el.style.opacity = '1';
-  el.style.color = '#ffffff';
-}
 function dmPrefBool(k, d) { return state && state[k] != null ? !!state[k] : d; }
 function dmPrefInt(k, d) { return state && state[k] != null ? state[k] : d; }
 function dmDuration() {
@@ -3095,10 +3075,9 @@ function dmDuration() {
 }
 // 手机端弹幕字号: 100% 中字基准直接硬编码固定 px, 不再按舞台高比例推算、也不乘整体缩放系数。
 // 想调手机端基准大小只改 DM_BASE_FS; B 站字号档(小/中/大)与用户滑块百分比在此基准上同比缩放。
-// stageH 仅为兼容现有调用签名保留, 不再参与计算。
 const DM_BASE_FS = 12;
-function dmFontPx(biliSize, stageH, overridePct) {
-  const pct = overridePct != null ? overridePct : dmPrefInt('danmakuFont', 100);
+function dmFontPx(biliSize) {
+  const pct = dmPrefInt('danmakuFont', 100);
   const fs = Number(biliSize) || 25;
   const px = DM_BASE_FS * (fs / 25) * pct / 100;
   return Math.max(8, Math.min(28, Math.round(px)));
@@ -3115,13 +3094,52 @@ function dmAreaParts() {
 function dmAreaFraction() {
   return dmAreaParts() / 5;
 }
+// 设置键类型口径: 乐观更新本地 state 时按规范类型落, 避免回读出现 "1"/true 混用。
+const DM_BOOL_KEYS = { danmakuOn: 1, autoImmersiveOn: 1, danmakuBlockTop: 1, danmakuBlockBottom: 1, danmakuBlockColor: 1, wallpaperSoundOn: 1 };
+const DM_NUM_KEYS = { danmakuSpeed: 1, danmakuOpacity: 1, danmakuFont: 1, danmakuArea: 1, photoMinutes: 1 };
+function dmNormVal(key, value) {
+  if (DM_BOOL_KEYS[key]) return value === '1';
+  if (DM_NUM_KEYS[key]) return Number(value);
+  return value;
+}
+const dmPending = {};
 function dmPostSetting(key, value) {
-  const fd = new URLSearchParams({ key: key, value: value, on: value === '1' ? '1' : '0' });
-  // 响应体是全量 state: 把该键规范值回写本地, 否则弹窗重开读到旧快照(表现为设置没存上); 不 take/整表重建, 避免打断滑块拖拽。
-  fetch(base + 'api/setting', { method: 'POST', body: fd })
-    .then(r => r.json())
-    .then(s => { if (s && state && s[key] != null) state[key] = s[key]; })
-    .catch(() => {});
+  const prev = state ? state[key] : undefined;
+  const norm = dmNormVal(key, value);
+  // 乐观更新: 面板立即反映新值, 不等响应; 响应回来再以后端规范值覆盖。
+  if (state) state[key] = norm;
+  const send = () => {
+    const fd = new URLSearchParams({ key: key, value: value, on: value === '1' ? '1' : '0' });
+    const applyResp = (s) => {
+      if (s && state && s[key] != null) state[key] = s[key];
+      // 后端拒绝(known=false)或回读缺该键: 回滚本地旧值, 避免面板停在一个没存上的假状态。
+      if (s && s.saved === false) { if (state) state[key] = prev; reportFeDiag('setting', 'rejected ' + key); }
+    };
+    fetch(base + 'api/setting', { method: 'POST', body: fd })
+      .then(r => r.json())
+      .then(applyResp)
+      .catch(() => {
+        // 失败重试一次; 仍失败回滚本地并打点, 不再静默吞掉导致"看着改了其实没存上"。
+        fetch(base + 'api/setting', { method: 'POST', body: fd })
+          .then(r => r.json())
+          .then(applyResp)
+          .catch(() => { if (state) state[key] = prev; reportFeDiag('setting', 'fail ' + key + '=' + value); });
+      });
+  };
+  // 整型滑块连续拖动连发: 300ms 防抖合并, 避免请求风暴与旧响应乱序覆盖; 开关立即发。
+  if (DM_NUM_KEYS[key]) {
+    if (dmPending[key]) clearTimeout(dmPending[key].timer);
+    dmPending[key] = { timer: setTimeout(() => { dmPending[key] = null; send(); }, 300), send: send };
+  } else {
+    send();
+  }
+}
+// 弹层关闭/切后台时把还在防抖窗内的设置立即发出, 避免最后一次调节被 timer 丢掉。
+function dmFlushPendingSettings() {
+  for (const k in dmPending) {
+    const p = dmPending[k];
+    if (p) { clearTimeout(p.timer); dmPending[k] = null; p.send(); }
+  }
 }
 /* 弹幕设置弹层: 每项一张气泡卡(标题在上、滑块在下, 左图标/中滑块/右参数), 静态弹幕用个性化分段按钮, 口径对齐电视端。 */
 function openDmSettings() {
@@ -3208,26 +3226,6 @@ function openDmSettings() {
     prows.appendChild(prow);
     staticCard.appendChild(prows);
     wrap.appendChild(staticCard);
-    // 调试: 常驻测试弹幕开关 + 独立字号滑块, 纯内存不回写原生, 双端字号对比用。
-    const debugCard = el('div', 'list pcard');
-    const dHead = el('div', 'item phead');
-    const dTxt = el('span', 'txt');
-    dTxt.appendChild(el('span', '', '调试'));
-    dHead.appendChild(dTxt);
-    debugCard.appendChild(dHead);
-    const dRows = el('div', 'prows');
-    const dProw = el('div', 'prow cols-2');
-    let dOn = dmDebugTestOn;
-    const dBtn = el('button', 'pbtn', '测试弹幕');
-    dBtn.type = 'button';
-    const dPaint = () => dBtn.setAttribute('aria-checked', String(dOn));
-    dBtn.onclick = () => { dOn = !dOn; dmDebugTestOn = dOn; dPaint(); dmRenderDebugTest(); };
-    dPaint();
-    dProw.appendChild(dBtn);
-    dRows.appendChild(dProw);
-    debugCard.appendChild(dRows);
-    wrap.appendChild(debugCard);
-    sliderCard(icons.font, '测试字号', 50, 200, 1, dmDebugTestFont, v => v + '%', v => { dmDebugTestFont = v; dmRenderDebugTest(); });
     body.appendChild(wrap);
   }, 'dm-sheet');
 }
@@ -3464,6 +3462,7 @@ function openSheet(build, cls) {
 function closeSheet(src) {
   if (sheet.hidden || sheet.closing) return;
   sheetRepaintFns.forEach(x => clearInterval(x.timer)); sheetRepaintFns = [];
+  dmFlushPendingSettings();
   const prev = sheetStack.pop();
   // 路径后缀: revert=恢复上一层(直接换节点, 无下滑退出动画); dismiss=全关(走 .2s 过渡)。
   // 用户反馈"很快、没下滑动画"即命中 revert 或节点被直接替换, 据此区分。
@@ -4077,8 +4076,8 @@ const resumeLiveOnShow = () => {
     renderLive();
   }
 };
-document.addEventListener('visibilitychange', () => { if (document.hidden) pauseLiveOnHide(); else resumeLiveOnShow(); });
-window.addEventListener('pagehide', pauseLiveOnHide);
+document.addEventListener('visibilitychange', () => { if (document.hidden) { dmFlushPendingSettings(); pauseLiveOnHide(); } else resumeLiveOnShow(); });
+window.addEventListener('pagehide', () => { dmFlushPendingSettings(); pauseLiveOnHide(); });
 /* 壳 onResume 兜底: WebView 里 visibilitychange/onStop 偶发不触发, 原生回前台/亮屏再调一次。 */
 window.__onResumeLive = resumeLiveOnShow;
 
