@@ -213,7 +213,7 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
         val rollRowDp = with(dmDensity) { linePx.toDp() }
         val fixedRowDp = with(dmDensity) { linePx.toDp() }
         rollTrackCountRef.intValue = rollTracks
-        DiagLog.i("弹幕渲染: 容器W=${containerW.toInt()} 容器H=${containerH.toInt()} 分区=$parts 可用H=${availH.toInt()} 滚动轨数=$rollTracks 行盒=${linePx.toInt()}px")
+        DiagLog.i("弹幕渲染: 容器W=${containerW.toInt()} 容器H=${containerH.toInt()} 字号=${AerialSettings.danmakuFont}% 基准Fs=${baseFsPx.toInt()}px 分区=$parts 可用H=${availH.toInt()} 滚动轨数=$rollTracks 行盒=${linePx.toInt()}px")
         // 按轨分组: 纵向位置全部交给 Column 槽位流决定, 不再用 offset 纵向位移。
         // 部分 TV 固件 offset 的 y 偏移不介入布局摆放(盒 top 恒 0), 多轨叠在同一行, 顶/底固定轨
         // 也被压在顶部显不出来; 槽位由布局测量摆放, 固件无关。

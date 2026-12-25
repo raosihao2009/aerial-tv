@@ -1067,7 +1067,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1619;
+const PAGE_VER = 1620;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2983,6 +2983,7 @@ const Danmaku = {
     item.style.opacity = dmOpacity();
     item.style.color = '#' + (m.color >>> 0).toString(16).padStart(6, '0');
     const availH = layer.clientHeight / 5 * dmAreaParts();
+    const areaPct = dmPrefInt('danmakuArea', 25);
     // 槽位按中字 100% 基准行盒排布(不随本条字号放大压扁); 轨数=可用区高能容几条基准行盒, 上限 10,
     // 火爆直播间全区域要能铺满多行。本条字号偏大在槽内居中, 不按自身行盒误滤后半轨。
     const baseFsPx = dmFontPx(25, layer.clientHeight);
@@ -3008,7 +3009,7 @@ const Danmaku = {
       const sr = stageBox ? stageBox.getBoundingClientRect() : null;
       const vr = vid ? vid.getBoundingClientRect() : null;
       const geom = ` stage=${sr ? (sr.width|0) + 'x' + (sr.height|0) + '@' + (sr.top|0) : 'na'} video=${vr ? (vr.width|0) + 'x' + (vr.height|0) + '@' + (vr.top|0) : 'na'}`;
-      reportFeDiag('dm-geo', `mode=${m.mode} track=${track} n=${n} rowH=${rowH.toFixed(1)} availH=${availH.toFixed(1)} top=${top.toFixed(1)} W=${W} H=${layer.clientHeight}${geom} | ${String(m.text).slice(0, 12)}`);
+      reportFeDiag('dm-geo', `mode=${m.mode} area=${areaPct} track=${track} n=${n} baseFs=${baseFsPx.toFixed(1)} rowH=${rowH.toFixed(1)} availH=${availH.toFixed(1)} top=${top.toFixed(1)} W=${W} H=${layer.clientHeight}${geom} | ${String(m.text).slice(0, 12)}`);
     }
     layer.appendChild(item);
     if (m.mode !== 5 && m.mode !== 4) {
