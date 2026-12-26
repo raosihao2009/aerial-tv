@@ -345,11 +345,65 @@ class DanmakuClient(
             fontSize = 25
             dmId = 0L
         }
+        // extra 解析: id_str 唯一指纹 + 全局表情 emots; meta[13] 对象承载房间表情。
+        var idStr = ""
+        val emotes = mutableMapOf<String, Emote>()
+        if (meta != null) {
+            // 房间表情: meta[13] 为对象(普通弹幕是字符串 "{}"), 取其图片与唯一标识。
+            val roomEmote = meta.optJSONObject(13)
+            if (roomEmote != null) {
+                val u = roomEmote.optString("url", "")
+                if (u.isNotBlank()) {
+                    val unique = roomEmote.optString("emoticon_unique", "")
+                    emotes[unique.ifBlank { text }] = Emote(
+                        url = if (u.startsWith("//")) "https:$u" else u,
+                        width = roomEmote.optInt("width", 60),
+                        height = roomEmote.optInt("height", 60),
+                        unique = unique,
+                        label = unique.ifBlank { text },
+                    )
+                }
+            }
+            // extra JSON 字符串(meta[15].extra): id_str 去重指纹 + 全局表情 emots(键=触发词)。
+            val extraHolder = meta.optJSONObject(15)
+            val extraStr = extraHolder?.optString("extra", "")
+            if (!extraStr.isNullOrBlank()) {
+                runCatching {
+                    val ex = JSONObject(extraStr)
+                    idStr = ex.optString("id_str", "")
+                    val emots = ex.optJSONObject("emots")
+                    if (emots != null) {
+                        val keys = emots.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            val eo = emots.optJSONObject(k) ?: continue
+                            val u = eo.optString("url", "")
+                            if (u.isBlank()) continue
+                            emotes[k] = Emote(
+                                url = if (u.startsWith("//")) "https:$u" else u,
+                                width = eo.optInt("width", 60),
+                                height = eo.optInt("height", 60),
+                                unique = eo.optString("emotion_unique", eo.optString("emoticon_unique", "")),
+                                label = k,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val rnd = if (meta != null) meta.optLong(5, 0L) else 0L
+        // 去重指纹: 优先 id_str 唯一 id; 登录用户退 uid|text; 匿名退随机 rnd; 都缺留空不挡。
+        val dmKey = when {
+            idStr.isNotBlank() -> "i:$idStr"
+            uid > 0L -> "u:$uid|$text"
+            rnd != 0L -> "r:$rnd"
+            else -> ""
+        }
         if (meta != null && !metaLogged) {
             metaLogged = true
             DiagLog.i("弹幕解析: info0=${meta.toString()} text=${text.take(12)}")
         }
-        main.post { if (!stopped) listener.onDanmaku(DanmakuMsg(uid, uname, text, color, mode, fontSize, dmId)) }
+        main.post { if (!stopped) listener.onDanmaku(DanmakuMsg(uid, uname, text, color, mode, fontSize, dmId, dmKey, emotes)) }
     }
 
     private fun zlibInflate(input: ByteArray): ByteArray? = runCatching {

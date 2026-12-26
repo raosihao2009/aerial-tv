@@ -136,6 +136,48 @@ object DanmakuApi {
         }
     }
 
+    /**
+     * 拉取当前直播间可用表情列表(官方 + 房间表情), 扁平化供面板选择。
+     * 未登录/风控失败返回空列表, 面板退化为纯文字输入。IO 调用, 勿在主线程跑。
+     */
+    fun emoticons(roomId: Long): List<Emote> = runCatching {
+        val api = "https://api.live.bilibili.com/xlive/web-ucenter/v2/emoticon/GetEmoticons?platform=pc&room_id=$roomId"
+        val c = getConnection(api, referer = "https://live.bilibili.com/$roomId")
+        c.connectTimeout = 8_000; c.readTimeout = 8_000
+        val body = c.inputStream.bufferedReader().readText(); c.disconnect()
+        val root = JSONObject(body)
+        if (root.optInt("code", -1) != 0) {
+            DiagLog.i("表情列表失败 room=$roomId code=${root.optInt("code")} msg=${root.optString("message")}")
+            return@runCatching emptyList()
+        }
+        val data = root.optJSONObject("data") ?: return@runCatching emptyList()
+        val packs = data.optJSONArray("data") ?: return@runCatching emptyList()
+        val out = mutableListOf<Emote>()
+        for (i in 0 until packs.length()) {
+            val pack = packs.optJSONObject(i) ?: continue
+            val arr = pack.optJSONArray("emoticons") ?: continue
+            for (j in 0 until arr.length()) {
+                val e = arr.optJSONObject(j) ?: continue
+                val rawUrl = e.optString("url", "")
+                if (rawUrl.isBlank()) continue
+                val unique = e.optString("emoticon_unique", "")
+                val label = e.optString("emoji", "").ifBlank { unique }
+                out += Emote(
+                    url = if (rawUrl.startsWith("//")) "https:$rawUrl" else rawUrl,
+                    width = e.optInt("width", 60),
+                    height = e.optInt("height", 60),
+                    unique = unique,
+                    label = label,
+                )
+            }
+        }
+        DiagLog.i("表情列表成功 room=$roomId 数量=${out.size}")
+        out
+    }.getOrElse {
+        DiagLog.i("表情列表异常 room=$roomId: ${it.message ?: it::class.java.simpleName}")
+        emptyList()
+    }
+
     private fun getConnection(api: String, method: String = "GET", referer: String = "https://live.bilibili.com/"): HttpURLConnection {
         val c = URL(api).openConnection() as HttpURLConnection
         c.requestMethod = method

@@ -3,13 +3,17 @@ package app.orchard.tv.ui.home
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -24,9 +28,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -38,11 +45,15 @@ import app.orchard.tv.apps.danmaku.DanmakuClient
 import app.orchard.tv.apps.danmaku.DanmakuListener
 import app.orchard.tv.apps.danmaku.DanmakuMsg
 import app.orchard.tv.apps.danmaku.DanmakuApi
+import app.orchard.tv.apps.danmaku.Emote
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.system.DiagLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import android.graphics.BitmapFactory
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.math.roundToInt
 
 /** 一条已分配轨道的弹幕(Compose 层)。 */
@@ -55,7 +66,35 @@ private data class DmEntry(
     val track: Int,
     val bornAt: Long,
     val ttlMs: Long,
+    val emotes: Map<String, Emote> = emptyMap(),
 )
+
+/** 弹幕图文混排片段: 纯文本段 / 表情段。 */
+private sealed class DmSegment {
+    data class TextSeg(val text: String) : DmSegment()
+    data class EmoteSeg(val emote: Emote) : DmSegment()
+}
+
+/** 按触发词把弹幕文本切成图文片段; 触发词按长度降序匹配, 避免短词先切吃掉长词。 */
+private fun splitDmText(text: String, emotes: Map<String, Emote>): List<DmSegment> {
+    if (emotes.isEmpty()) return listOf(DmSegment.TextSeg(text))
+    val keys = emotes.keys.sortedByDescending { it.length }
+    val out = mutableListOf<DmSegment>()
+    var rest = text
+    while (rest.isNotEmpty()) {
+        var hitKey: String? = null
+        var hitIdx = -1
+        for (k in keys) {
+            val i = rest.indexOf(k)
+            if (i >= 0 && (hitIdx < 0 || i < hitIdx)) { hitIdx = i; hitKey = k }
+        }
+        if (hitKey == null) { out.add(DmSegment.TextSeg(rest)); break }
+        if (hitIdx > 0) out.add(DmSegment.TextSeg(rest.substring(0, hitIdx)))
+        out.add(DmSegment.EmoteSeg(emotes[hitKey]!!))
+        rest = rest.substring(hitIdx + hitKey.length)
+    }
+    return out
+}
 
 // 滚动轨分配容量上限; 实际轨数按可用区高能容几条行盒动态取(对齐 B站/西瓜: 区域从顶向下, 轨高固定不压扁)。
 // 上限 10: 春晚量级火爆直播间全区域要能铺满多行, 不被常数压成一两行。
@@ -118,14 +157,8 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
             // B 站协议: 1/2/3/6=滚动, 4=固定底部, 5=固定顶部; 其余归其他。
             val mi = when (msg.mode) { 5 -> 2; 4 -> 3; 1 -> 1; else -> 0 }
             modeRecv[mi]++
-            // 同 uid 同文字在 60s 内重复到达(重连补发/重复帧)只上屏一次。
-            // 指纹优先唯一 dmid; 真实 uid 退回 uid|text; 匿名(uid<=0)且无 dmid 不参与文本去重,
-            // 避免不同观众发相同高频词(666/哈哈)被当成重复补发误杀。
-            val fp = when {
-                msg.dmId != 0L -> "d:${msg.dmId}"
-                msg.uid > 0L -> "u:${msg.uid}|${msg.text}"
-                else -> null
-            }
+            // 去重指纹: 统一用 Client 解析的 dmKey(id_str 优先, 退 uid|text, 再退 rnd); 空键不参与去重。
+            val fp = msg.dmKey.ifEmpty { null }
             val nowNano = System.nanoTime()
             if (fp != null) {
                 seen.entries.removeAll { nowNano - it.value > 60_000_000_000L }
@@ -151,7 +184,7 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                 DmEntry(
                     id = nextId.longValue++,
                     text = msg.text, color = msg.color, mode = msg.mode, fontSize = msg.fontSize,
-                    track = track, bornAt = now, ttlMs = ttl,
+                    track = track, bornAt = now, ttlMs = ttl, emotes = msg.emotes,
                 )
             )
             addedCount.longValue++
@@ -334,22 +367,60 @@ private fun RollingDm(
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        if (inBounds) BasicText(
-            entry.text,
-            style = TextStyle(
+        if (inBounds) {
+            val textStyle = TextStyle(
                 color = dmColor(entry.color),
                 fontSize = with(density) { (fontSize / density.density).sp },
                 fontWeight = FontWeight.Medium,
                 // 行盒必须高于字号: 中文 descent 占约 0.2em, 行高压到 1.0 倍字号会把下半截裁掉。
                 lineHeight = with(density) { (dmLineHeightPx(fontSize) / density.density).sp },
                 shadow = dmShadow(),
-            ),
-            onTextLayout = {
-                if (textW <= 0f) DiagLog.i("弹幕滚动: 首条 track=$track mode=${entry.mode} fs=${entry.fontSize} textW=${it.size.width} 起点W=${containerW.toInt()} anim=${"%.2f".format(anim.value)}")
-                textW = it.size.width.toFloat()
-            },
-            softWrap = false,
-        )
+            )
+            // 图文混排: 文本片段 + 表情片段; 整行宽度由 Row 布局测量, 驱动横穿终点与错峰占用。
+            Row(
+                Modifier.onGloballyPositioned { textW = it.size.width.toFloat() },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                splitDmText(entry.text, entry.emotes).forEach { seg ->
+                    when (seg) {
+                        is DmSegment.TextSeg -> BasicText(seg.text, style = textStyle, softWrap = false)
+                        is DmSegment.EmoteSeg -> EmoteImage(seg.emote, trackHpx, density)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 表情图: 内存缓存 URL→Bitmap, 异步加载; 未解码前占位等宽, 避免布局宽度跳变。 */
+private val emoteBitmapCache = mutableMapOf<String, ImageBitmap>()
+
+private suspend fun loadEmoteBitmap(url: String): ImageBitmap? = withContext(Dispatchers.IO) {
+    runCatching {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 6_000; conn.readTimeout = 6_000
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
+        val bytes = conn.inputStream.use { it.readBytes() }
+        conn.disconnect()
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    }.getOrNull()
+}
+
+@Composable
+private fun EmoteImage(emote: Emote, heightPx: Float, density: androidx.compose.ui.unit.Density) {
+    val sizeDp = with(density) { heightPx.toDp() }
+    val ratio = if (emote.width > 0 && emote.height > 0) emote.height.toFloat() / emote.width else 1f
+    val wDp = if (emote.width > 0) sizeDp / ratio else sizeDp
+    var bmp by remember(emote.url) { mutableStateOf(emoteBitmapCache[emote.url]) }
+    LaunchedEffect(emote.url) {
+        if (bmp == null) bmp = loadEmoteBitmap(emote.url)?.also { emoteBitmapCache[emote.url] = it }
+    }
+    val cached = bmp
+    if (cached != null) {
+        Image(cached, contentDescription = null, contentScale = ContentScale.Fit,
+            modifier = Modifier.width(wDp).height(sizeDp))
+    } else {
+        Spacer(Modifier.width(wDp).height(sizeDp))
     }
 }
 
@@ -378,17 +449,21 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, containerH: Float) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(
-            entry.text,
-            style = TextStyle(
-                color = dmColor(entry.color),
-                fontSize = with(density) { (fontSize / density.density).sp },
-                fontWeight = FontWeight.Medium,
-                lineHeight = with(density) { (dmLineHeightPx(fontSize) / density.density).sp },
-                shadow = dmShadow(),
-            ),
-            softWrap = false,
+        val textStyle = TextStyle(
+            color = dmColor(entry.color),
+            fontSize = with(density) { (fontSize / density.density).sp },
+            fontWeight = FontWeight.Medium,
+            lineHeight = with(density) { (dmLineHeightPx(fontSize) / density.density).sp },
+            shadow = dmShadow(),
         )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            splitDmText(entry.text, entry.emotes).forEach { seg ->
+                when (seg) {
+                    is DmSegment.TextSeg -> BasicText(seg.text, style = textStyle, softWrap = false)
+                    is DmSegment.EmoteSeg -> EmoteImage(seg.emote, rowH, density)
+                }
+            }
+        }
     }
 }
 

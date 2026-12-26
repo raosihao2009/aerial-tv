@@ -307,6 +307,20 @@ class PhoneServer private constructor(private val context: Context, private val 
                         json(JSONObject().put("ok", true).put("room", room).put("token", info.token).put("uid", BiliAccount.uid ?: "").put("buvid", BiliLiveApi.buvid3()).put("hosts", hosts))
                     }
                 }
+                // 表情列表走原生代理: 复用登录 cookie, H5 不接触登录态。
+                session.method == Method.GET && path == "/api/bili/emoticons" -> {
+                    val rawUrl = queryOf(session.queryParameterString, "url")
+                    val room = queryOf(session.queryParameterString, "room")?.toLongOrNull()
+                        ?: DanmakuApi.resolveRoomId(rawUrl)
+                    val list = room?.let { DanmakuApi.emoticons(it) }.orEmpty()
+                    val arr = JSONArray()
+                    list.forEach { e ->
+                        arr.put(JSONObject()
+                            .put("url", e.url).put("width", e.width).put("height", e.height)
+                            .put("unique", e.unique).put("label", e.label))
+                    }
+                    json(JSONObject().put("ok", true).put("emotes", arr))
+                }
                 // 发弹幕走原生代理: cookie/csrf 只在原生侧, H5 不接触登录态。
                 session.method == Method.POST && path == "/api/bili/danmu-send" -> {
                     val f = form(session)

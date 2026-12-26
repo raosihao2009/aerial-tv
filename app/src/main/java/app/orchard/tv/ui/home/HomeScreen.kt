@@ -595,6 +595,13 @@ fun HomeScreen(
         }
         prevOffline = offline
     }
+    // 直播预览开关被关闭时: 若正停在直播源菜单, 立即关闭菜单回到一级应用网格(应用菜单)。
+    // 口径: 仅判开关, "无预览应用"不触发电视端回退。
+    LaunchedEffect(AerialSettings.livePreviewEnabled) {
+        if (!AerialSettings.livePreviewEnabled && overlay is Overlay.LiveSourceMenu) {
+            vm.overlay = Overlay.None
+        }
+    }
     // 二级菜单打开时如果有未知状态的源, 也触发一次检测
     LaunchedEffect(overlay is Overlay.LiveSourceMenu) {
         if (overlay is Overlay.LiveSourceMenu) {

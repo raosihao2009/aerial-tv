@@ -1,5 +1,15 @@
 package app.orchard.tv.apps.danmaku
 
+/** 一条弹幕里的表情素材: 触发词/唯一标识 → 图片地址与尺寸。 */
+data class Emote(
+    val url: String,
+    val width: Int,
+    val height: Int,
+    val unique: String,
+    /** 触发词(全局表情=emoji 文本; 房间表情=emoticon_unique), 发送时回填到 msg。 */
+    val label: String,
+)
+
 /**
  * 一条直播间弹幕。
  *
@@ -7,6 +17,8 @@ package app.orchard.tv.apps.danmaku
  *
  * @param mode B 站弹幕类型: 1/2/3/6=滚动, 4=固定底部, 5=固定顶部, 7=高级/特殊。
  * @param fontSize B 站字号档(px): 12 非常小 / 16 特小 / 18 小 / 25 中 / 36 大 / 45 很大 / 64 特别大; 缺省 25(中字)。
+ * @param dmKey 去重指纹键: 优先 extra.id_str 唯一 id, 退回 uid|text, 再退随机 rnd; 用于挡重连/重复帧。
+ * @param emotes 本条弹幕携带的表情素材表, 键为文本里的触发词; 空表表示纯文字弹幕。
  */
 data class DanmakuMsg(
     val uid: Long,
@@ -15,6 +27,8 @@ data class DanmakuMsg(
     val color: Long,
     val mode: Int,
     val fontSize: Int = 25,
-    /** 弹幕唯一 id(dmid, info[0][7]); 用于去重指纹, 缺失为 0 时退回 uid|text。 */
+    /** 旧数字 dmid(保留兼容); 去重统一走 [dmKey]。 */
     val dmId: Long = 0L,
+    val dmKey: String = "",
+    val emotes: Map<String, Emote> = emptyMap(),
 )

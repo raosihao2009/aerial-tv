@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -18,15 +19,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -43,7 +49,10 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
@@ -54,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.orchard.tv.apps.BiliAccount
 import app.orchard.tv.apps.danmaku.DanmakuApi
+import app.orchard.tv.apps.danmaku.Emote
 import app.orchard.tv.apps.danmaku.SendResult
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.consumeTaps
@@ -63,6 +73,9 @@ import app.orchard.tv.system.DiagLog
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
+import android.graphics.BitmapFactory
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,8 +105,14 @@ fun DanmakuSendDialog(
     val cancelReq = remember { FocusRequester() }
     val sendReq = remember { FocusRequester() }
     val rootFocus = remember { FocusRequester() }
-    // 当前持焦节点: 0 输入框 / 1 取消 / 2 发送。预览层按它手动转交, 不依赖焦点邻居链接。
+    // 当前持焦节点: 0 输入框 / 1 取消 / 2 发送 / 3 表情开关 / 4 表情图标。预览层按它手动转交, 不依赖焦点邻居链接。
     var focusTarget by remember { mutableStateOf(0) }
+    // 表情列表与展开态; 开窗/换房时 IO 拉取, 失败退化为纯文字输入。
+    var emotes by remember { mutableStateOf<List<Emote>>(emptyList()) }
+    var emotesOpen by remember { mutableStateOf(false) }
+    var emoteFocusIndex by remember { mutableStateOf(-1) }
+    val emoteReqs = remember { mutableStateListOf<FocusRequester>() }
+    val emoteToggleReq = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val view = LocalView.current
     // Compose 键盘控制器之外再走系统 IMM 兜底: 部分 TV 固件 keyboard.show() 不通, 直接对当前
@@ -119,6 +138,26 @@ fun DanmakuSendDialog(
     }
     val dismiss: () -> Unit = { keyboard?.hide(); onDismiss() }
     BackHandler(enabled = visible, onBack = dismiss)
+
+    // 把表情触发词插入输入框光标处; 30 字上限截断, 光标贴到插入段末尾。
+    val insertEmote: (String) -> Unit = { label ->
+        if (label.isNotEmpty()) {
+            val sel = field.selection
+            val next = (field.text.substring(0, sel.start) + label + field.text.substring(sel.end))
+                .let { if (it.length > 30) it.take(30) else it }
+            val pos = (sel.start + label.length).coerceAtMost(next.length)
+            field = field.copy(text = next, selection = TextRange(pos))
+        }
+    }
+
+    LaunchedEffect(visible, roomId) {
+        if (!visible || roomId == null) return@LaunchedEffect
+        val list = withContext(Dispatchers.IO) { DanmakuApi.emoticons(roomId) }
+        emotes = list
+        emoteReqs.clear()
+        emoteReqs.addAll(list.map { FocusRequester() })
+        DiagLog.i("弹幕弹窗表情列表: 数量=${list.size}")
+    }
 
     LaunchedEffect(visible) {
         if (visible) {
@@ -155,12 +194,17 @@ fun DanmakuSendDialog(
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (e.nativeKeyEvent.keyCode) {
                         NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
-                            runCatching { cancelReq.requestFocus() }; true
+                            if (focusTarget == 0 && emotesOpen && emotes.isNotEmpty()) {
+                                runCatching { emoteReqs.firstOrNull()?.requestFocus() }
+                            } else {
+                                runCatching { cancelReq.requestFocus() }
+                            }
+                            true
                         }
                         NativeKeyEvent.KEYCODE_DPAD_UP -> {
                             // 先记录 UP 是否到达弹窗: 区分"键被 IME/系统吞掉"和"到达了但转移失败"。
                             DiagLog.i("弹幕弹窗 根预览 UP: focusTarget=$focusTarget")
-                            if (focusTarget == 1 || focusTarget == 2) {
+                            if (focusTarget != 0) {
                                 // 同帧 requestFocus 与按钮 onKey 竞争易被当前焦点态覆盖; 下一帧再请求,
                                 // 避免同步转移在当前键帧被回滚。
                                 scope.launch {
@@ -175,6 +219,7 @@ fun DanmakuSendDialog(
                             when {
                                 focusTarget == 0 -> { moveCursor(1); true }
                                 focusTarget == 1 -> { runCatching { sendReq.requestFocus() }; true }
+                                focusTarget == 3 -> { runCatching { cancelReq.requestFocus() }; true }
                                 else -> false
                             }
                         }
@@ -296,7 +341,52 @@ fun DanmakuSendDialog(
                     singleLine = true,
                 )
                 Spacer(Modifier.height(18.dp))
+                if (emotesOpen && emotes.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        emotes.forEachIndexed { i, e ->
+                            val req = emoteReqs.getOrNull(i) ?: FocusRequester()
+                            val focused = focusTarget == 4 && emoteFocusIndex == i
+                            Box(
+                                Modifier.size(40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (focused) Palette.Focus else Color.Transparent)
+                                    .focusRequester(req)
+                                    .focusable()
+                                    .onFocusChanged { f -> if (f.isFocused) { focusTarget = 4; emoteFocusIndex = i } }
+                                    .onKeyEvent { k ->
+                                        if (k.type == KeyEventType.KeyDown && (k.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_CENTER || k.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_ENTER)) {
+                                            insertEmote(e.label); true
+                                        } else false
+                                    }
+                                    .consumeTaps(),
+                                contentAlignment = Alignment.Center,
+                            ) { EmoteThumb(e) }
+                        }
+                    }
+                }
                 Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                    Pressable(
+                        onClick = { emotesOpen = !emotesOpen },
+                        focusRequester = emoteToggleReq,
+                        onFocusState = { f -> if (f) focusTarget = 3; DiagLog.i("弹幕弹窗按钮聚焦: 表情 focused=$f") },
+                        modifier = Modifier.focusProperties { right = cancelReq; up = focusRequester },
+                    ) { state ->
+                        val bg = if (state.focused) Palette.Focus else Palette.Fill
+                        val fg = if (state.focused) Palette.OnFocus else Palette.Label
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(bg)
+                                .border(1.dp, Palette.Hairline, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                        ) {
+                            androidx.compose.foundation.text.BasicText(if (emotesOpen) "收起" else "表情", style = Type.Headline.copy(color = fg))
+                        }
+                    }
                     Pressable(
                         onClick = dismiss,
                         focusRequester = cancelReq,
@@ -374,6 +464,35 @@ fun DanmakuSendDialog(
                 }
             }
         }
+    }
+}
+
+/** 表情图缩略: 内存缓存 URL→Bitmap, IO 异步解码; 未解码前占位等宽, 避免布局跳变。 */
+private val emoteThumbCache = mutableMapOf<String, ImageBitmap>()
+
+private suspend fun loadThumb(url: String): ImageBitmap? = withContext(Dispatchers.IO) {
+    runCatching {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 6_000; c.readTimeout = 6_000
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
+        val bytes = c.inputStream.use { it.readBytes() }; c.disconnect()
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    }.getOrNull()
+}
+
+@Composable
+private fun EmoteThumb(emote: Emote, sizeDp: androidx.compose.ui.unit.Dp = 30.dp) {
+    var bmp by remember(emote.url) { mutableStateOf(emoteThumbCache[emote.url]) }
+    LaunchedEffect(emote.url) {
+        if (bmp == null) bmp = loadThumb(emote.url)?.also { emoteThumbCache[emote.url] = it }
+    }
+    val ratio = if (emote.width > 0 && emote.height > 0) emote.width.toFloat() / emote.height else 1f
+    val wDp = if (ratio > 0) sizeDp * ratio else sizeDp
+    val cached = bmp
+    if (cached != null) {
+        Image(cached, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(wDp, sizeDp))
+    } else {
+        Spacer(Modifier.size(wDp, sizeDp))
     }
 }
 
