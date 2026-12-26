@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -87,6 +86,8 @@ import app.orchard.tv.ui.theme.Type
 import android.graphics.BitmapFactory
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Collections
+import java.util.LinkedHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -328,7 +329,8 @@ fun DanmakuSendDialog(
             Column(
                 Modifier
                     .consumeTaps()
-                    .width(720.dp)
+                    .fillMaxWidth(0.85f)
+                    .widthIn(max = 600.dp)
                     .liquidGlass(28.dp)
                     .padding(horizontal = 36.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -493,49 +495,50 @@ fun DanmakuSendDialog(
                                 group.forEach { e ->
                                     val i = cellIndex; cellIndex++
                                     val req = emoteReqs.getOrNull(i) ?: FocusRequester()
-                                    val focused = focusTarget == 4 && emoteFocusIndex == i
                                     val prevReq = emoteReqs.getOrNull(i - 1) ?: emoteToggleReq
                                     val nextReq = emoteReqs.getOrNull(i + 1) ?: FocusRequester.Cancel
                                     val big = e.category != "system"
                                     val cellSize = if (big) 52.dp else 40.dp
-                                    Box(
-                                        Modifier.size(cellSize)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(if (focused) Palette.Focus else Color.Transparent)
-                                            .focusRequester(req)
-                                            .focusable()
+                                    // 与普通按钮同一套 Pressable: 同一套可聚焦节点/焦点树保留/持焦高亮/选中音效,
+                                    // 避免裸 Box 在部分固件上拿不到焦点、高亮不亮。
+                                    Pressable(
+                                        onClick = {
+                                            // 系统小表情插入混排; 通用/房间大表情单独直发, 不进输入框。
+                                            if (e.category == "system") insertEmote(e) else sendMsg(e.label)
+                                        },
+                                        focusRequester = req,
+                                        onFocusState = { f ->
+                                            if (f) {
+                                                focusTarget = 4; emoteFocusIndex = i
+                                                DiagLog.i("弹幕弹窗表情格聚焦: idx=$i label=${e.label}")
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .size(cellSize)
                                             .focusProperties {
                                                 left = prevReq
                                                 right = nextReq
                                                 up = emoteToggleReq
                                                 down = cancelReq
+                                            },
+                                        onKey = { k ->
+                                            if (k.type != KeyEventType.KeyDown) false
+                                            else when (k.nativeKeyEvent.keyCode) {
+                                                NativeKeyEvent.KEYCODE_DPAD_LEFT -> { runCatching { prevReq.requestFocus() }; true }
+                                                NativeKeyEvent.KEYCODE_DPAD_RIGHT -> { runCatching { nextReq.requestFocus() }; true }
+                                                NativeKeyEvent.KEYCODE_DPAD_UP -> { runCatching { emoteToggleReq.requestFocus() }; true }
+                                                else -> false
                                             }
-                                            .onFocusChanged { f -> if (f.isFocused) { focusTarget = 4; emoteFocusIndex = i } }
-                                            .onKeyEvent { k ->
-                                                if (k.type != KeyEventType.KeyDown) return@onKeyEvent false
-                                                when (k.nativeKeyEvent.keyCode) {
-                                                    NativeKeyEvent.KEYCODE_DPAD_CENTER,
-                                                    NativeKeyEvent.KEYCODE_ENTER,
-                                                    NativeKeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                                                        // 系统小表情插入混排; 通用/房间大表情单独直发, 不进输入框。
-                                                        if (e.category == "system") insertEmote(e) else sendMsg(e.label)
-                                                        true
-                                                    }
-                                                    NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
-                                                        runCatching { prevReq.requestFocus() }; true
-                                                    }
-                                                    NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                                        runCatching { nextReq.requestFocus() }; true
-                                                    }
-                                                    NativeKeyEvent.KEYCODE_DPAD_UP -> {
-                                                        runCatching { emoteToggleReq.requestFocus() }; true
-                                                    }
-                                                    else -> false
-                                                }
-                                            }
-                                            .consumeTaps(),
-                                        contentAlignment = Alignment.Center,
-                                    ) { EmoteThumb(e, if (big) 40.dp else 30.dp) }
+                                        },
+                                    ) { state ->
+                                        Box(
+                                            Modifier
+                                                .size(cellSize)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (state.focused) Palette.Focus else Color.Transparent),
+                                            contentAlignment = Alignment.Center,
+                                        ) { EmoteThumb(e, if (big) 40.dp else 30.dp) }
+                                    }
                                 }
                             }
                         }
@@ -628,17 +631,34 @@ private fun EmoteFaceIcon(color: Color, size: androidx.compose.ui.unit.Dp = 24.d
     }
 }
 
-/** 表情图缩略: 内存缓存 URL→Bitmap, IO 异步解码; 未解码前占位等宽, 避免布局跳变。 */
+/** 表情图缩略: 两级缓存(字节→位图), IO 异步解码; 未解码前占位等宽, 避免布局跳变。 */
 private val emoteThumbCache = mutableMapOf<String, ImageBitmap>()
+// 字节缓存: 同一 URL 只拉一次网络, 二次开窗/重组不再重下; 表情数量有限, 容量封顶防膨胀。
+private val emoteBytesCache =
+    Collections.synchronizedMap(LinkedHashMap<String, ByteArray>(32, 0.75f, true))
 
-private suspend fun loadThumb(url: String): ImageBitmap? = withContext(Dispatchers.IO) {
+private suspend fun loadThumb(url: String, targetPx: Int): ImageBitmap? = withContext(Dispatchers.IO) {
     runCatching {
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 6_000; c.readTimeout = 6_000
-        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
-        c.setRequestProperty("Referer", "https://live.bilibili.com/")
-        val bytes = c.inputStream.use { it.readBytes() }; c.disconnect()
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        val bytes = emoteBytesCache[url] ?: run {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.connectTimeout = 6_000; c.readTimeout = 6_000
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
+            c.setRequestProperty("Referer", "https://live.bilibili.com/")
+            val b = c.inputStream.use { it.readBytes() }; c.disconnect()
+            synchronized(emoteBytesCache) {
+                emoteBytesCache[url] = b
+                while (emoteBytesCache.size > 32) emoteBytesCache.remove(emoteBytesCache.keys.first())
+            }
+            b
+        }
+        // 先读边界, 原图明显大于目标显示尺寸时按 2 的幂缩采样, 降解码内存与耗时。
+        val bounds = BitmapFactory.Options()
+        bounds.inJustDecodeBounds = true
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= targetPx || bounds.outHeight / (sample * 2) >= targetPx) sample *= 2
+        val decode = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decode)?.asImageBitmap()
     }.getOrNull()
 }
 
@@ -646,7 +666,7 @@ private suspend fun loadThumb(url: String): ImageBitmap? = withContext(Dispatche
 private fun EmoteThumb(emote: Emote, sizeDp: androidx.compose.ui.unit.Dp = 30.dp) {
     var bmp by remember(emote.url) { mutableStateOf(emoteThumbCache[emote.url]) }
     LaunchedEffect(emote.url) {
-        if (bmp == null) bmp = loadThumb(emote.url)?.also { emoteThumbCache[emote.url] = it }
+        if (bmp == null) bmp = loadThumb(emote.url, 64)?.also { emoteThumbCache[emote.url] = it }
     }
     val ratio = if (emote.width > 0 && emote.height > 0) emote.width.toFloat() / emote.height else 1f
     val wDp = if (ratio > 0) sizeDp * ratio else sizeDp

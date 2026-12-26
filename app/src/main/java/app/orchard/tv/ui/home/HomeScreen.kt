@@ -1873,30 +1873,6 @@ fun HomeScreen(
             onDismiss = { vm.overlay = Overlay.Wallpaper },
         )
 
-        // Locked mid-panel (the day's time ran out with Control Center open): the lock is all there is.
-        LaunchedEffect(kidsLock != null) {
-            if (kidsLock != null && vm.overlay !is Overlay.Pin) vm.overlay = Overlay.None
-        }
-        KidsLockScreen(
-            lock = kidsLock,
-            pinOpen = overlay is Overlay.Pin,
-            onParent = { right -> vm.overlay = Overlay.Pin(PinMode.Verify) { vm.overlay = Overlay.None; right() } },
-            onLeave = { Restricted.suspend(); KidsWatch.poke() },
-        )
-
-        val pin = overlay as? Overlay.Pin
-        PinPad(
-            visible = pin != null,
-            mode = pin?.mode,
-            onDone = { pin?.onDone?.invoke() },
-            // 取消/返回只是退出密码框: 面板要是还垫在下面(用户是从个性化里点进来的),
-            // 就回到面板, 不跟着把面板一起关掉。
-            onCancel = {
-                // 儿童锁屏上的验证取消就回锁屏; 其余"面板垫在下面"的情形退回面板。
-                vm.overlay = if (sheetBehind && kidsLock == null) Overlay.Wallpaper else Overlay.None
-            },
-        )
-
         NoticeBanner(vm.notice, Modifier.align(Alignment.TopCenter).padding(top = 24.dp), vm.noticeGlyph)
 
         Screensaver(visible = vm.screensaverVisible, apps = apps, now = now, skips = vm.screensaverSkips, carry = when {
@@ -1943,7 +1919,7 @@ fun HomeScreen(
             startOnPill = vm.pillOnMenuReturn,
             onStartOnPillDone = { vm.pillOnMenuReturn = false },
             onGlobalToast = { msg -> vm.showToast(msg) },
-            loading = liveLoadingState.value && channelPreviewVisible,
+            loading = kidsLock == null && liveLoadingState.value && channelPreviewVisible,
             loadingId = vm.pendingLiveSourceId ?: vm.currentLiveSourceId,
             onHomeLocked = { vm.noteHomeLocked() },
             network = { vm.network },
@@ -2115,6 +2091,31 @@ fun HomeScreen(
                 } else Overlay.None
             },
             warm = ccWarm,
+        )
+
+        // 儿童/长辈锁屏遮罩: 必须压在弹幕栏、二级菜单、控制中心等所有 UI 之上(声明顺序靠后=层级更高),
+        // 否则加载胶囊/菜单会浮在黑遮罩之上; 密码框再盖在锁屏之上。
+        LaunchedEffect(kidsLock != null) {
+            if (kidsLock != null && vm.overlay !is Overlay.Pin) vm.overlay = Overlay.None
+        }
+        KidsLockScreen(
+            lock = kidsLock,
+            pinOpen = overlay is Overlay.Pin,
+            onParent = { right -> vm.overlay = Overlay.Pin(PinMode.Verify) { vm.overlay = Overlay.None; right() } },
+            onLeave = { Restricted.suspend(); KidsWatch.poke() },
+        )
+
+        val pin = overlay as? Overlay.Pin
+        PinPad(
+            visible = pin != null,
+            mode = pin?.mode,
+            onDone = { pin?.onDone?.invoke() },
+            // 取消/返回只是退出密码框: 面板要是还垫在下面(用户是从个性化里点进来的),
+            // 就回到面板, 不跟着把面板一起关掉。
+            onCancel = {
+                // 儿童锁屏上的验证取消就回锁屏; 其余"面板垫在下面"的情形退回面板。
+                vm.overlay = if (sheetBehind && kidsLock == null) Overlay.Wallpaper else Overlay.None
+            },
         )
 
         // 全局玻璃胶囊轻提示(和直播切换同款: 从屏底滑上来, 消失时滑下去)

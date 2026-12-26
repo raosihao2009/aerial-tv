@@ -498,6 +498,9 @@ fun ChannelFocusPreview(
         veilDelayJob?.cancel(); veilDelayJob = null
         st.ready = false
         st.loading = false
+        // 就绪态同步给外层: 否则 liveReadyState 残留 true, 壁纸影片被"直播已出帧"条件冻住,
+        // 待机态视频壁纸停在一帧不动(问题2)。
+        onReadyChange(false)
         // 清掉旧源的模糊垫图: 待机要透出下层壁纸, 垫图若留在屏幕上会把壁纸整片盖住(问题1)。
         // 唤醒起流前由 source 变更 effect 重新铺新源垫图, 不会留边露旧台图标。
         blurFrame = null

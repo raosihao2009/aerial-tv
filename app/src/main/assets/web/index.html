@@ -3450,19 +3450,36 @@ function prefsValue(key) {
   }
   return '';
 }
-/* 收集布局里全部卡片(主页 + 文件夹 + 隐藏), 供守卫判断预览应用。 */
-function livePreviewTiles() {
+/* 主屏第一排可见卡片: 守卫只认挂在第一排的直播预览应用; 被隐藏、收进文件夹的卡片不算有效预览应用。 */
+function homePreviewTiles() {
+  const L = (state && state.layout) || {};
+  return L.home || [];
+}
+/* 全部卡片(第一排 + 隐藏 + 文件夹), 供区分"还没设过 / 不在第一排 / 被隐藏"。 */
+function allPreviewTiles() {
   const L = (state && state.layout) || {};
   const list = [...(L.home || []), ...(L.hidden || [])];
   Object.values(L.folders || {}).forEach(f => list.push(...(f || [])));
   return list;
 }
-/* 直播预览是否可用: 开关开启 且 至少有一张应用卡片被设为直播预览应用, 且电视端确有在播预览源。供直播 tab 入口守卫。 */
+function hiddenPreviewTiles() {
+  const L = (state && state.layout) || {};
+  return L.hidden || [];
+}
+function isLiveApp(a) { return a && a.liveApp && a.kind !== 'folder'; }
+/* 直播预览是否可用: 开关开启 且 第一排至少有一张可见卡片被设为直播预览应用, 且电视端确有在播预览源。供直播 tab 入口守卫。 */
 function livePreviewGuard() {
   // state 尚未到达时无法判断有无预览应用, 本轮放行, 回包后再由 guardLiveTab 兜底。
   if (!state) return { ok: true };
   if (prefsValue('livePreviewEnabled') === '0') return { ok: false, reason: 'switch' };
-  if (!livePreviewTiles().some(a => a && a.liveApp)) return { ok: false, reason: 'app' };
+  if (!homePreviewTiles().some(isLiveApp)) {
+    // 第一排没有: 全列表也没有=还没设过; 有但落在隐藏=被隐藏; 其余=在文件夹/其他位置, 不在第一排。
+    let reason = 'app-none';
+    if (allPreviewTiles().some(isLiveApp)) {
+      reason = hiddenPreviewTiles().some(isLiveApp) ? 'app-hidden' : 'app-row';
+    }
+    return { ok: false, reason };
+  }
   // 电视端已退出预览/回桌面: ready 空、不在切源 pending 期、也非缓冲加载中, 视为无源可预览。
   const readyId = state.readyLiveId || '';
   const pendingId = state.pendingLiveId || '';
@@ -3470,10 +3487,12 @@ function livePreviewGuard() {
   if (!readyId && !switching && !state.liveLoading) return { ok: false, reason: 'off' };
   return { ok: true };
 }
-/* 不可用拦截文案: 先判开关, 再判预览应用, 最后判电视端是否已退出预览。 */
+/* 不可用拦截文案: 先判开关, 再按预览应用归属细分, 最后判电视端是否已退出预览。 */
 function livePreviewBlockText(g) {
-  if (g.reason === 'switch') return '请将个性化→直播→直播预览选项设置为"开启"之后再试。';
-  if (g.reason === 'app') return '请将任意一个应用卡片设置为直播预览应用之后再试。';
+  if (g.reason === 'switch') return '直播预览已关闭，请到个性化→直播中开启。';
+  if (g.reason === 'app-none') return '还没有直播预览应用，请先把一张应用卡片设为预览应用。';
+  if (g.reason === 'app-row') return '预览应用不在第一排，请把它移到首屏第一排。';
+  if (g.reason === 'app-hidden') return '预览应用已被隐藏，请取消隐藏并放到第一排。';
   return '电视端当前没有在播的直播预览, 已回到应用菜单。';
 }
 /* 守卫: 当前停在直播 tab 但预览已不可用时, 立即退回应用菜单(回退动作本身可见, 不弹提示)。 */
@@ -5810,6 +5829,9 @@ function renderMore() {
 let prefs = null, prefsJson = '', prefsTimer = 0;
 // 进入个性化后, 等首份内容渲染完再恢复上次记下的标题滚动位; 只补这一次, 轮询重建不再把位置拽回旧记忆。
 let moreRestorePending = false;
+// 重建后需要按高亮组定位过去的目标组键: 掉档/主动退出时置位, 由 renderPrefs 末尾排他消费,
+// 避免与"锚定回旧滚动位"的 rAF 竞争, 定位被旧位置覆盖。
+let pendingLocateGroup = null;
 // 上次轮询读到的儿童/长辈模式态: 感知 TV 端退出(active 掉档)后, 把内容滚回当前高亮组。
 let kidsActivePrev = false;
 async function loadPrefs() {
@@ -5826,6 +5848,9 @@ async function loadPrefs() {
     const activeNow = kidsMode().active;
     const kidsDropped = kidsActivePrev && !activeNow;
     kidsActivePrev = activeNow;
+    // TV 端退出儿童/长辈模式(轮询感知掉档): 高亮保留当前组, 内容重建后由 renderPrefs 末尾
+    // 排他定位过去, 避免与"锚定回旧滚动位"竞争, 高亮停在家庭守护、视口却留在壁纸首屏。
+    if (kidsDropped && tab === 'more' && prefsTab) pendingLocateGroup = prefsTab;
     // 家长密码开没开决定「隐藏的卡片」要不要先验密码: 一变就重画主屏那一段。
     const pinNow = !!((prefs.kids || {}).pinSet);
     renderPrefs();
@@ -5834,11 +5859,6 @@ async function loadPrefs() {
     if (pinNow !== prefsPinSeen) { prefsPinSeen = pinNow; if (state) { renderArrange(false); renderLive(); } }
     // 开关被关/预览应用被清空时, 若正停在直播页, 立即退回应用菜单。
     guardLiveTab();
-    // TV 端退出儿童/长辈模式(轮询感知掉档): 高亮保留当前组, 内容重建后滚到该组,
-    // 避免高亮停在家庭守护、视口却还在壁纸首屏的错位。
-    if (kidsDropped && tab === 'more' && prefsTab) {
-      requestAnimationFrame(() => requestAnimationFrame(() => scrollToGroup(prefsTab)));
-    }
   } catch (e) {}
 }
 async function setPref(key, value, after, quiet) {
@@ -6369,6 +6389,10 @@ function renderPrefs() {
     moreRestorePending = false;
     const y = scrolls['more'];
     if (y) requestAnimationFrame(() => requestAnimationFrame(() => setScrollY(y)));
+  } else if (pendingLocateGroup) {
+    // 掉档/主动退出后重建: 按高亮组定位过去, 跳过 y0 锚定, 避免定位被旧滚动位覆盖。
+    const g = pendingLocateGroup; pendingLocateGroup = null;
+    requestAnimationFrame(() => requestAnimationFrame(() => scrollToGroup(g)));
   } else {
     // 同页改设置后重建个性化列表: 锚定漂移时把纵向位拉回原位, 不把浏览位置带到下方。
     requestAnimationFrame(() => requestAnimationFrame(() => setScrollY(y0)));
@@ -6459,16 +6483,18 @@ function anchorEl() {
     const row = stage.querySelector('.stage-row:last-of-type');
     if (row) return row;
   }
-  return (f && (f.tagName === 'INPUT' || f.tagName === 'TEXTAREA')) ? f : null;
+  return f && isTextInput(f) ? f : null;
 }
 let lastKbLogAt = 0;
 // 当前是否有文本输入框聚焦: 点输入框先收起底部导航, 不等输入法弹起; 失焦后交回键盘状态判定。
 let kbFocused = false;
 // 键盘是否曾经弹起过: 区分"刚聚焦待起键盘"和"键盘已收起但焦点残留"两种 kbUp=false 场景。
 let kbWasUp = false;
-// 判定是不是会弹软键盘的文本输入框: 排除 range/checkbox/button/file 等不弹键盘的控件。
+// 判定是不是会弹软键盘的文本输入框: 排除 range/checkbox/button/file 等不弹键盘的控件;
+// 弹幕输入框是 contenteditable 的 div(内嵌表情图混排), 也要纳入避让, 否则不藏导航、不滚到位。
 function isTextInput(el) {
   if (!el) return false;
+  if (el.isContentEditable) return true;
   const tag = el.tagName;
   if (tag === 'TEXTAREA') return true;
   if (tag !== 'INPUT') return false;
@@ -6531,7 +6557,7 @@ function syncKeyboard() {
 }
 function revealFocused() {
   const el = document.activeElement;
-  if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
+  if (!el || !isTextInput(el)) return;
   // 等键盘把视口压下来后再对齐, 避免按收起态高度算位置。
   setTimeout(alignToKeyboard, 120);
 }
