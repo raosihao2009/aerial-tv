@@ -18,6 +18,7 @@ import app.orchard.tv.apps.BiliLogin
 import app.orchard.tv.apps.BiliLoginState
 import app.orchard.tv.apps.danmaku.DanmakuApi
 import app.orchard.tv.apps.danmaku.SendResult
+import app.orchard.tv.apps.danmaku.httpsUrl
 import app.orchard.tv.apps.CustomIcons
 import app.orchard.tv.apps.IconLibrary
 import app.orchard.tv.apps.LiveQualityOptions
@@ -60,6 +61,8 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.SequenceInputStream
 import java.net.Inet4Address
+import java.net.HttpURLConnection
+import java.net.URL
 import java.security.SecureRandom
 import java.util.Collections
 
@@ -320,6 +323,12 @@ class PhoneServer private constructor(private val context: Context, private val 
                             .put("unique", e.unique).put("label", e.label))
                     }
                     json(JSONObject().put("ok", true).put("emotes", arr))
+                }
+                // 表情图走原生代理: WebView 的 img 会自动带本地页 Referer(localhost), B 站图床对该 Referer 回 403,
+                // 直链裂图; 原生侧不带被拦的 Referer 拉字节后裸回, H5 本地代理地址不再触发图床防盗链。
+                session.method == Method.GET && path == "/api/bili/emote-img" -> {
+                    emoteImageResponse(queryOf(session.queryParameterString, "url"))
+                        ?: text(Response.Status.NOT_FOUND, "")
                 }
                 // 发弹幕走原生代理: cookie/csrf 只在原生侧, H5 不接触登录态。
                 session.method == Method.POST && path == "/api/bili/danmu-send" -> {
@@ -1598,6 +1607,35 @@ class PhoneServer private constructor(private val context: Context, private val 
     }
 
     private fun text(status: Response.Status, msg: String) = newFixedLengthResponse(status, "text/plain; charset=utf-8", msg)
+
+    // 表情图代理缓存: 同一 URL 字节只拉一次; 表情数量有限, 容量封顶防膨胀。
+    private val emoteImgCache = java.util.Collections.synchronizedMap(LinkedHashMap<String, ByteArray>(32, 0.75f, true))
+
+    /** 原生拉取表情图字节裸回: 只放行 B 站图床, 避免被当开放代理。 */
+    private fun emoteImageResponse(src: String?): Response? = runCatching {
+        val u = httpsUrl(src)
+        if (u.isBlank()) return null
+        val host = URL(u).host
+        if (!host.endsWith("hdslb.com") && !host.endsWith("bilivideo.com")) return null
+        emoteImgCache[u]?.let { bytes ->
+            return newFixedLengthResponse(Response.Status.OK, "image/png", ByteArrayInputStream(bytes), bytes.size.toLong())
+                .apply { addHeader("Cache-Control", "max-age=300") }
+        }
+        val c = URL(u).openConnection() as HttpURLConnection
+        c.connectTimeout = 6_000; c.readTimeout = 6_000
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
+        // 不带本地页 Referer(图床对 localhost Referer 回 403); 带 live.bilibili.com 兜底防盗链。
+        c.setRequestProperty("Referer", "https://live.bilibili.com/")
+        val bytes = c.inputStream.use { it.readBytes() }
+        val type = (c.contentType ?: "image/png").substringBefore(';')
+        c.disconnect()
+        synchronized(emoteImgCache) {
+            emoteImgCache[u] = bytes
+            while (emoteImgCache.size > 32) emoteImgCache.remove(emoteImgCache.keys.first())
+        }
+        newFixedLengthResponse(Response.Status.OK, type, ByteArrayInputStream(bytes), bytes.size.toLong())
+            .apply { addHeader("Cache-Control", "max-age=300") }
+    }.getOrNull()
 
     /** 从 GET 查询串里取一个参数, 兜住不把 GET 参数放进 parms 的 NanoHTTPD 版本。 */
     private fun queryOf(raw: String?, key: String): String =

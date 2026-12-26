@@ -271,6 +271,7 @@ fun DanmakuSendDialog(
             Column(
                 Modifier
                     .consumeTaps()
+                    .fillMaxWidth(0.9f)
                     .liquidGlass(28.dp)
                     .padding(horizontal = 36.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
