@@ -835,7 +835,7 @@
     -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
   }
   .toast.on { opacity: 1; transform: translate(-50%, 0); }
-  .toast.wrap { width: max-content; max-width: calc(100vw - 32px); white-space: pre-line; text-align: center; line-height: 1.45; overflow: visible; text-overflow: clip; }
+  .toast.wrap { width: max-content; max-width: calc(100vw - 32px); white-space: pre-line; text-align: center; line-height: 1.45; overflow: visible; text-overflow: clip; word-break: break-word; }
   /* Dropping files anywhere on the page: photos become wallpapers, videos go to the screensaver. */
   .drop {
     position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
@@ -1076,7 +1076,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1626;
+const PAGE_VER = 1627;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -1601,7 +1601,7 @@ const TEXTS = {
   "信号源的实时画面当背景，没有声音。往下选卡片时换成磨砂背景。",
   "图标",
   "精选图",
-  "卡片自带",
+  "应用自带",
   "我换的图片",
   "已换图标",
   "松开即可发送到电视",
@@ -2250,7 +2250,7 @@ const EXTRA = {
         ss_sleep: "待机", hint_sleep: "不播屏保: 到时间直接待机, 等同按电源键。多数电视之后只能用遥控器电源键唤醒。",
         sw_saver_place: "屏保显示地点", sw_saver_place_sub: "航拍屏保左下角的地名, 照片屏保的图片标题。",
         power_off: "电视待机", power_off_confirm: "现在就让这台电视待机?", power_off_done: "已待机", power_off_fail: "没能待机",
-        live_icon_h: "图标", live_icon_avatar: "主播头像", live_icon_builtin: "卡片自带", live_icon_own: "我换的图片",
+        live_icon_h: "图标", live_icon_avatar: "主播头像", live_icon_builtin: "应用自带", live_icon_own: "我换的图片",
         wallpaper_add: "添加壁纸",
         wp_collection_title_video: "选择轮播的壁纸",
         wp_collection_title_photo: "选择定时换的壁纸",
@@ -2584,7 +2584,10 @@ const ICON = {
 };
 
 function toast(msg) {
-  const box = $('#toast'); box.classList.remove('wrap'); box.textContent = msg; box.classList.add('on');
+  const box = $('#toast'); box.classList.remove('wrap'); box.textContent = msg;
+  // 长文案/含换行的提示切到可换行的多行样式, 短文案保持单行胶囊。
+  if (String(msg).length > 14 || String(msg).includes('\n')) box.classList.add('wrap');
+  box.classList.add('on');
   clearTimeout(toast.timer); toast.timer = setTimeout(() => box.classList.remove('on'), 1800);
 }
 
@@ -3420,10 +3423,19 @@ function prefsValue(key) {
   }
   return '';
 }
+/* 收集布局里全部卡片(主页 + 文件夹 + 隐藏), 供守卫判断预览应用。 */
+function livePreviewTiles() {
+  const L = (state && state.layout) || {};
+  const list = [...(L.home || []), ...(L.hidden || [])];
+  Object.values(L.folders || {}).forEach(f => list.push(...(f || [])));
+  return list;
+}
 /* 直播预览是否可用: 开关开启 且 至少有一张应用卡片被设为直播预览应用。供直播 tab 入口守卫。 */
 function livePreviewGuard() {
+  // state 尚未到达时无法判断有无预览应用, 本轮放行, 回包后再由 guardLiveTab 兜底。
+  if (!state) return { ok: true };
   if (prefsValue('livePreviewEnabled') === '0') return { ok: false, reason: 'switch' };
-  if (!(state.apps || []).some(a => a.liveApp)) return { ok: false, reason: 'app' };
+  if (!livePreviewTiles().some(a => a && a.liveApp)) return { ok: false, reason: 'app' };
   return { ok: true };
 }
 /* 不可用拦截文案: 先判开关, 再判预览应用。 */
