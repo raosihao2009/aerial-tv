@@ -356,7 +356,7 @@ class DanmakuClient(
                 if (u.isNotBlank()) {
                     val unique = roomEmote.optString("emoticon_unique", "")
                     emotes[unique.ifBlank { text }] = Emote(
-                        url = if (u.startsWith("//")) "https:$u" else u,
+                        url = httpsUrl(u),
                         width = roomEmote.optInt("width", 60),
                         height = roomEmote.optInt("height", 60),
                         unique = unique,
@@ -380,7 +380,7 @@ class DanmakuClient(
                             val u = eo.optString("url", "")
                             if (u.isBlank()) continue
                             emotes[k] = Emote(
-                                url = if (u.startsWith("//")) "https:$u" else u,
+                                url = httpsUrl(u),
                                 width = eo.optInt("width", 60),
                                 height = eo.optInt("height", 60),
                                 unique = eo.optString("emotion_unique", eo.optString("emoticon_unique", "")),

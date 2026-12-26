@@ -32,3 +32,11 @@ data class DanmakuMsg(
     val dmKey: String = "",
     val emotes: Map<String, Emote> = emptyMap(),
 )
+
+/** 表情/封面图 URL 归一到 https: B 站 CDN 部分回包明文 http:// 或协议相对 //, 避免明文图被拦/裂图。 */
+fun httpsUrl(u: String?): String {
+    if (u.isNullOrBlank()) return ""
+    if (u.startsWith("//")) return "https:$u"
+    if (u.startsWith("http://")) return "https://" + u.removePrefix("http://")
+    return u
+}

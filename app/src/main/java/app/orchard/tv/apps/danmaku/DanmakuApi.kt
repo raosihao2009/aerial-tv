@@ -163,7 +163,7 @@ object DanmakuApi {
                 val unique = e.optString("emoticon_unique", "")
                 val label = e.optString("emoji", "").ifBlank { unique }
                 out += Emote(
-                    url = if (rawUrl.startsWith("//")) "https:$rawUrl" else rawUrl,
+                    url = httpsUrl(rawUrl),
                     width = e.optInt("width", 60),
                     height = e.optInt("height", 60),
                     unique = unique,

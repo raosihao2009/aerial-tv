@@ -400,6 +400,7 @@ private suspend fun loadEmoteBitmap(url: String): ImageBitmap? = withContext(Dis
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 6_000; conn.readTimeout = 6_000
         conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
+        conn.setRequestProperty("Referer", "https://live.bilibili.com/")
         val bytes = conn.inputStream.use { it.readBytes() }
         conn.disconnect()
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()

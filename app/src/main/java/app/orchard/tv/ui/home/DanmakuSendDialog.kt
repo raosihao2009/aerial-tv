@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -52,6 +53,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -219,14 +223,20 @@ fun DanmakuSendDialog(
                             when {
                                 focusTarget == 0 -> { moveCursor(1); true }
                                 focusTarget == 1 -> { runCatching { sendReq.requestFocus() }; true }
-                                focusTarget == 3 -> { runCatching { cancelReq.requestFocus() }; true }
+                                focusTarget == 3 -> { runCatching { focusRequester.requestFocus() }; true }
                                 else -> false
                             }
                         }
                         NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
                             when {
-                                focusTarget == 0 -> { moveCursor(-1); true }
+                                focusTarget == 0 -> {
+                                    // 光标已在最左再 LEFT 才切到左侧表情钮, 否则继续移光标。
+                                    if (field.selection.start == 0 && field.selection.end == 0) {
+                                        runCatching { emoteToggleReq.requestFocus() }; true
+                                    } else { moveCursor(-1); true }
+                                }
                                 focusTarget == 2 -> { runCatching { cancelReq.requestFocus() }; true }
+                                focusTarget == 3 -> false
                                 else -> false
                             }
                         }
@@ -289,57 +299,86 @@ fun DanmakuSendDialog(
                     return@Column
                 }
 
-                BasicTextField(
-                    value = field,
-                    onValueChange = { v ->
-                        // 30 字上限: 超长时截断到 30, 光标贴到末尾。
-                        if (v.text.length <= 30) field = v
-                        else field = field.copy(text = field.text.take(30), selection = TextRange(30))
-                    },
-                    modifier = Modifier
-                        .focusRequester(focusRequester)
-                        .onFocusChanged {
-                            inputFocused = it.isFocused
-                            if (it.isFocused) {
-                                focusTarget = 0
-                                // 程序化回焦(从按钮 UP 回来)未按确认键: 压掉系统默认拉起的 IME。
-                                if (!imeAllowed) keyboard?.hide()
-                            } else {
-                                // 离开字段: 下次回焦不自动弹, 必须再按 OK/回车才调起。
-                                imeAllowed = false
-                            }
-                            DiagLog.i("弹幕弹窗输入框聚焦: focused=${it.isFocused}")
-                        }
-                        .focusProperties { down = cancelReq; up = FocusRequester.Cancel }
-                        .onKeyEvent { e ->
-                            if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
-                            when (e.nativeKeyEvent.keyCode) {
-                                NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
-                                    runCatching { cancelReq.requestFocus() }; true
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    // 表情开关钮: 输入框左侧, 图标可聚焦, OK 切换面板; 与手机端同位。
+                    Pressable(
+                        onClick = { emotesOpen = !emotesOpen },
+                        focusRequester = emoteToggleReq,
+                        onFocusState = { f -> if (f) { focusTarget = 3; DiagLog.i("弹幕弹窗按钮聚焦: 表情 focused=$f") } },
+                        modifier = Modifier.focusProperties {
+                            right = focusRequester; left = FocusRequester.Cancel
+                            up = FocusRequester.Cancel; down = cancelReq
+                        },
+                    ) { state ->
+                        val bg = if (state.focused) Palette.Focus else Palette.Fill
+                        val fg = if (state.focused) Palette.OnFocus else Palette.Label
+                        Box(
+                            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(bg)
+                                .border(1.dp, Palette.Hairline, RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) { EmoteFaceIcon(fg) }
+                    }
+                    BasicTextField(
+                        value = field,
+                        onValueChange = { v ->
+                            // 30 字上限: 超长时截断到 30, 光标贴到末尾。
+                            if (v.text.length <= 30) field = v
+                            else field = field.copy(text = field.text.take(30), selection = TextRange(30))
+                        },
+                        modifier = Modifier.weight(1f)
+                            .focusRequester(focusRequester)
+                            .onFocusChanged {
+                                inputFocused = it.isFocused
+                                if (it.isFocused) {
+                                    focusTarget = 0
+                                    // 程序化回焦(从按钮 UP 回来)未按确认键: 压掉系统默认拉起的 IME。
+                                    if (!imeAllowed) keyboard?.hide()
+                                } else {
+                                    // 离开字段: 下次回焦不自动弹, 必须再按 OK/回车才调起。
+                                    imeAllowed = false
                                 }
-                                // 遥控器左右键手动移动光标: 电视 IME 不把方向键喂给文本框, 默认走焦点搜索。
-                                NativeKeyEvent.KEYCODE_DPAD_LEFT -> { moveCursor(-1); true }
-                                NativeKeyEvent.KEYCODE_DPAD_RIGHT -> { moveCursor(1); true }
-                                // 开窗已直接拉起 IME; 离开输入框再回来时按确认键(OK/回车)再次调起。
-                                NativeKeyEvent.KEYCODE_DPAD_CENTER,
-                                NativeKeyEvent.KEYCODE_ENTER,
-                                NativeKeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                                    DiagLog.i("弹幕弹窗 OK 调起 IME: keyboard=${keyboard != null}")
-                                    imeAllowed = true
-                                    showIme(); true
-                                }
-                                else -> false
+                                DiagLog.i("弹幕弹窗输入框聚焦: focused=${it.isFocused}")
                             }
-                        }
-                        .widthIn(min = 260.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Palette.Fill)
-                        .border(1.dp, if (inputFocused) Palette.Focus else Palette.Hairline, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    textStyle = TextStyle(color = Palette.Label, fontSize = 17.sp, fontWeight = FontWeight.Medium),
-                    cursorBrush = SolidColor(Color.White),
-                    singleLine = true,
-                )
+                            .focusProperties { down = cancelReq; up = FocusRequester.Cancel; left = emoteToggleReq }
+                            .onKeyEvent { e ->
+                                if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                                when (e.nativeKeyEvent.keyCode) {
+                                    NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
+                                        runCatching { cancelReq.requestFocus() }; true
+                                    }
+                                    // 遥控器左右键手动移动光标: 电视 IME 不把方向键喂给文本框, 默认走焦点搜索。
+                                    NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
+                                        if (field.selection.start == 0 && field.selection.end == 0) {
+                                            runCatching { emoteToggleReq.requestFocus() }
+                                        } else moveCursor(-1)
+                                        true
+                                    }
+                                    NativeKeyEvent.KEYCODE_DPAD_RIGHT -> { moveCursor(1); true }
+                                    // 开窗已直接拉起 IME; 离开输入框再回来时按确认键(OK/回车)再次调起。
+                                    NativeKeyEvent.KEYCODE_DPAD_CENTER,
+                                    NativeKeyEvent.KEYCODE_ENTER,
+                                    NativeKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                                        DiagLog.i("弹幕弹窗 OK 调起 IME: keyboard=${keyboard != null}")
+                                        imeAllowed = true
+                                        showIme(); true
+                                    }
+                                    else -> false
+                                }
+                            }
+                            .widthIn(min = 260.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Palette.Fill)
+                            .border(1.dp, if (inputFocused) Palette.Focus else Palette.Hairline, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        textStyle = TextStyle(color = Palette.Label, fontSize = 17.sp, fontWeight = FontWeight.Medium),
+                        cursorBrush = SolidColor(Color.White),
+                        singleLine = true,
+                    )
+                }
                 Spacer(Modifier.height(18.dp))
                 if (emotesOpen && emotes.isNotEmpty()) {
                     Row(
@@ -369,24 +408,6 @@ fun DanmakuSendDialog(
                     }
                 }
                 Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-                    Pressable(
-                        onClick = { emotesOpen = !emotesOpen },
-                        focusRequester = emoteToggleReq,
-                        onFocusState = { f -> if (f) focusTarget = 3; DiagLog.i("弹幕弹窗按钮聚焦: 表情 focused=$f") },
-                        modifier = Modifier.focusProperties { right = cancelReq; up = focusRequester },
-                    ) { state ->
-                        val bg = if (state.focused) Palette.Focus else Palette.Fill
-                        val fg = if (state.focused) Palette.OnFocus else Palette.Label
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(bg)
-                                .border(1.dp, Palette.Hairline, RoundedCornerShape(14.dp))
-                                .padding(horizontal = 20.dp, vertical = 10.dp),
-                        ) {
-                            androidx.compose.foundation.text.BasicText(if (emotesOpen) "收起" else "表情", style = Type.Headline.copy(color = fg))
-                        }
-                    }
                     Pressable(
                         onClick = dismiss,
                         focusRequester = cancelReq,
@@ -467,6 +488,27 @@ fun DanmakuSendDialog(
     }
 }
 
+/** 笑脸线条图标: 外圆描边 + 两眼 + 微笑弧, 与手机端 SVG 表情按钮同形。 */
+@Composable
+private fun EmoteFaceIcon(color: Color, size: androidx.compose.ui.unit.Dp = 24.dp) {
+    Canvas(Modifier.size(size)) {
+        val strokeW = size.toPx() * 0.09f
+        val stroke = Stroke(width = strokeW)
+        val cx = size.toPx() / 2; val cy = size.toPx() / 2
+        val r = size.toPx() * 0.42f
+        drawCircle(color = color, radius = r, style = stroke, center = Offset(cx, cy))
+        val eyeR = size.toPx() * 0.055f
+        val eyeDX = size.toPx() * 0.16f
+        drawCircle(color = color, radius = eyeR, center = Offset(cx - eyeDX, cy - size.toPx() * 0.08f))
+        drawCircle(color = color, radius = eyeR, center = Offset(cx + eyeDX, cy - size.toPx() * 0.08f))
+        drawArc(
+            color = color, startAngle = 20f, sweepAngle = 140f, useCenter = false, style = stroke,
+            topLeft = Offset(cx - r * 0.7f, cy - r * 0.15f),
+            size = Size(r * 1.4f, r * 1.1f),
+        )
+    }
+}
+
 /** 表情图缩略: 内存缓存 URL→Bitmap, IO 异步解码; 未解码前占位等宽, 避免布局跳变。 */
 private val emoteThumbCache = mutableMapOf<String, ImageBitmap>()
 
@@ -475,6 +517,7 @@ private suspend fun loadThumb(url: String): ImageBitmap? = withContext(Dispatche
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 6_000; c.readTimeout = 6_000
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
+        c.setRequestProperty("Referer", "https://live.bilibili.com/")
         val bytes = c.inputStream.use { it.readBytes() }; c.disconnect()
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
     }.getOrNull()

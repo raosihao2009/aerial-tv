@@ -636,12 +636,18 @@
   .live-stage .dm-item .dm-emote { display: inline-block; vertical-align: middle; margin: 0 1px;
     object-fit: contain; pointer-events: none; user-select: none; -webkit-user-drag: none; }
   /* 弹幕发送条: 输入框 + 发送钮, 第三排(播放器下方)。 */
-  .live-stage .dm-send { display: flex; gap: 8px; margin-top: 10px; }
+  .live-stage .dm-send { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
   .live-stage .dm-send input { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border-radius: 10px;
     border: 1px solid var(--sep); background: var(--fill); color: var(--label); font-size: 14px; }
-  .live-stage .dm-send button { flex: none; height: 38px; padding: 0 16px; border-radius: 10px; border: 0;
-    background: var(--accent, #2e7df6); color: #fff; font-size: 14px; font-weight: 600; }
-  .live-stage .dm-send button:disabled { opacity: .45; }
+  .live-stage .dm-send .dm-send-btn { flex: none; height: 38px; padding: 0 16px; border-radius: 10px; border: 0;
+    background: var(--tint); color: #fff; font-size: 14px; font-weight: 600; }
+  .live-stage .dm-send .dm-send-btn:disabled { opacity: .45; }
+  /* 表情钮: 未选中灰底黑标, 图标水平垂直居中; 面板展开时蓝底白标。 */
+  .live-stage .dm-emote-btn { flex: none; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 10px;
+    background: var(--fill); color: var(--label); display: flex; align-items: center; justify-content: center; }
+  .live-stage .dm-emote-btn svg { width: 20px; height: 20px; }
+  .live-stage .dm-emote-btn.open { background: var(--tint); color: #fff; }
+  .live-stage .dm-emote-btn:disabled { opacity: .45; }
   .live-stage .dm-send input:disabled { opacity: .45; cursor: not-allowed; }
   .live-stage .dm-send input:focus { outline: none; border-color: var(--tint); }
   .live-stage .dm-emote-panel { display: none; margin-top: 8px; max-height: 128px; overflow-y: auto;
@@ -1076,7 +1082,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1627;
+const PAGE_VER = 1628;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -1146,6 +1152,13 @@ const pageVerCheck = (r) => {
 try { fetch(base + 'api/diag-hook', { method: 'POST', body: 'pv=' + PAGE_VER }); } catch (e0) {}
 const $ = s => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+// 表情/封面图 URL 归一: B 站 CDN 部分回包明文 http:// 或协议相对 //, WebView 混合内容策略会拦明文图, 统一升到 https。
+const toHttps = u => {
+  if (!u) return '';
+  if (u.startsWith('//')) return 'https:' + u;
+  if (u.startsWith('http://')) return 'https://' + u.slice(7);
+  return u;
+};
 
 /* 壁纸图片/视频手机端本地缓存: 内存热缓存 + IndexedDB 持久化 Blob。
    图片: 卡片缩略图、详情/hero 大图、视频海报; 视频: hero 与详情预览流。
@@ -2986,7 +2999,7 @@ const Danmaku = {
       const roomEmote = (typeof meta[13] === 'object' && meta[13] !== null) ? meta[13] : null;
       if (roomEmote && roomEmote.url) {
         const uniq = roomEmote.emoticon_unique || m.text;
-        m.emotes[uniq] = { url: roomEmote.url, width: num(roomEmote.width, 60), height: num(roomEmote.height, 60), unique: uniq, label: uniq };
+        m.emotes[uniq] = { url: toHttps(roomEmote.url), width: num(roomEmote.width, 60), height: num(roomEmote.height, 60), unique: uniq, label: uniq };
       }
       const holder = (typeof meta[15] === 'object' && meta[15] !== null) ? meta[15] : null;
       const extraStr = holder && holder.extra;
@@ -2997,7 +3010,7 @@ const Danmaku = {
           if (ex.emots && typeof ex.emots === 'object') {
             for (const k in ex.emots) {
               const eo = ex.emots[k]; if (!eo || !eo.url) continue;
-              m.emotes[k] = { url: eo.url, width: num(eo.width, 60), height: num(eo.height, 60), unique: eo.emotion_unique || eo.emoticon_unique || '', label: k };
+              m.emotes[k] = { url: toHttps(eo.url), width: num(eo.width, 60), height: num(eo.height, 60), unique: eo.emotion_unique || eo.emoticon_unique || '', label: k };
             }
           }
         } catch (e) {}
@@ -3152,7 +3165,7 @@ function appendDmSegments(item, m, fsPx) {
     addText(rest.substring(0, idx));
     const e = emotes[hit];
     const img = document.createElement('img');
-    img.src = e.url;
+    img.src = toHttps(e.url);
     img.alt = e.label || hit;
     img.className = 'dm-emote';
     const h = Math.max(fsPx, Math.round(fsPx * 1.3));
@@ -4646,12 +4659,17 @@ function renderLive() {
     // 第三排: 发弹幕输入框(常显; 未登录禁用占位)。
     const dmSend = el('div', 'dm-send');
     const dmInput = el('input'); dmInput.maxLength = 30;
-    const dmSendBtn = el('button'); dmSendBtn.type = 'button'; dmSendBtn.textContent = t('send') || '发送';
+    const dmSendBtn = el('button', 'dm-send-btn'); dmSendBtn.type = 'button'; dmSendBtn.textContent = t('send') || '发送';
     // 表情按钮 + 表情面板: 列表经原生代理拉取(登录 cookie 不进 H5), 点选把触发词插入输入框光标处。
-    const dmEmoteBtn = el('button'); dmEmoteBtn.type = 'button';
+    const dmEmoteBtn = el('button', 'dm-emote-btn'); dmEmoteBtn.type = 'button';
     dmEmoteBtn.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="10" r="1.3" fill="currentColor"/><circle cx="15" cy="10" r="1.3" fill="currentColor"/><path d="M8.5 14.5c1 1 2.2 1.5 3.5 1.5s2.5-.5 3.5-1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
     const dmEmotePanel = el('div', 'dm-emote-panel');
     let emotesLoaded = false;
+    // 表情面板与输入法互斥: 开面板收起输入法, 输入框获焦(弹输入法)收起面板; 按钮高亮随面板展开态同步。
+    const setEmotePanel = open => {
+      dmEmotePanel.classList.toggle('open', open);
+      dmEmoteBtn.classList.toggle('open', open);
+    };
     const insertEmote = label => {
       if (!label) return;
       const inp = dmInput;
@@ -4673,14 +4691,21 @@ function renderLive() {
           emotesLoaded = true;
           (info.emotes || []).forEach(e => {
             const b = el('button'); b.type = 'button'; b.title = e.label || '';
-            const im = document.createElement('img'); im.src = e.url; im.alt = e.label || '';
+            const im = document.createElement('img'); im.src = toHttps(e.url); im.alt = e.label || '';
             b.appendChild(im);
             b.onclick = () => insertEmote(e.label || '');
             dmEmotePanel.appendChild(b);
           });
         }).catch(() => {});
     };
-    dmEmoteBtn.onclick = e => { e.stopPropagation(); loadEmotes(); dmEmotePanel.classList.toggle('open'); };
+    dmEmoteBtn.onclick = e => {
+      e.stopPropagation();
+      const open = !dmEmotePanel.classList.contains('open');
+      loadEmotes();
+      setEmotePanel(open);
+      if (open) dmInput.blur();
+    };
+    dmInput.addEventListener('focus', () => setEmotePanel(false));
     // 未登录 / 非 B 站流 / 未开播房: 输入框与发送钮置灰, 占位文案说明原因; 可发时恢复输入。
     const dmLoggedIn = !!(state && state.loggedIn !== false);
     const dmSrc = playingSrc || {};
