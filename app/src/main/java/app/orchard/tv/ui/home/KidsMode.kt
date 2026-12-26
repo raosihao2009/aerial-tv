@@ -476,7 +476,7 @@ private fun AllowedApps(candidates: List<AppEntry>, modifier: Modifier) {
  * Home Guard (or KidsWatch) keeps every app away meanwhile.
  */
 @Composable
-fun KidsLockScreen(lock: KidsLock?, pinOpen: Boolean, onParent: (onRight: () -> Unit) -> Unit, onLeave: () -> Unit) {
+fun KidsLockScreen(lock: KidsLock?, pinOpen: Boolean, onLockFocused: (Boolean) -> Unit = {}, onParent: (onRight: () -> Unit) -> Unit, onLeave: () -> Unit) {
     var shown by remember { mutableStateOf(lock) }
     if (lock != null) shown = lock
     var granting by remember(lock != null) { mutableStateOf(false) }
@@ -541,24 +541,24 @@ fun KidsLockScreen(lock: KidsLock?, pinOpen: Boolean, onParent: (onRight: () -> 
                 Spacer(Modifier.height(30.dp))
                 if (!granting && !AerialSettings.pinSet) {
                     // 没设家长密码: 别先把人关在"验证密码"里, 直接给一条退出的路。
-                    WideButton(stringResource(if (Restricted.kind == RestrictedKind.Kids) R.string.cc_kids_leave else R.string.cc_elders_leave), null, focusRequester = first, enabled = !pinOpen, onFocusState = { focusInLock = it }) {
+                    WideButton(stringResource(if (Restricted.kind == RestrictedKind.Kids) R.string.cc_kids_leave else R.string.cc_elders_leave), null, focusRequester = first, enabled = !pinOpen, onFocusState = { focusInLock = it; onLockFocused(it) }) {
                         onLeave()
                     }
                 } else if (!granting) {
-                    WideButton(stringResource(R.string.kids_parent), Glyph.Shield, focusRequester = first, enabled = !pinOpen, onFocusState = { focusInLock = it }) {
+                    WideButton(stringResource(R.string.kids_parent), Glyph.Shield, focusRequester = first, enabled = !pinOpen, onFocusState = { focusInLock = it; onLockFocused(it) }) {
                         onParent { granting = true }
                     }
                 } else {
                     BasicText(stringResource(R.string.kids_grant_title), style = Type.Headline)
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        WideButton(stringResource(R.string.kids_grant, 15), null, focusRequester = first, enabled = !pinOpen, onFocusState = { focusInLock = it }) { Restricted.allow(15); KidsWatch.poke() }
-                        WideButton(stringResource(R.string.kids_grant, 30), null, enabled = !pinOpen, onFocusState = { focusInLock = it }) { Restricted.allow(30); KidsWatch.poke() }
-                        WideButton(stringResource(R.string.kids_grant, 60), null, enabled = !pinOpen, onFocusState = { focusInLock = it }) { Restricted.allow(60); KidsWatch.poke() }
-                        WideButton(stringResource(R.string.kids_grant_day), null, enabled = !pinOpen, onFocusState = { focusInLock = it }) { Restricted.allow(null); KidsWatch.poke() }
+                        WideButton(stringResource(R.string.kids_grant, 15), null, focusRequester = first, enabled = !pinOpen, onFocusState = { focusInLock = it; onLockFocused(it) }) { Restricted.allow(15); KidsWatch.poke() }
+                        WideButton(stringResource(R.string.kids_grant, 30), null, enabled = !pinOpen, onFocusState = { focusInLock = it; onLockFocused(it) }) { Restricted.allow(30); KidsWatch.poke() }
+                        WideButton(stringResource(R.string.kids_grant, 60), null, enabled = !pinOpen, onFocusState = { focusInLock = it; onLockFocused(it) }) { Restricted.allow(60); KidsWatch.poke() }
+                        WideButton(stringResource(R.string.kids_grant_day), null, enabled = !pinOpen, onFocusState = { focusInLock = it; onLockFocused(it) }) { Restricted.allow(null); KidsWatch.poke() }
                     }
                     Spacer(Modifier.height(10.dp))
-                    WideButton(stringResource(if (Restricted.kind == RestrictedKind.Kids) R.string.cc_kids_leave else R.string.cc_elders_leave), null, enabled = !pinOpen, onFocusState = { focusInLock = it }) { onLeave() }
+                    WideButton(stringResource(if (Restricted.kind == RestrictedKind.Kids) R.string.cc_kids_leave else R.string.cc_elders_leave), null, enabled = !pinOpen, onFocusState = { focusInLock = it; onLockFocused(it) }) { onLeave() }
                 }
             }
         }

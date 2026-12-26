@@ -802,10 +802,10 @@ class PhoneServer private constructor(private val context: Context, private val 
     }
 
     private fun page(): String {
-        // 私有目录有下发页就用缓存(前端可热更, 不必出整包); 没有再回内置 assets。
-        val cache = java.io.File(context.filesDir, "web/index.html")
-        val raw = if (cache.exists()) cache.readText()
-        else context.assets.open("web/index.html").bufferedReader().use { it.readText() }
+        // 早期热更曾把下发页写到私有目录, 该写入方早已移除; 残留旧文件会盖过同包内新页面,
+        // 版本自检一直报 page=旧号, 新守卫/界面改动都跑不到。先清掉这份历史残留, 始终读内置 assets。
+        runCatching { java.io.File(context.filesDir, "web/index.html").delete() }
+        val raw = context.assets.open("web/index.html").bufferedReader().use { it.readText() }
         return raw.replace("{{DEVICE}}", Build.MODEL.replace("_", " "))
     }
 

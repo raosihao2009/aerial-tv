@@ -358,6 +358,10 @@ fun HomeScreen(
     var pillFocused by remember { mutableStateOf(false) }
     // 弹幕三按钮当前是否持焦(由 DmControlBar 回传)。
     var dmFocused by remember { mutableStateOf(false) }
+    // 儿童/长辈锁屏的核心按钮是否已持焦(由 KidsLockScreen 回传)。未落位前根层兜底吃掉
+    // 方向/确认键: 首帧焦点还留在下层残留卡片时, 遮罩子树不在焦点链上拦不到, 必须由整屏
+    // 祖先(根预览层)截获, 避免第一下确定键落到下层应用菜单/卡片上。
+    var lockFocused by remember { mutableStateOf(false) }
     // 本次沉浸隐藏退场前, 焦点是否在顶部条(胶囊或弹幕按钮)上。true 才在退场段禁用背景卡片、
     // 挡焦点重搜提前点亮; false(本来就在卡片上)则保持卡片持焦, 不摘焦、不缩回。
     var retireFromBar by remember { mutableStateOf(false) }
@@ -1067,6 +1071,10 @@ fun HomeScreen(
             .drawWithContent { drawContent() }
             .onPreviewKeyEvent { e ->
                 lastKeyTime = System.currentTimeMillis()
+                // 锁屏核心按钮还没落位、且密码框没接管时: 整屏祖先先吃掉方向/确认/菜单等键,
+                // 不下放给下层残留节点。遮罩子树此时不在焦点链上, 只能由根层兜底, 避免第一下
+                // 确定键落到下层应用菜单/卡片。密码框(Pin)自己持焦时放行, 由 PinPad 响应数字键。
+                if (kidsLock != null && !lockFocused && overlay !is Overlay.Pin) return@onPreviewKeyEvent true
                 // ===== UI隐藏时按键逻辑 =====
                 if (channelPreviewVisible && vm.uiHidden && focusedPkg in AerialSettings.liveAppPackages) {
                     // 任何浮层(CC/个性化/隐藏应用等)都透传，不能被"恢复UI"逻辑吞掉第一个键
@@ -2000,7 +2008,10 @@ fun HomeScreen(
             wallpaperSoundReq = wallpaperSoundReq,
             wallpaperSoundVisible = wallpaperSoundVisible,
             menuOpen = cardMenuOpen,
-            downTo = focusedKey?.let { requester(it) },
+            // DOWN 回当前持焦卡; 焦点在顶部条、没有卡片持焦(或旧持焦卡已被隐藏/移出)时,
+            // 兜底落首排首卡 —— 否则顶部左侧壁纸声音胶囊的 down 落到 Cancel, 方向键下不来。
+            downTo = focusedKey?.takeIf { k -> apps.any { it.key == k } }?.let { requester(it) }
+                ?: apps.firstOrNull()?.let { requester(it.key) },
             rightNeighbor = pillRequester,
             barAlpha = pillAlpha,
             loading = liveLoadingState.value && channelPreviewVisible && kidsLock == null,
@@ -2096,11 +2107,13 @@ fun HomeScreen(
         // 儿童/长辈锁屏遮罩: 必须压在弹幕栏、二级菜单、控制中心等所有 UI 之上(声明顺序靠后=层级更高),
         // 否则加载胶囊/菜单会浮在黑遮罩之上; 密码框再盖在锁屏之上。
         LaunchedEffect(kidsLock != null) {
+            lockFocused = false
             if (kidsLock != null && vm.overlay !is Overlay.Pin) vm.overlay = Overlay.None
         }
         KidsLockScreen(
             lock = kidsLock,
             pinOpen = overlay is Overlay.Pin,
+            onLockFocused = { lockFocused = it },
             onParent = { right -> vm.overlay = Overlay.Pin(PinMode.Verify) { vm.overlay = Overlay.None; right() } },
             onLeave = { Restricted.suspend(); KidsWatch.poke() },
         )
