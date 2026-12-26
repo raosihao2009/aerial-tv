@@ -198,29 +198,35 @@ fun DanmakuSendDialog(
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (e.nativeKeyEvent.keyCode) {
                         NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
-                            if (focusTarget == 0 && emotesOpen && emotes.isNotEmpty()) {
-                                runCatching { emoteReqs.firstOrNull()?.requestFocus() }
-                            } else {
-                                runCatching { cancelReq.requestFocus() }
-                            }
+                            // 输入框或表情钮持焦、面板展开时, DOWN 进第一个表情项; 否则落取消。
+                            val goEmote = (focusTarget == 0 || focusTarget == 3) && emotesOpen && emotes.isNotEmpty()
+                            if (goEmote) runCatching { emoteReqs.firstOrNull()?.requestFocus() }
+                            else runCatching { cancelReq.requestFocus() }
                             true
                         }
                         NativeKeyEvent.KEYCODE_DPAD_UP -> {
                             // 先记录 UP 是否到达弹窗: 区分"键被 IME/系统吞掉"和"到达了但转移失败"。
                             DiagLog.i("弹幕弹窗 根预览 UP: focusTarget=$focusTarget")
-                            if (focusTarget != 0) {
-                                // 同帧 requestFocus 与按钮 onKey 竞争易被当前焦点态覆盖; 下一帧再请求,
-                                // 避免同步转移在当前键帧被回滚。
-                                scope.launch {
-                                    withFrameNanos { }
-                                    runCatching { focusRequester.requestFocus() }
-                                        .onFailure { DiagLog.i("弹幕弹窗 UP 回焦异常: ${it.message}") }
+                            when {
+                                focusTarget == 4 -> runCatching { emoteToggleReq.requestFocus() }
+                                focusTarget != 0 -> {
+                                    // 同帧 requestFocus 与按钮 onKey 竞争易被当前焦点态覆盖; 下一帧再请求,
+                                    // 避免同步转移在当前键帧被回滚。
+                                    scope.launch {
+                                        withFrameNanos { }
+                                        runCatching { focusRequester.requestFocus() }
+                                            .onFailure { DiagLog.i("弹幕弹窗 UP 回焦异常: ${it.message}") }
+                                    }
                                 }
-                                true
-                            } else false
+                            }
+                            true
                         }
                         NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
                             when {
+                                focusTarget == 4 -> {
+                                    val n = (emoteFocusIndex + 1).coerceAtMost(emotes.lastIndex)
+                                    runCatching { emoteReqs.getOrNull(n)?.requestFocus() }; true
+                                }
                                 focusTarget == 0 -> { moveCursor(1); true }
                                 focusTarget == 1 -> { runCatching { sendReq.requestFocus() }; true }
                                 focusTarget == 3 -> { runCatching { focusRequester.requestFocus() }; true }
@@ -229,6 +235,10 @@ fun DanmakuSendDialog(
                         }
                         NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
                             when {
+                                focusTarget == 4 -> {
+                                    val p = (emoteFocusIndex - 1).coerceAtLeast(0)
+                                    runCatching { emoteReqs.getOrNull(p)?.requestFocus() }; true
+                                }
                                 focusTarget == 0 -> {
                                     // 光标已在最左再 LEFT 才切到左侧表情钮, 否则继续移光标。
                                     if (field.selection.start == 0 && field.selection.end == 0) {
@@ -236,7 +246,6 @@ fun DanmakuSendDialog(
                                     } else { moveCursor(-1); true }
                                 }
                                 focusTarget == 2 -> { runCatching { cancelReq.requestFocus() }; true }
-                                focusTarget == 3 -> false
                                 else -> false
                             }
                         }
@@ -271,7 +280,8 @@ fun DanmakuSendDialog(
             Column(
                 Modifier
                     .consumeTaps()
-                    .fillMaxWidth(0.9f)
+                    .fillMaxWidth(0.85f)
+                    .widthIn(max = 640.dp)
                     .liquidGlass(28.dp)
                     .padding(horizontal = 36.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -390,17 +400,38 @@ fun DanmakuSendDialog(
                         emotes.forEachIndexed { i, e ->
                             val req = emoteReqs.getOrNull(i) ?: FocusRequester()
                             val focused = focusTarget == 4 && emoteFocusIndex == i
+                            val prevReq = emoteReqs.getOrNull(i - 1) ?: emoteToggleReq
+                            val nextReq = emoteReqs.getOrNull(i + 1) ?: FocusRequester.Cancel
                             Box(
                                 Modifier.size(40.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(if (focused) Palette.Focus else Color.Transparent)
                                     .focusRequester(req)
                                     .focusable()
+                                    .focusProperties {
+                                        left = prevReq
+                                        right = nextReq
+                                        up = emoteToggleReq
+                                        down = cancelReq
+                                    }
                                     .onFocusChanged { f -> if (f.isFocused) { focusTarget = 4; emoteFocusIndex = i } }
                                     .onKeyEvent { k ->
-                                        if (k.type == KeyEventType.KeyDown && (k.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_CENTER || k.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_ENTER)) {
-                                            insertEmote(e.label); true
-                                        } else false
+                                        if (k.type != KeyEventType.KeyDown) return@onKeyEvent false
+                                        when (k.nativeKeyEvent.keyCode) {
+                                            NativeKeyEvent.KEYCODE_DPAD_CENTER,
+                                            NativeKeyEvent.KEYCODE_ENTER,
+                                            NativeKeyEvent.KEYCODE_NUMPAD_ENTER -> { insertEmote(e.label); true }
+                                            NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
+                                                runCatching { prevReq.requestFocus() }; true
+                                            }
+                                            NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                                runCatching { nextReq.requestFocus() }; true
+                                            }
+                                            NativeKeyEvent.KEYCODE_DPAD_UP -> {
+                                                runCatching { emoteToggleReq.requestFocus() }; true
+                                            }
+                                            else -> false
+                                        }
                                     }
                                     .consumeTaps(),
                                 contentAlignment = Alignment.Center,

@@ -1614,9 +1614,10 @@ class PhoneServer private constructor(private val context: Context, private val 
     /** 原生拉取表情图字节裸回: 只放行 B 站图床, 避免被当开放代理。 */
     private fun emoteImageResponse(src: String?): Response? = runCatching {
         val u = httpsUrl(src)
-        if (u.isBlank()) return null
+        if (u.isBlank()) { DiagLog.i("表情代理: url 为空"); return null }
         val host = URL(u).host
-        if (!host.endsWith("hdslb.com") && !host.endsWith("bilivideo.com")) return null
+        val okHost = host.endsWith("hdslb.com") || host.endsWith("bilivideo.com") || host.endsWith("bilibili.com")
+        if (!okHost) { DiagLog.i("表情代理: 域名放行拒 host=$host"); return null }
         emoteImgCache[u]?.let { bytes ->
             return newFixedLengthResponse(Response.Status.OK, "image/png", ByteArrayInputStream(bytes), bytes.size.toLong())
                 .apply { addHeader("Cache-Control", "max-age=300") }
@@ -1626,22 +1627,25 @@ class PhoneServer private constructor(private val context: Context, private val 
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
         // 不带本地页 Referer(图床对 localhost Referer 回 403); 带 live.bilibili.com 兜底防盗链。
         c.setRequestProperty("Referer", "https://live.bilibili.com/")
-        val bytes = c.inputStream.use { it.readBytes() }
         val type = (c.contentType ?: "image/png").substringBefore(';')
+        if (!type.startsWith("image/")) { DiagLog.i("表情代理: 非图片回包 type=$type host=$host"); c.disconnect(); return null }
+        val bytes = c.inputStream.use { it.readBytes() }
         c.disconnect()
         synchronized(emoteImgCache) {
             emoteImgCache[u] = bytes
             while (emoteImgCache.size > 32) emoteImgCache.remove(emoteImgCache.keys.first())
         }
+        DiagLog.i("表情代理: 200 $type ${bytes.size}B host=$host")
         newFixedLengthResponse(Response.Status.OK, type, ByteArrayInputStream(bytes), bytes.size.toLong())
             .apply { addHeader("Cache-Control", "max-age=300") }
-    }.getOrNull()
+    }.getOrNull().also { if (it == null) DiagLog.i("表情代理: 失败 url=${src ?: "-"}") }
 
-    /** 从 GET 查询串里取一个参数, 兜住不把 GET 参数放进 parms 的 NanoHTTPD 版本。 */
+    /** 从 GET 查询串里取一个参数, 兜住不把 GET 参数放进 parms 的 NanoHTTPD 版本; 值做 URL decode。 */
     private fun queryOf(raw: String?, key: String): String =
         raw?.split('&')
             ?.firstOrNull { it.substringBefore('=') == key }
             ?.substringAfter('=', "")
+            ?.let { v -> runCatching { java.net.URLDecoder.decode(v, "UTF-8") }.getOrElse { v } }
             .orEmpty()
 
     /** 读固定长度的原始请求体, 用在上传之外的小段文本(手机端导入过程)。 */
