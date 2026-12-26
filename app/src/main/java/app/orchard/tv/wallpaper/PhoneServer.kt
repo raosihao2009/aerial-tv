@@ -320,7 +320,8 @@ class PhoneServer private constructor(private val context: Context, private val 
                     list.forEach { e ->
                         arr.put(JSONObject()
                             .put("url", e.url).put("width", e.width).put("height", e.height)
-                            .put("unique", e.unique).put("label", e.label))
+                            .put("unique", e.unique).put("label", e.label)
+                            .put("category", e.category).put("pkgName", e.pkgName))
                     }
                     json(JSONObject().put("ok", true).put("emotes", arr))
                 }

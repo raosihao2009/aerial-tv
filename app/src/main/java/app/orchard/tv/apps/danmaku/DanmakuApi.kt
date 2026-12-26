@@ -155,6 +155,7 @@ object DanmakuApi {
         val out = mutableListOf<Emote>()
         for (i in 0 until packs.length()) {
             val pack = packs.optJSONObject(i) ?: continue
+            val pkgName = pack.optString("pkg_name", "")
             val arr = pack.optJSONArray("emoticons") ?: continue
             for (j in 0 until arr.length()) {
                 val e = arr.optJSONObject(j) ?: continue
@@ -168,6 +169,8 @@ object DanmakuApi {
                     height = e.optInt("height", 60),
                     unique = unique,
                     label = label,
+                    category = emoticonCategory(unique),
+                    pkgName = pkgName,
                 )
             }
         }
@@ -176,6 +179,13 @@ object DanmakuApi {
     }.getOrElse {
         DiagLog.i("表情列表异常 room=$roomId: ${it.message ?: it::class.java.simpleName}")
         emptyList()
+    }
+
+    /** 按 emoticon_unique 前缀归类: emoji_=系统小黄脸可混排; room_=房间专属; 其余=通用大表情, 两类大表情均直发。 */
+    private fun emoticonCategory(unique: String): String = when {
+        unique.startsWith("emoji_") -> "system"
+        unique.startsWith("room_") -> "room"
+        else -> "official"
     }
 
     private fun getConnection(api: String, method: String = "GET", referer: String = "https://live.bilibili.com/"): HttpURLConnection {

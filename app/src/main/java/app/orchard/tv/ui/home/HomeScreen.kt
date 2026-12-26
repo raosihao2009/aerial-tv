@@ -507,7 +507,7 @@ fun HomeScreen(
     // 壁纸声音按钮: 仅纯壁纸桌面显示; 屏保、直播预览(聚焦直播卡起流全程)、任一浮层(个性化及其子页)
     // 一律隐藏。显隐口径与控制中心胶囊(pillVisible)对齐: 翻到第二排/沉浸隐藏/预览压盖时两者一起淡出。
     val wallpaperSoundVisible = kidsLock == null && (overlay == Overlay.None || cardMenuOpen) && !vm.screensaverVisible && !channelPreviewVisible && Wallpapers.moves() && pillVisible
-    val dmVisible = (overlay == Overlay.None || cardMenuOpen) && channelPreviewVisible &&
+    val dmVisible = kidsLock == null && (overlay == Overlay.None || cardMenuOpen) && channelPreviewVisible &&
         focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden
     // 顶部条首个焦点: 按可见性取最左按钮 —— B站直播卡落最左弹幕开关; 纯壁纸态落壁纸声音胶囊;
     // 其余(非B站/浮层/沉浸隐藏)兜底控制中心胶囊。任何场景首次/归还到顶部条都不直接落最右胶囊。
@@ -1948,7 +1948,6 @@ fun HomeScreen(
             onHomeLocked = { vm.noteHomeLocked() },
             network = { vm.network },
         )
-
         // 沉浸隐藏延后转焦: 顶部条淡出到透明后再把焦点钉回直播载体卡, 不在淡出途中归还。
         LaunchedEffect(pillVisible, pendingReturnLive) {
             if (!pendingReturnLive || pillVisible) return@LaunchedEffect
@@ -2028,7 +2027,7 @@ fun HomeScreen(
             downTo = focusedKey?.let { requester(it) },
             rightNeighbor = pillRequester,
             barAlpha = pillAlpha,
-            loading = liveLoadingState.value && channelPreviewVisible,
+            loading = liveLoadingState.value && channelPreviewVisible && kidsLock == null,
             onToast = { msg -> vm.showToast(msg) },
             trailingSlot = {
                 if (!AerialSettings.largeClock && AerialSettings.clockRight) {

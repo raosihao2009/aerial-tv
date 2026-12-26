@@ -8,6 +8,10 @@ data class Emote(
     val unique: String,
     /** 触发词(全局表情=emoji 文本; 房间表情=emoticon_unique), 发送时回填到 msg。 */
     val label: String,
+    /** 分组: system=系统小黄脸(可混排进文字) / official=通用大表情(直发) / room=房间专属大表情(直发)。 */
+    val category: String = "official",
+    /** 所属表情包包名(房间/通用包标题用)。 */
+    val pkgName: String = "",
 )
 
 /**

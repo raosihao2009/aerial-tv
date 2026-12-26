@@ -2113,15 +2113,15 @@ fun ChannelFocusPreview(
         }
         // 有效渲染通路: 偏好 SurfaceView, 切源间隙临时翻 TextureView(空纹理透垫图, 不填黑)。
         val useTexture = !AerialSettings.surfaceViewRender || transientTexture
-        // 标准播放器视图(对齐 BT/官方 PlayerView): AspectRatioFrameLayout 按视频宽高比
-        // FIT contain 居中, 缓冲与缩放由框架按帧对齐; 不再自绘 contain 矩形、不手设
-        // setDefaultBufferSize(裸 TextureView 自算矩形+手设缓冲是右缘绿/黑缝的根源)。
+        // 全灭待机直接摘掉视频层: SurfaceView 是独立硬件层, Compose alpha 不清表面旧帧, 播放器
+        // release 后末帧仍留在表面上盖住壁纸; 待机 player 已为空, 摘掉视图透出下层壁纸, 唤醒后
+        // 重建视图、重新绑表面起流。
+        if (!idleWallpaper) {
         AndroidView(
-            // 全灭待机把视频层透明掉透出壁纸; 切源间隙不翻垫图(非全屏留边会暴露)。
-            // SurfaceView 首帧前用 alpha 透明: 视图必须保持 VISIBLE, 独立表面才有效、硬解才有
-            // 输出落点; 置 INVISIBLE 会销毁表面导致有音无画(5.88 回归)。TextureView 保留旧末帧。
+            // 首帧前用 alpha 透明: 视图必须保持 VISIBLE, 独立表面才有效、硬解才有输出落点;
+            // 置 INVISIBLE 会销毁表面导致有音无画(5.88 回归)。TextureView 保留旧末帧。
             modifier = Modifier.fillMaxSize().alpha(
-                if (idleWallpaper || (!frameShown && !useTexture)) 0f else 1f
+                if ((!frameShown && !useTexture)) 0f else 1f
             ),
             factory = { ctx ->
                 val frame = AspectRatioFrameLayout(ctx).apply {
@@ -2163,6 +2163,7 @@ fun ChannelFocusPreview(
             },
             onRelease = { renderView = null },
         )
+        }
         // player 或渲染视图变化时重新绑定
         LaunchedEffect(player, renderView) {
             val p = player; val v = renderView

@@ -24,11 +24,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,6 +65,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -113,10 +120,14 @@ fun DanmakuSendDialog(
     var focusTarget by remember { mutableStateOf(0) }
     // 表情列表与展开态; 开窗/换房时 IO 拉取, 失败退化为纯文字输入。
     var emotes by remember { mutableStateOf<List<Emote>>(emptyList()) }
+    // 按 system / official / room 三类排平后的展示顺序; 焦点请求表与它一一对应。
+    var orderedEmotes by remember { mutableStateOf<List<Emote>>(emptyList()) }
     var emotesOpen by remember { mutableStateOf(false) }
     var emoteFocusIndex by remember { mutableStateOf(-1) }
     val emoteReqs = remember { mutableStateListOf<FocusRequester>() }
     val emoteToggleReq = remember { FocusRequester() }
+    // 输入框内混排的系统小表情: 顺序对应 field.text 中占位符 \uFFFC 出现次序; 上层 BasicText 按此渲位图。
+    val inlineEmotes = remember { mutableStateListOf<Emote>() }
     val keyboard = LocalSoftwareKeyboardController.current
     val view = LocalView.current
     // Compose 键盘控制器之外再走系统 IMM 兜底: 部分 TV 固件 keyboard.show() 不通, 直接对当前
@@ -143,14 +154,48 @@ fun DanmakuSendDialog(
     val dismiss: () -> Unit = { keyboard?.hide(); onDismiss() }
     BackHandler(enabled = visible, onBack = dismiss)
 
-    // 把表情触发词插入输入框光标处; 30 字上限截断, 光标贴到插入段末尾。
-    val insertEmote: (String) -> Unit = { label ->
-        if (label.isNotEmpty()) {
-            val sel = field.selection
-            val next = (field.text.substring(0, sel.start) + label + field.text.substring(sel.end))
-                .let { if (it.length > 30) it.take(30) else it }
-            val pos = (sel.start + label.length).coerceAtMost(next.length)
-            field = field.copy(text = next, selection = TextRange(pos))
+    // 输入框内嵌表情占位符: 透明文字层占一个字符, 上层 BasicText 替换成表情位图。
+    val emotePlaceholder = '\uFFFC'
+    // 序列化: 普通字符保留, 占位符按序回填表情触发词, 得到待发送文本。
+    val serializeText: () -> String = {
+        val sb = StringBuilder()
+        var ei = 0
+        field.text.forEach { ch ->
+            if (ch == emotePlaceholder) {
+                sb.append(inlineEmotes.getOrNull(ei)?.label ?: "")
+                ei++
+            } else sb.append(ch)
+        }
+        sb.toString()
+    }
+    // 系统小表情插入光标处成内嵌位图; 通用/房间大表情仍直发, 不走这里。
+    fun insertEmote(emote: Emote) {
+        if (emote.label.isEmpty()) return
+        if (serializeText().length + emote.label.length > 30) { onToast("弹幕内容过长"); return }
+        val sel = field.selection
+        val before = field.text.substring(0, sel.start)
+        val slotIndex = before.count { it == emotePlaceholder }
+        val next = before + emotePlaceholder + field.text.substring(sel.end)
+        inlineEmotes.add(slotIndex, emote)
+        val pos = (sel.start + 1).coerceAtMost(next.length)
+        field = field.copy(text = next, selection = TextRange(pos))
+    }
+    // 统一发送: 普通文字与直发大表情共用; 成功清空输入框再关窗, 失败走底部磨砂提示。
+    val sendMsg: (String) -> Unit = { raw ->
+        val msg = raw.trim()
+        if (msg.isNotEmpty() && roomId != null && !sending) {
+            sending = true
+            scope.launch {
+                val r = withContext(Dispatchers.IO) { DanmakuApi.send(roomId, msg) }
+                withContext(Dispatchers.Main) {
+                    sending = false
+                    when (r) {
+                        is SendResult.Success -> { field = TextFieldValue(""); inlineEmotes.clear(); dismiss() }
+                        is SendResult.NotLoggedIn -> onToast("请先登录 B 站账号")
+                        is SendResult.Failure -> onToast(dmFailText(r.code, r.message))
+                    }
+                }
+            }
         }
     }
 
@@ -158,15 +203,18 @@ fun DanmakuSendDialog(
         if (!visible || roomId == null) return@LaunchedEffect
         val list = withContext(Dispatchers.IO) { DanmakuApi.emoticons(roomId) }
         emotes = list
+        orderedEmotes = listOf("system", "official", "room")
+            .flatMap { g -> list.filter { it.category == g } }
         emoteReqs.clear()
-        emoteReqs.addAll(list.map { FocusRequester() })
-        DiagLog.i("弹幕弹窗表情列表: 数量=${list.size}")
+        emoteReqs.addAll(orderedEmotes.map { FocusRequester() })
+        DiagLog.i("弹幕弹窗表情列表: 数量=${list.size} 分组=${orderedEmotes.size}")
     }
 
     LaunchedEffect(visible) {
         if (visible) {
             // 每次开窗重置内容/发送态, 避免上次发送留下的文字残留。
             field = TextFieldValue("")
+            inlineEmotes.clear()
             sending = false
             // 根节点先接住焦点, 抢在上层胶囊/背景卡重搜之前; 不等帧, 避免两帧空档被候选抢走。
             runCatching { rootFocus.requestFocus() }
@@ -199,7 +247,7 @@ fun DanmakuSendDialog(
                     when (e.nativeKeyEvent.keyCode) {
                         NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
                             // 输入框或表情钮持焦、面板展开时, DOWN 进第一个表情项; 否则落取消。
-                            val goEmote = (focusTarget == 0 || focusTarget == 3) && emotesOpen && emotes.isNotEmpty()
+                            val goEmote = (focusTarget == 0 || focusTarget == 3) && emotesOpen && orderedEmotes.isNotEmpty()
                             if (goEmote) runCatching { emoteReqs.firstOrNull()?.requestFocus() }
                             else runCatching { cancelReq.requestFocus() }
                             true
@@ -224,7 +272,7 @@ fun DanmakuSendDialog(
                         NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
                             when {
                                 focusTarget == 4 -> {
-                                    val n = (emoteFocusIndex + 1).coerceAtMost(emotes.lastIndex)
+                                    val n = (emoteFocusIndex + 1).coerceAtMost(orderedEmotes.lastIndex)
                                     runCatching { emoteReqs.getOrNull(n)?.requestFocus() }; true
                                 }
                                 focusTarget == 0 -> { moveCursor(1); true }
@@ -280,8 +328,7 @@ fun DanmakuSendDialog(
             Column(
                 Modifier
                     .consumeTaps()
-                    .fillMaxWidth(0.85f)
-                    .widthIn(max = 640.dp)
+                    .width(720.dp)
                     .liquidGlass(28.dp)
                     .padding(horizontal = 36.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -333,109 +380,164 @@ fun DanmakuSendDialog(
                             contentAlignment = Alignment.Center,
                         ) { EmoteFaceIcon(fg) }
                     }
-                    BasicTextField(
-                        value = field,
-                        onValueChange = { v ->
-                            // 30 字上限: 超长时截断到 30, 光标贴到末尾。
-                            if (v.text.length <= 30) field = v
-                            else field = field.copy(text = field.text.take(30), selection = TextRange(30))
-                        },
-                        modifier = Modifier.weight(1f)
-                            .focusRequester(focusRequester)
-                            .onFocusChanged {
-                                inputFocused = it.isFocused
-                                if (it.isFocused) {
-                                    focusTarget = 0
-                                    // 程序化回焦(从按钮 UP 回来)未按确认键: 压掉系统默认拉起的 IME。
-                                    if (!imeAllowed) keyboard?.hide()
-                                } else {
-                                    // 离开字段: 下次回焦不自动弹, 必须再按 OK/回车才调起。
-                                    imeAllowed = false
-                                }
-                                DiagLog.i("弹幕弹窗输入框聚焦: focused=${it.isFocused}")
-                            }
-                            .focusProperties { down = cancelReq; up = FocusRequester.Cancel; left = emoteToggleReq }
-                            .onKeyEvent { e ->
-                                if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
-                                when (e.nativeKeyEvent.keyCode) {
-                                    NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
-                                        runCatching { cancelReq.requestFocus() }; true
-                                    }
-                                    // 遥控器左右键手动移动光标: 电视 IME 不把方向键喂给文本框, 默认走焦点搜索。
-                                    NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
-                                        if (field.selection.start == 0 && field.selection.end == 0) {
-                                            runCatching { emoteToggleReq.requestFocus() }
-                                        } else moveCursor(-1)
-                                        true
-                                    }
-                                    NativeKeyEvent.KEYCODE_DPAD_RIGHT -> { moveCursor(1); true }
-                                    // 开窗已直接拉起 IME; 离开输入框再回来时按确认键(OK/回车)再次调起。
-                                    NativeKeyEvent.KEYCODE_DPAD_CENTER,
-                                    NativeKeyEvent.KEYCODE_ENTER,
-                                    NativeKeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                                        DiagLog.i("弹幕弹窗 OK 调起 IME: keyboard=${keyboard != null}")
-                                        imeAllowed = true
-                                        showIme(); true
-                                    }
-                                    else -> false
-                                }
-                            }
+                    Box(
+                        Modifier.weight(1f)
                             .widthIn(min = 260.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(Palette.Fill)
                             .border(1.dp, if (inputFocused) Palette.Focus else Palette.Hairline, RoundedCornerShape(12.dp))
                             .padding(horizontal = 14.dp, vertical = 12.dp),
-                        textStyle = TextStyle(color = Palette.Label, fontSize = 17.sp, fontWeight = FontWeight.Medium),
-                        cursorBrush = SolidColor(Color.White),
-                        singleLine = true,
-                    )
+                    ) {
+                        // 可见层: 普通文字 + 内嵌表情位图; 透明文字层的占位符按序在这里替换成图。
+                        val annotated = buildAnnotatedString {
+                            var ei = 0
+                            field.text.forEach { ch ->
+                                if (ch == emotePlaceholder) {
+                                    appendInlineContent("emote_$ei", inlineEmotes.getOrNull(ei)?.label ?: " ")
+                                    ei++
+                                } else append(ch)
+                            }
+                        }
+                        val inlineContentMap: Map<String, InlineTextContent> = inlineEmotes.mapIndexed { i, emote ->
+                            "emote_$i" to InlineTextContent(
+                                placeholder = Placeholder(20.sp, 20.sp, PlaceholderVerticalAlign.Center),
+                                children = { EmoteThumb(emote, 22.dp) },
+                            )
+                        }.toMap()
+                        BasicText(
+                            text = annotated,
+                            inlineContent = inlineContentMap,
+                            modifier = Modifier.fillMaxWidth(),
+                            style = TextStyle(color = Palette.Label, fontSize = 17.sp, fontWeight = FontWeight.Medium),
+                        )
+                        BasicTextField(
+                            value = field,
+                            onValueChange = { v ->
+                                // 30 字上限: 超长时截断到 30, 光标贴到末尾; 占位符被删后同步回收对应表情。
+                                var next = v
+                                if (next.text.length > 30) next = next.copy(text = next.text.take(30), selection = TextRange(30))
+                                val phCount = next.text.count { it == emotePlaceholder }
+                                while (inlineEmotes.size > phCount) inlineEmotes.removeAt(inlineEmotes.size - 1)
+                                field = next
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                                .focusRequester(focusRequester)
+                                .onFocusChanged {
+                                    inputFocused = it.isFocused
+                                    if (it.isFocused) {
+                                        focusTarget = 0
+                                        // 程序化回焦(从按钮 UP 回来)未按确认键: 压掉系统默认拉起的 IME。
+                                        if (!imeAllowed) keyboard?.hide()
+                                    } else {
+                                        // 离开字段: 下次回焦不自动弹, 必须再按 OK/回车才调起。
+                                        imeAllowed = false
+                                    }
+                                    DiagLog.i("弹幕弹窗输入框聚焦: focused=${it.isFocused}")
+                                }
+                                .focusProperties { down = cancelReq; up = FocusRequester.Cancel; left = emoteToggleReq }
+                                .onKeyEvent { e ->
+                                    if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                                    when (e.nativeKeyEvent.keyCode) {
+                                        NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
+                                            runCatching { cancelReq.requestFocus() }; true
+                                        }
+                                        // 遥控器左右键手动移动光标: 电视 IME 不把方向键喂给文本框, 默认走焦点搜索。
+                                        NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
+                                            if (field.selection.start == 0 && field.selection.end == 0) {
+                                                runCatching { emoteToggleReq.requestFocus() }
+                                            } else moveCursor(-1)
+                                            true
+                                        }
+                                        NativeKeyEvent.KEYCODE_DPAD_RIGHT -> { moveCursor(1); true }
+                                        // 开窗已直接拉起 IME; 离开输入框再回来时按确认键(OK/回车)再次调起。
+                                        NativeKeyEvent.KEYCODE_DPAD_CENTER,
+                                        NativeKeyEvent.KEYCODE_ENTER,
+                                        NativeKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                                            DiagLog.i("弹幕弹窗 OK 调起 IME: keyboard=${keyboard != null}")
+                                            imeAllowed = true
+                                            showIme(); true
+                                        }
+                                        else -> false
+                                    }
+                                },
+                            // 文字层透明: 仅留光标, 文字/表情由上层 BasicText 绘制。
+                            textStyle = TextStyle(color = Color.Transparent, fontSize = 17.sp, fontWeight = FontWeight.Medium),
+                            cursorBrush = SolidColor(Color.White),
+                            singleLine = true,
+                        )
+                    }
                 }
                 Spacer(Modifier.height(18.dp))
-                if (emotesOpen && emotes.isNotEmpty()) {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
-                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                if (emotesOpen && orderedEmotes.isNotEmpty()) {
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                     ) {
-                        emotes.forEachIndexed { i, e ->
-                            val req = emoteReqs.getOrNull(i) ?: FocusRequester()
-                            val focused = focusTarget == 4 && emoteFocusIndex == i
-                            val prevReq = emoteReqs.getOrNull(i - 1) ?: emoteToggleReq
-                            val nextReq = emoteReqs.getOrNull(i + 1) ?: FocusRequester.Cancel
-                            Box(
-                                Modifier.size(40.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (focused) Palette.Focus else Color.Transparent)
-                                    .focusRequester(req)
-                                    .focusable()
-                                    .focusProperties {
-                                        left = prevReq
-                                        right = nextReq
-                                        up = emoteToggleReq
-                                        down = cancelReq
-                                    }
-                                    .onFocusChanged { f -> if (f.isFocused) { focusTarget = 4; emoteFocusIndex = i } }
-                                    .onKeyEvent { k ->
-                                        if (k.type != KeyEventType.KeyDown) return@onKeyEvent false
-                                        when (k.nativeKeyEvent.keyCode) {
-                                            NativeKeyEvent.KEYCODE_DPAD_CENTER,
-                                            NativeKeyEvent.KEYCODE_ENTER,
-                                            NativeKeyEvent.KEYCODE_NUMPAD_ENTER -> { insertEmote(e.label); true }
-                                            NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
-                                                runCatching { prevReq.requestFocus() }; true
+                        var cellIndex = 0
+                        listOf(
+                            "system" to "表情",
+                            "official" to "通用表情",
+                            "room" to "房间专属表情",
+                        ).forEach { (cat, title) ->
+                            val group = orderedEmotes.filter { it.category == cat }
+                            if (group.isEmpty()) return@forEach
+                            androidx.compose.foundation.text.BasicText(
+                                title,
+                                style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                            )
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+                                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                group.forEach { e ->
+                                    val i = cellIndex; cellIndex++
+                                    val req = emoteReqs.getOrNull(i) ?: FocusRequester()
+                                    val focused = focusTarget == 4 && emoteFocusIndex == i
+                                    val prevReq = emoteReqs.getOrNull(i - 1) ?: emoteToggleReq
+                                    val nextReq = emoteReqs.getOrNull(i + 1) ?: FocusRequester.Cancel
+                                    val big = e.category != "system"
+                                    val cellSize = if (big) 52.dp else 40.dp
+                                    Box(
+                                        Modifier.size(cellSize)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (focused) Palette.Focus else Color.Transparent)
+                                            .focusRequester(req)
+                                            .focusable()
+                                            .focusProperties {
+                                                left = prevReq
+                                                right = nextReq
+                                                up = emoteToggleReq
+                                                down = cancelReq
                                             }
-                                            NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                                runCatching { nextReq.requestFocus() }; true
+                                            .onFocusChanged { f -> if (f.isFocused) { focusTarget = 4; emoteFocusIndex = i } }
+                                            .onKeyEvent { k ->
+                                                if (k.type != KeyEventType.KeyDown) return@onKeyEvent false
+                                                when (k.nativeKeyEvent.keyCode) {
+                                                    NativeKeyEvent.KEYCODE_DPAD_CENTER,
+                                                    NativeKeyEvent.KEYCODE_ENTER,
+                                                    NativeKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                                                        // 系统小表情插入混排; 通用/房间大表情单独直发, 不进输入框。
+                                                        if (e.category == "system") insertEmote(e) else sendMsg(e.label)
+                                                        true
+                                                    }
+                                                    NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
+                                                        runCatching { prevReq.requestFocus() }; true
+                                                    }
+                                                    NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                                        runCatching { nextReq.requestFocus() }; true
+                                                    }
+                                                    NativeKeyEvent.KEYCODE_DPAD_UP -> {
+                                                        runCatching { emoteToggleReq.requestFocus() }; true
+                                                    }
+                                                    else -> false
+                                                }
                                             }
-                                            NativeKeyEvent.KEYCODE_DPAD_UP -> {
-                                                runCatching { emoteToggleReq.requestFocus() }; true
-                                            }
-                                            else -> false
-                                        }
-                                    }
-                                    .consumeTaps(),
-                                contentAlignment = Alignment.Center,
-                            ) { EmoteThumb(e) }
+                                            .consumeTaps(),
+                                        contentAlignment = Alignment.Center,
+                                    ) { EmoteThumb(e, if (big) 40.dp else 30.dp) }
+                                }
+                            }
                         }
                     }
                 }
@@ -466,26 +568,11 @@ fun DanmakuSendDialog(
                     }
                     Pressable(
                         onClick = {
-                            val msg = field.text.trim()
-                            if (msg.isNotEmpty() && roomId != null && !sending) {
-                                sending = true
-                                scope.launch {
-                                    // send 是同步联网: 必须切 IO, 否则主线程抛 NetworkOnMainThreadException(消息为 null)。
-                                    val r = withContext(Dispatchers.IO) { DanmakuApi.send(roomId, msg) }
-                                    withContext(Dispatchers.Main) {
-                                        sending = false
-                                        when (r) {
-                                            // 发送成功清空输入框再关窗, 下次开窗不残留上次内容。
-                                            is SendResult.Success -> { field = TextFieldValue(""); dismiss() }
-                                            is SendResult.NotLoggedIn -> onToast("请先登录 B 站账号")
-                                            is SendResult.Failure -> onToast(dmFailText(r.code, r.message))
-                                        }
-                                    }
-                                }
-                            } else if (msg.isEmpty()) {
-                                onToast("请输入弹幕内容")
-                            } else if (roomId == null) {
-                                onToast("当前直播间未解析到房间号")
+                            val msg = serializeText().trim()
+                            when {
+                                msg.isEmpty() -> onToast("请输入弹幕内容")
+                                roomId == null -> onToast("当前直播间未解析到房间号")
+                                else -> sendMsg(msg)
                             }
                         },
                         enabled = !sending,

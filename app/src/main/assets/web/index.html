@@ -637,8 +637,14 @@
     object-fit: contain; pointer-events: none; user-select: none; -webkit-user-drag: none; }
   /* 弹幕发送条: 输入框 + 发送钮, 第三排(播放器下方)。 */
   .live-stage .dm-send { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
-  .live-stage .dm-send input { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border-radius: 10px;
-    border: 1px solid var(--sep); background: var(--fill); color: var(--label); font-size: 14px; }
+  /* 输入框: contenteditable 节点, 可内嵌小表情图; 行高贴字号, 内嵌图垂直居中。 */
+  .live-stage .dm-send .dm-input { flex: 1; min-width: 0; min-height: 38px; padding: 8px 12px; border-radius: 10px;
+    border: 1px solid var(--sep); background: var(--fill); color: var(--label); font-size: 14px; line-height: 22px;
+    overflow-x: hidden; word-break: break-all; }
+  .live-stage .dm-send .dm-input:empty::before { content: attr(data-placeholder); color: var(--secondary); }
+  .live-stage .dm-send .dm-input:disabled { opacity: .45; cursor: not-allowed; }
+  .live-stage .dm-send .dm-input:focus { outline: none; border-color: var(--tint); }
+  .live-stage .dm-inline-emote { display: inline-block; height: 20px; max-width: 28px; vertical-align: middle; margin: 0 1px; }
   .live-stage .dm-send .dm-send-btn { flex: none; height: 38px; padding: 0 16px; border-radius: 10px; border: 0;
     background: var(--tint); color: #fff; font-size: 14px; font-weight: 600; }
   .live-stage .dm-send .dm-send-btn:disabled { opacity: .45; }
@@ -648,15 +654,21 @@
   .live-stage .dm-emote-btn svg { width: 20px; height: 20px; }
   .live-stage .dm-emote-btn.open { background: var(--tint); color: #fff; }
   .live-stage .dm-emote-btn:disabled { opacity: .45; }
-  .live-stage .dm-send input:disabled { opacity: .45; cursor: not-allowed; }
-  .live-stage .dm-send input:focus { outline: none; border-color: var(--tint); }
-  .live-stage .dm-emote-panel { display: none; margin-top: 8px; max-height: 128px; overflow-y: auto;
+  /* 表情面板: 顶部按包切换 tab(系统/通用/房间专属), 下方网格区; 大表情按钮比小表情大一号。 */
+  .live-stage .dm-emote-panel { display: none; margin-top: 8px; max-height: 168px; overflow-y: auto;
     background: var(--fill); border: 1px solid var(--sep); border-radius: 10px; padding: 8px; }
-  .live-stage .dm-emote-panel.open { display: flex; flex-wrap: wrap; gap: 8px; }
-  .live-stage .dm-emote-panel button { flex: none; width: 40px; height: 40px; border: 0; background: transparent;
+  .live-stage .dm-emote-panel.open { display: flex; flex-direction: column; gap: 8px; }
+  .live-stage .dm-emote-tabs { display: flex; gap: 8px; }
+  .live-stage .dm-emote-tabs button { flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: 14px;
+    background: var(--sep); color: var(--label); font-size: 12px; }
+  .live-stage .dm-emote-tabs button.on { background: var(--tint); color: #fff; }
+  .live-stage .dm-emote-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+  .live-stage .dm-emote-grid button { flex: none; width: 44px; height: 44px; border: 0; background: transparent;
     border-radius: 8px; display: flex; align-items: center; justify-content: center; }
-  .live-stage .dm-emote-panel button:hover { background: var(--sep); }
-  .live-stage .dm-emote-panel button img { max-width: 32px; max-height: 32px; object-fit: contain; }
+  .live-stage .dm-emote-grid button:hover { background: var(--sep); }
+  .live-stage .dm-emote-grid button img { max-width: 36px; max-height: 36px; object-fit: contain; }
+  .live-stage .dm-emote-grid button.big { width: 52px; height: 52px; }
+  .live-stage .dm-emote-grid button.big img { max-width: 44px; max-height: 44px; }
   /* 弹幕设置弹层: 每项一张气泡卡, 标题在上、滑块在下(左图标/中滑块/右参数); 静态弹幕用个性化分段按钮。 */
   /* 弹窗高度/卡缝/标题留白对齐儿童长辈弹窗: 矮一档(24vh), 卡片间 margin-top 10px, 标题 head 上留白 8px。 */
   .sheet.dm-sheet { max-height: calc(100% - 24vh); padding-top: 0; }
@@ -1082,7 +1094,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1630;
+const PAGE_VER = 1631;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -4665,29 +4677,91 @@ function renderLive() {
     rowBottom.append(dan.wrap, danSet.wrap, imm.wrap);
     // 第三排: 发弹幕输入框(常显; 未登录禁用占位)。
     const dmSend = el('div', 'dm-send');
-    const dmInput = el('input'); dmInput.maxLength = 30;
+    // 输入框: contenteditable 节点, 系统小表情以内嵌图混排; 读取时把 img 回序列化成触发词。
+    const dmInput = el('div', 'dm-input');
+    dmInput.contentEditable = 'true';
+    dmInput.spellcheck = false;
     const dmSendBtn = el('button', 'dm-send-btn'); dmSendBtn.type = 'button'; dmSendBtn.textContent = t('send') || '发送';
-    // 表情按钮 + 表情面板: 列表经原生代理拉取(登录 cookie 不进 H5), 点选把触发词插入输入框光标处。
+    // 表情按钮 + 表情面板: 列表经原生代理拉取(登录 cookie 不进 H5)。
+    // 三类分组: system 系统小黄脸(混排进输入框) / official 通用大表情(直发) / room 房间专属(直发)。
     const dmEmoteBtn = el('button', 'dm-emote-btn'); dmEmoteBtn.type = 'button';
     dmEmoteBtn.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="10" r="1.3" fill="currentColor"/><circle cx="15" cy="10" r="1.3" fill="currentColor"/><path d="M8.5 14.5c1 1 2.2 1.5 3.5 1.5s2.5-.5 3.5-1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
     const dmEmotePanel = el('div', 'dm-emote-panel');
+    const dmEmoteTabs = el('div', 'dm-emote-tabs');
+    const dmEmoteGrid = el('div', 'dm-emote-grid');
+    dmEmotePanel.append(dmEmoteTabs, dmEmoteGrid);
+    const EMOTE_TABS = [
+      { key: 'system', label: '表情' },
+      { key: 'official', label: '通用' },
+      { key: 'room', label: '房间' },
+    ];
     let emotesLoaded = false;
+    let emoteList = [];
+    let activeTab = 'system';
     // 表情面板与输入法互斥: 开面板收起输入法, 输入框获焦(弹输入法)收起面板; 按钮高亮随面板展开态同步。
     const setEmotePanel = open => {
       dmEmotePanel.classList.toggle('open', open);
       dmEmoteBtn.classList.toggle('open', open);
     };
-    const insertEmote = label => {
-      if (!label) return;
-      const inp = dmInput;
-      const start = inp.selectionStart != null ? inp.selectionStart : inp.value.length;
-      const end = inp.selectionEnd != null ? inp.selectionEnd : inp.value.length;
-      let next = inp.value.slice(0, start) + label + inp.value.slice(end);
-      if (next.length > inp.maxLength) next = next.slice(0, inp.maxLength);
-      inp.value = next;
-      const pos = Math.min(start + label.length, inp.maxLength);
-      inp.setSelectionRange(pos, pos);
-      inp.focus();
+    // 序列化: 文本节点取文本, 内嵌表情 img 取触发词 data-label, 拼成待发送字符串。
+    const readInput = () => {
+      let out = '';
+      const walk = node => {
+        Array.prototype.forEach.call(node.childNodes, n => {
+          if (n.nodeType === 3) out += n.textContent;
+          else if (n.nodeType === 1) {
+            if (n.tagName === 'IMG' && n.dataset.label) out += n.dataset.label;
+            else walk(n);
+          }
+        });
+      };
+      walk(dmInput);
+      return out;
+    };
+    const clearInput = () => { dmInput.textContent = ''; };
+    // 系统小表情: 插入输入框光标处成内嵌图; 不主动拉起输入法。
+    const insertEmote = e => {
+      if (!e || !e.label) return;
+      if (readInput().length + e.label.length > 30) { toast('弹幕内容过长'); return; }
+      const img = document.createElement('img');
+      img.className = 'dm-inline-emote';
+      img.src = emoteImgUrl(e.url);
+      img.dataset.label = e.label;
+      img.alt = e.label || '';
+      img.draggable = false;
+      const html = img.outerHTML;
+      if (document.activeElement === dmInput && document.queryCommandSupported('insertHTML')) {
+        document.execCommand('insertHTML', false, html);
+      } else {
+        dmInput.appendChild(img);
+      }
+    };
+    // 通用/房间大表情: 单独成条直发, 不进输入框。
+    const sendEmote = e => {
+      if (!dmSendable || !e || !e.label) return;
+      Danmaku.send(e.label).then(res => { if (!res.ok) toast(dmFailText(res)); });
+    };
+    const renderTabs = () => {
+      dmEmoteTabs.innerHTML = '';
+      EMOTE_TABS.forEach(t => {
+        const b = el('button', null, t.label); b.type = 'button';
+        if (t.key === activeTab) b.classList.add('on');
+        b.onclick = () => { activeTab = t.key; renderTabs(); renderEmoteGrid(); };
+        dmEmoteTabs.appendChild(b);
+      });
+    };
+    const renderEmoteGrid = () => {
+      dmEmoteGrid.innerHTML = '';
+      emoteList.filter(e => (e.category || 'official') === activeTab).forEach(e => {
+        const big = (e.category || 'official') !== 'system';
+        const b = el('button', big ? 'big' : null); b.type = 'button'; b.title = e.label || '';
+        const im = document.createElement('img'); im.src = emoteImgUrl(e.url); im.alt = e.label || ''; im.draggable = false;
+        b.appendChild(im);
+        b.onclick = () => {
+          if ((e.category || 'official') === 'system') insertEmote(e); else sendEmote(e);
+        };
+        dmEmoteGrid.appendChild(b);
+      });
     };
     const loadEmotes = () => {
       if (emotesLoaded) return;
@@ -4696,13 +4770,10 @@ function renderLive() {
         .then(r => r.json()).then(info => {
           if (!info || !info.ok) return;
           emotesLoaded = true;
-          (info.emotes || []).forEach(e => {
-            const b = el('button'); b.type = 'button'; b.title = e.label || '';
-            const im = document.createElement('img'); im.src = emoteImgUrl(e.url); im.alt = e.label || '';
-            b.appendChild(im);
-            b.onclick = () => insertEmote(e.label || '');
-            dmEmotePanel.appendChild(b);
-          });
+          emoteList = info.emotes || [];
+          const has = k => emoteList.some(e => (e.category || 'official') === k);
+          activeTab = has(activeTab) ? activeTab : (['system', 'official', 'room'].find(has) || 'system');
+          renderTabs(); renderEmoteGrid();
         }).catch(() => {});
     };
     dmEmoteBtn.onclick = e => {
@@ -4718,14 +4789,14 @@ function renderLive() {
     const dmSrc = playingSrc || {};
     const dmSendable = dmLoggedIn && dmSrc.bili !== false && dmSrc.status !== 2;
     if (!dmSendable) {
-      dmInput.disabled = true;
+      dmInput.contentEditable = 'false';
       dmSendBtn.disabled = true;
       dmEmoteBtn.disabled = true;
-      dmInput.placeholder = dmLoggedIn
+      dmInput.dataset.placeholder = dmLoggedIn
         ? (t('danmaku_offline') || '当前直播间未开播，无法发送弹幕')
         : (t('danmaku_login') || '请先登录 B 站账号');
     } else {
-      dmInput.placeholder = t('danmaku_placeholder') || '发一条弹幕…';
+      dmInput.dataset.placeholder = t('danmaku_placeholder') || '发一条弹幕…';
     }
     // 发送失败文案两端统一口径: 未登录/无房号/网络错误给固定中文, 其余优先 B 站 message 并附错误码。
     const dmFailText = res => {
@@ -4736,12 +4807,12 @@ function renderLive() {
       return res.code ? base + '(' + res.code + ')' : base;
     };
     const doSend = () => {
-      const v = dmInput.value.trim();
+      const v = readInput().trim();
       if (!v) { toast(t('danmaku_empty') || '请输入弹幕内容'); return; }
       dmSendBtn.disabled = true;
       Danmaku.send(v).then(res => {
         dmSendBtn.disabled = false;
-        if (res.ok) { dmInput.value = ''; return; }
+        if (res.ok) { clearInput(); return; }
         toast(dmFailText(res));
       });
     };
@@ -5739,6 +5810,8 @@ function renderMore() {
 let prefs = null, prefsJson = '', prefsTimer = 0;
 // 进入个性化后, 等首份内容渲染完再恢复上次记下的标题滚动位; 只补这一次, 轮询重建不再把位置拽回旧记忆。
 let moreRestorePending = false;
+// 上次轮询读到的儿童/长辈模式态: 感知 TV 端退出(active 掉档)后, 把内容滚回当前高亮组。
+let kidsActivePrev = false;
 async function loadPrefs() {
   bootPrefsReady = true; maybeLiftBootVeil();
   try {
@@ -5750,6 +5823,9 @@ async function loadPrefs() {
     prefsJson = text;
     prefs = JSON.parse(text);
     pageVerCheck(prefs);
+    const activeNow = kidsMode().active;
+    const kidsDropped = kidsActivePrev && !activeNow;
+    kidsActivePrev = activeNow;
     // 家长密码开没开决定「隐藏的卡片」要不要先验密码: 一变就重画主屏那一段。
     const pinNow = !!((prefs.kids || {}).pinSet);
     renderPrefs();
@@ -5758,6 +5834,11 @@ async function loadPrefs() {
     if (pinNow !== prefsPinSeen) { prefsPinSeen = pinNow; if (state) { renderArrange(false); renderLive(); } }
     // 开关被关/预览应用被清空时, 若正停在直播页, 立即退回应用菜单。
     guardLiveTab();
+    // TV 端退出儿童/长辈模式(轮询感知掉档): 高亮保留当前组, 内容重建后滚到该组,
+    // 避免高亮停在家庭守护、视口却还在壁纸首屏的错位。
+    if (kidsDropped && tab === 'more' && prefsTab) {
+      requestAnimationFrame(() => requestAnimationFrame(() => scrollToGroup(prefsTab)));
+    }
   } catch (e) {}
 }
 async function setPref(key, value, after, quiet) {
@@ -6522,7 +6603,7 @@ async function afterKidsChange(closeSheetAfter = false) {
   }
   if (!sheet.hidden && window.__kidsRebuild) window.__kidsRebuild();
   // 退出儿童/长辈模式后: 分类高亮常残留在「家庭守护」, 而列表滚回壁纸首屏, 高亮与内容错位;
-  // 等个性化内容重建完, 按当前高亮组定位过去, 让界面跟高亮一致(停在家庭守护那条入口气泡)。
+  // 等个性化内容重建完, 按当前高亮组定位过去, 让内容跟高亮一致(停在家庭守护那条入口气泡)。
   if (tab === 'more' && prefsTab) {
     requestAnimationFrame(() => requestAnimationFrame(() => scrollToGroup(prefsTab)));
   }
@@ -7829,7 +7910,7 @@ const initialTab = cachedActive === '1' ? 'more' : (startTab === 'more' ? 'home'
 show(initialTab, true, 'startup');
 scrollerEl().addEventListener('scroll', () => { syncHeadScroll(); spyPrefsTab(); clampScroll(); syncPreviewSound(); }, { passive: true });
 syncHeadScroll();
-async function refresh() { try { state = await api('api/state'); stateReachable = true; render(); syncFocusClasses(); loadSaver(); } catch (e) { stateReachable = false; if (state) state.liveStreams = {}; const m = String(e && e.message || e); try { localStorage.setItem('aerial-last-refresh-err', m); } catch (_) {} reportFeDiag('state', m); } }
+async function refresh() { try { state = await api('api/state'); stateReachable = true; render(); syncFocusClasses(); loadSaver(); guardLiveTab(); } catch (e) { stateReachable = false; if (state) state.liveStreams = {}; const m = String(e && e.message || e); try { localStorage.setItem('aerial-last-refresh-err', m); } catch (_) {} reportFeDiag('state', m); } }
 
 // 焦点描边局部跟随: 不整表重建, 直接在现有卡片上挪 .focused 类。
 // 直播网格(.kind=live)对照 focusLiveId; 应用/文件夹网格对照 focusAppKey。
@@ -7867,6 +7948,8 @@ async function pollFocusKeys() {
     liveLog('live-focus', `poll app=${ak} focus=${lk} pending=${pk} ready=${rk}`);
     syncFocusClasses();
     render();
+    // 轻量轮询拿到焦点/在播字段后也要过守卫: 电视端退出预览/无预览应用时, 手机端停在直播页需自动退回应用菜单。
+    guardLiveTab();
   } catch (e) {}
 }
 
