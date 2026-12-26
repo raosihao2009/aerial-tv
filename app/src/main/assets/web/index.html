@@ -1094,7 +1094,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1631;
+const PAGE_VER = 1633;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3467,7 +3467,8 @@ function hiddenPreviewTiles() {
   return L.hidden || [];
 }
 function isLiveApp(a) { return a && a.liveApp && a.kind !== 'folder'; }
-/* 直播预览是否可用: 开关开启 且 第一排至少有一张可见卡片被设为直播预览应用, 且电视端确有在播预览源。供直播 tab 入口守卫。 */
+/* 直播预览是否可用: 开关开启 且 第一排至少有一张可见卡片被设为直播预览应用。
+   电视端暂时没有在播源不拦截: 留在直播页展示空态/壁纸, 不踢回应用菜单、不弹提示。 */
 function livePreviewGuard() {
   // state 尚未到达时无法判断有无预览应用, 本轮放行, 回包后再由 guardLiveTab 兜底。
   if (!state) return { ok: true };
@@ -3480,20 +3481,15 @@ function livePreviewGuard() {
     }
     return { ok: false, reason };
   }
-  // 电视端已退出预览/回桌面: ready 空、不在切源 pending 期、也非缓冲加载中, 视为无源可预览。
-  const readyId = state.readyLiveId || '';
-  const pendingId = state.pendingLiveId || '';
-  const switching = !!(pendingId && pendingId !== readyId);
-  if (!readyId && !switching && !state.liveLoading) return { ok: false, reason: 'off' };
   return { ok: true };
 }
-/* 不可用拦截文案: 先判开关, 再按预览应用归属细分, 最后判电视端是否已退出预览。 */
+/* 不可用拦截文案: 先判开关, 再按预览应用归属细分。 */
 function livePreviewBlockText(g) {
   if (g.reason === 'switch') return '直播预览已关闭，请到个性化→直播中开启。';
   if (g.reason === 'app-none') return '还没有直播预览应用，请先把一张应用卡片设为预览应用。';
   if (g.reason === 'app-row') return '预览应用不在第一排，请把它移到首屏第一排。';
   if (g.reason === 'app-hidden') return '预览应用已被隐藏，请取消隐藏并放到第一排。';
-  return '电视端当前没有在播的直播预览, 已回到应用菜单。';
+  return '';
 }
 /* 守卫: 当前停在直播 tab 但预览已不可用时, 立即退回应用菜单(回退动作本身可见, 不弹提示)。 */
 function guardLiveTab() {
