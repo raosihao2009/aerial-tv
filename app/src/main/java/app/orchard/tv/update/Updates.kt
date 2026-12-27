@@ -886,7 +886,9 @@ object Updates {
             if (Build.VERSION.SDK_INT < 24) file.setReadable(true, false)
             return verify(context, file)
         }
-        val name = "AerialTV-${BuildConfig.FLAVOR}.apk"
+        // 正本资产名是 standard.apk / guard.apk(不是上游旧的 AerialTV-flavor.apk), 回退源必须对齐,
+        // 否则 GitHub 路固定 404: 镜像跟随重定向失败时回退 GitHub 也拿不到包, 表现为"下载失败"。
+        val name = "${BuildConfig.FLAVOR}.apk"
         var best = -1
         val report: suspend (Int) -> Unit = { pct ->
             if (pct > best) {
@@ -976,6 +978,8 @@ object Updates {
         val from = part.length()
         val c = URL(url).openConnection() as HttpURLConnection
         LegacyUpdateTls.configure(appContext, c)
+        // 个别 ROM 默认关掉跨域重定向跟随; 镜像短链是 302 到 CDN 签名直链, 不跟随就拿不到包, 显式打开。
+        c.instanceFollowRedirects = true
         c.connectTimeout = connectMs
         c.readTimeout = 20_000
         if (from > 0) c.setRequestProperty("Range", "bytes=$from-")
@@ -986,6 +990,7 @@ object Updates {
         var windowFrom = 0L
         try {
             val code = c.responseCode
+            DiagLog.i("更新下载: HTTP $code 落地=${c.url?.host} 续传=${from / 1024}KB")
             // A server that ignores the range sends it all again: start over.
             val append = from > 0 && code == HttpURLConnection.HTTP_PARTIAL
             if (code != HttpURLConnection.HTTP_OK && !append) error("HTTP $code")

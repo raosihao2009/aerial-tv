@@ -178,7 +178,7 @@ fun DanmakuSendDialog(
     // 系统小表情插入光标处成内嵌位图; 通用/房间大表情仍直发, 不走这里。
     fun insertEmote(emote: Emote) {
         if (emote.label.isEmpty()) return
-        if (serializeText().length + emote.label.length > 30) { onToast("弹幕内容过长"); return }
+        if (danmakuWeight(serializeText()) + 4 > DM_MAX_CHARS) { onToast("弹幕内容过长"); return }
         val sel = field.selection
         val before = field.text.substring(0, sel.start)
         val slotIndex = before.count { it == emotePlaceholder }
@@ -430,8 +430,10 @@ fun DanmakuSendDialog(
                         }
                         val inlineContentMap: Map<String, InlineTextContent> = inlineEmotes.mapIndexed { i, emote ->
                             "emote_$i" to InlineTextContent(
-                                placeholder = Placeholder(20.sp, 20.sp, PlaceholderVerticalAlign.Center),
-                                children = { EmoteThumb(emote, 22.dp) },
+                                // 占位宽对齐输入层全角字符宽(=字号 17.sp): 透明层占位符按全角宽排版,
+                                // 可见层占位若更宽, 位图排完后光标会逐表情向左错位(压进上一个表情里)。
+                                placeholder = Placeholder(17.sp, 20.sp, PlaceholderVerticalAlign.Center),
+                                children = { EmoteThumb(emote, 18.dp) },
                             )
                         }.toMap()
                         BasicText(
@@ -443,9 +445,10 @@ fun DanmakuSendDialog(
                         BasicTextField(
                             value = field,
                             onValueChange = { v ->
-                                // 30 字上限: 超长时截断到 30, 光标贴到末尾; 占位符被删后同步回收对应表情。
+                                // 长度按加权口径(表情4/半角1/全角2)卡 80: 超长则不采纳这次输入, 维持旧文本与光标;
+                                // 占位符被删后同步回收对应表情。
                                 var next = v
-                                if (next.text.length > 30) next = next.copy(text = next.text.take(30), selection = TextRange(30))
+                                if (danmakuWeight(next.text) > DM_MAX_CHARS) next = field
                                 val phCount = next.text.count { it == emotePlaceholder }
                                 while (inlineEmotes.size > phCount) inlineEmotes.removeAt(inlineEmotes.size - 1)
                                 field = next
@@ -613,6 +616,7 @@ fun DanmakuSendDialog(
                             val msg = serializeText().trim()
                             when {
                                 msg.isEmpty() -> onToast("请输入弹幕内容")
+                                danmakuWeight(msg) > DM_MAX_CHARS -> onToast("弹幕内容过长")
                                 roomId == null -> onToast("当前直播间未解析到房间号")
                                 else -> sendMsg(msg, 0)
                             }
@@ -722,4 +726,29 @@ private fun dmFailText(code: Int, msg: String): String {
     if (code == -1) return "网络错误，请稍后重试"
     val base = msg.ifBlank { "发送失败" }
     return if (code != 0) "$base($code)" else base
+}
+
+/** 弹幕字符上限: 对齐 B 站口径, 一个表情占 4, 半角(字母/数字等 ASCII)占 1, 全角(汉字等)占 2。 */
+private const val DM_MAX_CHARS = 80
+
+/**
+ * 弹幕加权长度: 内嵌表情占位符 [\uFFFC] 与回填后的触发词 [xxx] 各算 4; 其余字符半角 ASCII 算 1、全角算 2。
+ * 与发送序列化后的文本同口径, 插入表情 / 发送前都按它校验, 不再按 String.length。
+ */
+private fun danmakuWeight(text: String): Int {
+    var w = 0
+    var i = 0
+    while (i < text.length) {
+        val ch = text[i]
+        when {
+            ch == '\uFFFC' -> { w += 4; i++ }
+            ch == '[' -> {
+                val close = text.indexOf(']', i)
+                if (close > i) { w += 4; i = close + 1 } else { w += 1; i++ }
+            }
+            ch.code < 128 -> { w += 1; i++ }
+            else -> { w += 2; i++ }
+        }
+    }
+    return w
 }

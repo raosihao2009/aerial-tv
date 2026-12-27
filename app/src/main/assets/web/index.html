@@ -1087,7 +1087,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1645;
+const PAGE_VER = 1646;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -4735,11 +4735,22 @@ function renderLive() {
       walk(dmInput);
       return out;
     };
+    // 弹幕加权长度, 对齐 B 站口径: 一个表情(触发词 [xxx])占 4, 半角(字母/数字等 ASCII)占 1, 全角(汉字等)占 2, 上限 80。
+    const DM_MAX = 80;
+    const dmWeight = text => {
+      let w = 0, i = 0;
+      while (i < text.length) {
+        const ch = text[i];
+        if (ch === '[') { const j = text.indexOf(']', i); if (j > i) { w += 4; i = j + 1; continue; } }
+        w += (text.charCodeAt(i) < 128) ? 1 : 2; i++;
+      }
+      return w;
+    };
     const clearInput = () => { dmInput.textContent = ''; };
     // 系统小表情: 插入输入框光标处成内嵌图; 不主动拉起输入法。
     const insertEmote = e => {
       if (!e || !e.label) return;
-      if (readInput().length + e.label.length > 30) { toast('弹幕内容过长'); return; }
+      if (dmWeight(readInput()) + 4 > DM_MAX) { toast('弹幕内容过长'); return; }
       const img = document.createElement('img');
       img.className = 'dm-inline-emote';
       img.src = emoteImgUrl(e.url);
@@ -4826,6 +4837,7 @@ function renderLive() {
     const doSend = () => {
       const v = readInput().trim();
       if (!v) { toast(t('danmaku_empty') || '请输入弹幕内容'); return; }
+      if (dmWeight(v) > DM_MAX) { toast('弹幕内容过长'); return; }
       dmSendBtn.disabled = true;
       Danmaku.send(v).then(res => {
         dmSendBtn.disabled = false;
