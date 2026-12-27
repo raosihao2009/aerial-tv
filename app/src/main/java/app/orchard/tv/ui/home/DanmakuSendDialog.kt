@@ -187,13 +187,14 @@ fun DanmakuSendDialog(
         val pos = (sel.start + 1).coerceAtMost(next.length)
         field = field.copy(text = next, selection = TextRange(pos))
     }
-    // 统一发送: 普通文字与直发大表情共用; 成功清空输入框再关窗, 失败走底部磨砂提示。
-    val sendMsg: (String) -> Unit = { raw ->
+    // 统一发送: 普通文字/系统混排 dmType=0; 通用/房间大表情直发 dmType=1(表情包弹幕)。
+    // 成功清空输入框再关窗, 失败走底部磨砂提示。
+    val sendMsg: (String, Int) -> Unit = { raw, dmType ->
         val msg = raw.trim()
         if (msg.isNotEmpty() && roomId != null && !sending) {
             sending = true
             scope.launch {
-                val r = withContext(Dispatchers.IO) { DanmakuApi.send(roomId, msg) }
+                val r = withContext(Dispatchers.IO) { DanmakuApi.send(roomId, msg, dmType = dmType) }
                 withContext(Dispatchers.Main) {
                     sending = false
                     when (r) {
@@ -224,13 +225,17 @@ fun DanmakuSendDialog(
     }
     // 切换分类时按新分类重建展示列。
     LaunchedEffect(activeCategory) { rebuildOrdered() }
-    // 循环到下一个有表情的分类; 跳过后清空表情格选中位。
+    // 循环到下一个有表情的分类; 跳过后清空表情格选中位。找到即停, 不被后续分类覆盖。
     fun switchCategory() {
         val keys = emoteCategories.map { it.first }
         var i = keys.indexOf(activeCategory)
         repeat(keys.size) {
             i = (i + 1) % keys.size
-            if (emotes.any { it.category == keys[i] }) { activeCategory = keys[i]; emoteFocusIndex = -1; return@repeat }
+            if (emotes.any { it.category == keys[i] }) {
+                activeCategory = keys[i]; emoteFocusIndex = -1
+                DiagLog.i("弹幕弹窗切换分类: ->$activeCategory 数量=${orderedEmotes.size}")
+                return
+            }
         }
     }
 
@@ -293,11 +298,14 @@ fun DanmakuSendDialog(
                         NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
                             when {
                                 focusTarget == 4 -> {
-                                    // 末格 RIGHT 落到最右切换钮; 否则下一格。
+                                    // 末格 RIGHT 落到最右切换钮; 否则下一格。同帧 requestFocus 易被滚动容器回滚, 下一帧再请求。
                                     if (emoteFocusIndex < orderedEmotes.lastIndex) {
                                         val n = emoteFocusIndex + 1
                                         runCatching { emoteReqs.getOrNull(n)?.requestFocus() }
-                                    } else runCatching { switchReq.requestFocus() }
+                                    } else {
+                                        DiagLog.i("弹幕弹窗 RIGHT 末格 -> 切换钮")
+                                        scope.launch { withFrameNanos { }; runCatching { switchReq.requestFocus() } }
+                                    }
                                     true
                                 }
                                 focusTarget == 5 -> true // 切换钮为排末端, 右移边界不动
@@ -318,7 +326,7 @@ fun DanmakuSendDialog(
                                 }
                                 focusTarget == 5 -> {
                                     // 切换钮 LEFT 回到末格。
-                                    runCatching { emoteReqs.lastOrNull()?.requestFocus() }; true
+                                    scope.launch { withFrameNanos { }; runCatching { emoteReqs.lastOrNull()?.requestFocus() } }; true
                                 }
                                 focusTarget == 0 -> {
                                     // 光标已在最左再 LEFT 才切到第一个表情格, 否则继续移光标。
@@ -511,10 +519,10 @@ fun DanmakuSendDialog(
                             // 避免裸 Box 在部分固件上拿不到焦点、高亮不亮。
                             Pressable(
                                 onClick = {
-                                    // 系统小表情插入混排; 通用/房间大表情直发。
-                                    // 大表情 msg 必须发 emoticon_unique(room_xxx/official_xxx), 服务端按 unique 识别成
-                                    // 表情; 发 emoji 展示词识别不了会回推成纯文字。unique 空才退回 label。
-                                    if (e.category == "system") insertEmote(e) else sendMsg(e.unique.ifBlank { e.label })
+                                    // 系统小表情插入混排; 通用/房间大表情直发(dmType=1)。
+                                    // 大表情 msg 发 emoticon_unique(room_xxx/official_xxx), 且必须带 dm_type=1
+                                    // (表情包弹幕); 缺 dm_type 服务端按普通弹幕处理, 回推 unique 明文。unique 空才退回 label。
+                                    if (e.category == "system") insertEmote(e) else sendMsg(e.unique.ifBlank { e.label }, 1)
                                 },
                                 focusRequester = req,
                                 onFocusState = { f ->
@@ -556,7 +564,7 @@ fun DanmakuSendDialog(
                     Pressable(
                         onClick = { switchCategory() },
                         focusRequester = switchReq,
-                        onFocusState = { f -> if (f) focusTarget = 5 },
+                        onFocusState = { f -> if (f) { focusTarget = 5; DiagLog.i("弹幕弹窗切换钮聚焦: category=$activeCategory") } },
                         modifier = Modifier.focusProperties {
                             left = emoteReqs.lastOrNull() ?: focusRequester
                             up = focusRequester
@@ -606,7 +614,7 @@ fun DanmakuSendDialog(
                             when {
                                 msg.isEmpty() -> onToast("请输入弹幕内容")
                                 roomId == null -> onToast("当前直播间未解析到房间号")
-                                else -> sendMsg(msg)
+                                else -> sendMsg(msg, 0)
                             }
                         },
                         enabled = !sending,

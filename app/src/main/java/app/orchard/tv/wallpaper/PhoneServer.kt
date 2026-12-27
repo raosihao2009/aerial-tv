@@ -342,8 +342,9 @@ class PhoneServer private constructor(private val context: Context, private val 
                     val room = f["roomid"]?.toLongOrNull()
                         ?: DanmakuApi.resolveRoomId(f["url"])
                     val msg = f["msg"].orEmpty()
+                    val dmType = f["dm_type"]?.toIntOrNull() ?: 0
                     if (room == null) json(JSONObject().put("ok", false).put("reason", "no-room"))
-                    else when (val r = DanmakuApi.send(room, msg)) {
+                    else when (val r = DanmakuApi.send(room, msg, dmType = dmType)) {
                         is SendResult.Success -> json(JSONObject().put("ok", true))
                         is SendResult.NotLoggedIn -> json(JSONObject().put("ok", false).put("reason", "login"))
                         is SendResult.Failure -> json(JSONObject().put("ok", false).put("reason", r.message).put("code", r.code))

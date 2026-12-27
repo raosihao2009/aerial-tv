@@ -91,13 +91,16 @@ object DanmakuApi {
     /**
      * 发一条弹幕。未登录直接返回 [SendResult.NotLoggedIn], 不发请求。
      * @param color 十进制 RGB 颜色, 默认白。
+     * @param dmType 弹幕类型: 0 普通弹幕(默认); 1 表情包弹幕(official/room 大表情)。
+     * 大表情只发 unique 还不够, 服务端按 dm_type 判定是否表情包弹幕; 缺字段(=0)会把 unique
+     * 当纯文本, 回推 room_xxx/official_xxx 明文。
      */
-    fun send(roomId: Long, msg: String, color: Long = 0xFFFFFFL): SendResult {
+    fun send(roomId: Long, msg: String, color: Long = 0xFFFFFFL, dmType: Int = 0): SendResult {
         if (!BiliAccount.loggedIn) { DiagLog.i("弹幕发送未登录 room=$roomId"); return SendResult.NotLoggedIn }
         val csrf = BiliAccount.csrf() ?: run { DiagLog.i("弹幕发送缺 csrf room=$roomId"); return SendResult.NotLoggedIn }
         val trimmed = msg.trim()
         if (trimmed.isEmpty()) return SendResult.Failure(-1, "空内容")
-        DiagLog.i("弹幕发送 room=$roomId len=${trimmed.length} msg=[$trimmed]")
+        DiagLog.i("弹幕发送 room=$roomId dmType=$dmType len=${trimmed.length} msg=[$trimmed]")
         return runCatching {
             val form = mapOf(
                 "roomid" to roomId.toString(),
@@ -106,6 +109,7 @@ object DanmakuApi {
                 "color" to color.toString(),
                 "mode" to "1",
                 "fontsize" to "25",
+                "dm_type" to dmType.toString(),
                 "csrf" to csrf,
                 "csrf_token" to csrf,
                 "bubble" to "0",
