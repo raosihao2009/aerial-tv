@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -85,6 +86,8 @@ import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.system.DiagLog
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.ui.theme.Palette
+import app.orchard.tv.ui.theme.Glyph
+import app.orchard.tv.ui.theme.GlyphIcon
 import app.orchard.tv.ui.theme.Type
 import android.graphics.BitmapFactory
 import java.net.HttpURLConnection
@@ -381,7 +384,13 @@ fun DanmakuSendDialog(
                     .padding(horizontal = 36.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                androidx.compose.foundation.text.BasicText("发送弹幕", style = Type.Title)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                ) {
+                    GlyphIcon(Glyph.DanmuSend, Palette.Label, 20.dp)
+                    androidx.compose.foundation.text.BasicText("发送弹幕", style = Type.Title)
+                }
                 Spacer(Modifier.height(10.dp))
                 if (!loggedIn) {
                     androidx.compose.foundation.text.BasicText(
@@ -516,8 +525,9 @@ fun DanmakuSendDialog(
                             val req = emoteReqs.getOrNull(i) ?: FocusRequester()
                             val prevReq = if (i > 0) emoteReqs[i - 1] else focusRequester
                             val nextReq = if (i < orderedEmotes.lastIndex) emoteReqs[i + 1] else switchReq
-                            val big = e.category != "system"
-                            val cellSize = if (big) 48.dp else 40.dp
+                            // 三类表情格统一尺寸(对齐系统小表情), 不再给二三类放大; 格子在横滑容器内,
+                            // 焦点缩放会让首格左缘超出滚动边界被裁, 这里关掉缩放避免高亮左端截断。
+                            val cellSize = 40.dp
                             // 与普通按钮同一套 Pressable: 同一套可聚焦节点/焦点树保留/持焦高亮/选中音效,
                             // 避免裸 Box 在部分固件上拿不到焦点、高亮不亮。
                             Pressable(
@@ -528,6 +538,7 @@ fun DanmakuSendDialog(
                                     if (e.category == "system") insertEmote(e) else sendMsg(e.unique.ifBlank { e.label }, 1)
                                 },
                                 focusRequester = req,
+                                focusedScale = 1f,
                                 onFocusState = { f ->
                                     if (f) {
                                         focusTarget = 4; emoteFocusIndex = i
@@ -558,7 +569,7 @@ fun DanmakuSendDialog(
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(if (state.focused) Palette.Focus else Palette.Fill),
                                     contentAlignment = Alignment.Center,
-                                ) { EmoteThumb(e, if (big) 38.dp else 28.dp) }
+                                ) { EmoteThumb(e, 28.dp) }
                             }
                         }
                     }
@@ -577,20 +588,34 @@ fun DanmakuSendDialog(
                         val bg = if (state.focused) Palette.Focus else Palette.Fill
                         val fg = if (state.focused) Palette.OnFocus else Palette.SecondaryLabel
                         Box(
-                            Modifier.height(40.dp).padding(horizontal = 12.dp)
-                                .clip(RoundedCornerShape(12.dp)).background(bg),
+                            Modifier
+                                .height(40.dp)
+                                .widthIn(min = 88.dp)
+                                .padding(horizontal = 14.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(bg),
                             contentAlignment = Alignment.Center,
                         ) {
-                            androidx.compose.foundation.text.BasicText(switchLabel, style = Type.Caption.copy(color = fg))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+                            ) {
+                                SwitchArrowIcon(fg, 16.dp)
+                                androidx.compose.foundation.text.BasicText(switchLabel, style = Type.Caption.copy(color = fg))
+                            }
                         }
                     }
                 }
-                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+                ) {
                     Pressable(
                         onClick = dismiss,
                         focusRequester = cancelReq,
                         onFocusState = { f -> if (f) focusTarget = 1; DiagLog.i("弹幕弹窗按钮聚焦: 取消 focused=$f") },
-                        modifier = Modifier.focusProperties { right = sendReq; up = focusRequester },
+                        modifier = Modifier.weight(1f).focusProperties { right = sendReq; up = focusRequester },
                         onKey = { e ->
                             if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_UP) {
                                 scope.launch { withFrameNanos { }; runCatching { focusRequester.requestFocus() } }
@@ -602,10 +627,12 @@ fun DanmakuSendDialog(
                         val fg = if (state.focused) Palette.OnFocus else Palette.Label
                         Box(
                             Modifier
+                                .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(bg)
                                 .border(1.dp, Palette.Hairline, RoundedCornerShape(14.dp))
-                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
                             androidx.compose.foundation.text.BasicText("取消", style = Type.Headline.copy(color = fg))
                         }
@@ -623,7 +650,7 @@ fun DanmakuSendDialog(
                         enabled = !sending,
                         focusRequester = sendReq,
                         onFocusState = { f -> if (f) focusTarget = 2; DiagLog.i("弹幕弹窗按钮聚焦: 发送 focused=$f") },
-                        modifier = Modifier.focusProperties { left = cancelReq; up = focusRequester },
+                        modifier = Modifier.weight(1f).focusProperties { left = cancelReq; up = focusRequester },
                         onKey = { e ->
                             if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_UP) {
                                 scope.launch { withFrameNanos { }; runCatching { focusRequester.requestFocus() } }
@@ -635,10 +662,12 @@ fun DanmakuSendDialog(
                         val fg = if (state.focused) Palette.OnFocus else Palette.Label
                         Box(
                             Modifier
+                                .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(bg)
                                 .border(1.dp, Palette.Hairline, RoundedCornerShape(14.dp))
-                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
                             androidx.compose.foundation.text.BasicText(
                                 if (sending) "发送中…" else "发送",
@@ -670,6 +699,27 @@ private fun EmoteFaceIcon(color: Color, size: androidx.compose.ui.unit.Dp = 24.d
             topLeft = Offset(cx - r * 0.7f, cy - r * 0.15f),
             size = Size(r * 1.4f, r * 1.1f),
         )
+    }
+}
+
+/** 分类切换双箭头: 上行向右、下行向左, 与手机端切换钮图标同形。 */
+@Composable
+private fun SwitchArrowIcon(color: Color, size: androidx.compose.ui.unit.Dp = 16.dp) {
+    Canvas(Modifier.size(size)) {
+        val strokeW = size.toPx() * 0.11f
+        val w = size.toPx(); val h = size.toPx()
+        val pad = w * 0.2f
+        val x0 = pad; val x1 = w - pad
+        val yTop = h * 0.32f; val yBot = h * 0.68f
+        val ax = w * 0.16f; val ay = h * 0.14f
+        // 上排: 左→右, 右端箭头。
+        drawLine(color, Offset(x0, yTop), Offset(x1, yTop), strokeWidth = strokeW, cap = StrokeCap.Round)
+        drawLine(color, Offset(x1, yTop), Offset(x1 - ax, yTop - ay), strokeWidth = strokeW, cap = StrokeCap.Round)
+        drawLine(color, Offset(x1, yTop), Offset(x1 - ax, yTop + ay), strokeWidth = strokeW, cap = StrokeCap.Round)
+        // 下排: 右→左, 左端箭头。
+        drawLine(color, Offset(x0, yBot), Offset(x1, yBot), strokeWidth = strokeW, cap = StrokeCap.Round)
+        drawLine(color, Offset(x0, yBot), Offset(x0 + ax, yBot - ay), strokeWidth = strokeW, cap = StrokeCap.Round)
+        drawLine(color, Offset(x0, yBot), Offset(x0 + ax, yBot + ay), strokeWidth = strokeW, cap = StrokeCap.Round)
     }
 }
 

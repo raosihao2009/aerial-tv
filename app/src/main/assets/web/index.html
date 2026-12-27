@@ -645,7 +645,7 @@
   .live-stage .dm-send .dm-input:disabled { opacity: .45; cursor: not-allowed; }
   .live-stage .dm-send .dm-input:focus { outline: none; border-color: var(--tint); }
   .live-stage .dm-inline-emote { display: inline-block; height: 20px; max-width: 28px; vertical-align: middle; margin: 0 1px; }
-  .live-stage .dm-send .dm-send-btn { flex: none; height: 38px; padding: 0 16px; border-radius: 10px; border: 0;
+  .live-stage .dm-send .dm-send-btn { flex: none; height: 38px; min-width: 76px; padding: 0 16px; border-radius: 10px; border: 0;
     background: var(--tint); color: #fff; font-size: 14px; font-weight: 600; }
   .live-stage .dm-send .dm-send-btn:disabled { opacity: .45; }
   /* 表情常驻排: 位于输入框下方, 表情格横向滑动选择; 最右侧一个分类切换钮循环三类(系统/通用/房间)。 */
@@ -657,10 +657,10 @@
   .live-stage .dm-emote-scroll button:hover { background: var(--fill-solid); }
   .live-stage .dm-emote-scroll button:active { background: var(--sep); }
   .live-stage .dm-emote-scroll button img { max-width: 30px; max-height: 30px; object-fit: contain; }
-  .live-stage .dm-emote-scroll button.big { width: 48px; height: 48px; border-radius: 12px; }
-  .live-stage .dm-emote-scroll button.big img { max-width: 38px; max-height: 38px; }
-  .live-stage .dm-emote-switch { flex: none; height: 40px; padding: 0 12px; border: 0; border-radius: 12px;
-    background: var(--fill); color: var(--secondary); font-size: 12px; font-weight: 500; display: flex; align-items: center; gap: 5px; }
+  /* 切换钮与同行右侧发送钮同高同内边距同圆角, 视觉等宽; 图标+两字, 与发送钮两字对齐。 */
+  .live-stage .dm-emote-switch { flex: none; height: 38px; min-width: 76px; padding: 0 16px; border: 0; border-radius: 10px;
+    background: var(--fill); color: var(--secondary); font-size: 14px; font-weight: 600; display: flex; align-items: center;
+    justify-content: center; gap: 5px; }
   .live-stage .dm-emote-switch:active { background: var(--fill-solid); }
   .live-stage .dm-emote-switch svg { width: 15px; height: 15px; color: var(--tint); }
   /* 弹幕设置弹层: 每项一张气泡卡, 标题在上、滑块在下(左图标/中滑块/右参数); 静态弹幕用个性化分段按钮。 */
@@ -1089,7 +1089,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1647;
+const PAGE_VER = 1648;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -4789,8 +4789,7 @@ function renderLive() {
     const renderEmoteGrid = () => {
       dmEmoteScroll.innerHTML = '';
       emoteList.filter(e => (e.category || 'official') === activeTab).forEach(e => {
-        const big = (e.category || 'official') !== 'system';
-        const b = el('button', big ? 'big' : null); b.type = 'button'; b.title = e.label || '';
+        const b = el('button'); b.type = 'button'; b.title = e.label || '';
         const im = document.createElement('img'); im.src = emoteImgUrl(e.url); im.alt = e.label || ''; im.draggable = false;
         b.appendChild(im);
         b.onclick = () => {
@@ -6497,11 +6496,14 @@ function curViewH() {
   const vv = window.visualViewport;
   return vv ? vv.height : window.innerHeight;
 }
-// 贴底锚点: 聚焦输入框所在 live-stage 的最后一排按钮(弹幕开关/设置/沉浸), 没有则退回输入框本身。
+// 贴底锚点: 聚焦弹幕输入框时, 把表情排底部对齐键盘上方(下方的弹幕开关/设置/沉浸排退到键盘后面);
+// 没有表情排再退回最后一排按钮, 没有则退回输入框本身。
 function anchorEl() {
   const f = document.activeElement;
   const stage = f && f.closest ? f.closest('.live-stage') : null;
   if (stage) {
+    const emoteBar = stage.querySelector('.dm-emote-bar');
+    if (emoteBar) return emoteBar;
     const row = stage.querySelector('.stage-row:last-of-type');
     if (row) return row;
   }
@@ -6601,9 +6603,13 @@ function onFocusOut(e) {
   }
 }
 // 兜底: 键盘态拦截主滚动区触摸滑动, 个别 WebView 不吃 touch-action 时也滚不动; 不挡点击。
+// 表情排内部的横向滑动放行, 避免键盘态把表情格横滑一起卡住。
 if (mainEl) {
   mainEl.addEventListener('touchmove', (e) => {
-    if (document.documentElement.classList.contains('keyboard')) e.preventDefault();
+    if (!document.documentElement.classList.contains('keyboard')) return;
+    const t = e.target;
+    if (t && t.closest && t.closest('.dm-emote-scroll')) return;
+    e.preventDefault();
   }, { passive: false });
 }
 window.addEventListener('resize', () => { syncKeyboard(); });
