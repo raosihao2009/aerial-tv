@@ -812,7 +812,7 @@ object Updates {
         if (mirrorUrls != null) return
         scope.launch(Dispatchers.IO) {
             val got = runCatching { mirrorFor(BuildConfig.FLAVOR) }
-                .onFailure { Log.i(TAG, "mirror: ${it.javaClass.simpleName}") }
+                .onFailure { DiagLog.i("更新: 镜像预取异常 ${it.javaClass.simpleName}") }
                 .getOrNull()
             val list = mirrorUrls
             // 这里只能报"真的解析出了几条": 之前用 mirrorUrls == null 判断, 清单格式不对时会得到一张
@@ -859,11 +859,19 @@ object Updates {
     }
 
     private fun mirrorFor(flavor: String): String? {
-        val cached = mirrorUrls ?: runCatching { parseMirror(readMirror()) }
-            .onFailure { Log.i(TAG, "mirror: ${it.javaClass.simpleName}") }.getOrNull()
-            ?.also { mirrorUrls = it }
-            ?: return null
-        return cached[flavor]
+        mirrorUrls?.let { return it[flavor] }
+        val raw = try {
+            readMirror()
+        } catch (e: Exception) {
+            DiagLog.i("更新下载: 镜像清单读取失败 ${e.javaClass.simpleName} ${e.message ?: ""}")
+            return null
+        }
+        val parsed = parseMirror(raw)
+        DiagLog.i("更新下载: 镜像清单原文=${raw.replace(Regex("""\s+"""), " ").trim().take(120)} 解析=${parsed.size} 条 ${parsed.keys.joinToString("/")}")
+        // 空表不要缓存: 一次读到旧格式/不完整清单不该永久卡死镜像路, 保持 null 下次下载重读。
+        if (parsed.isNotEmpty()) mirrorUrls = parsed
+        else DiagLog.i("更新下载: 镜像清单解析出 0 条, 不缓存, 下次重读")
+        return parsed[flavor]
     }
 
     /** 镜像清单: Release 的 mirror.txt 与 update 分支的副本各试两次, 读不到就按"没有镜像"处理。 */
