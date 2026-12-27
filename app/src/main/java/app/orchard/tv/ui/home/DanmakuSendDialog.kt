@@ -517,7 +517,7 @@ fun DanmakuSendDialog(
                             val prevReq = if (i > 0) emoteReqs[i - 1] else focusRequester
                             val nextReq = if (i < orderedEmotes.lastIndex) emoteReqs[i + 1] else switchReq
                             val big = e.category != "system"
-                            val cellSize = if (big) 52.dp else 40.dp
+                            val cellSize = if (big) 48.dp else 40.dp
                             // 与普通按钮同一套 Pressable: 同一套可聚焦节点/焦点树保留/持焦高亮/选中音效,
                             // 避免裸 Box 在部分固件上拿不到焦点、高亮不亮。
                             Pressable(
@@ -555,10 +555,10 @@ fun DanmakuSendDialog(
                                 Box(
                                     Modifier
                                         .size(cellSize)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (state.focused) Palette.Focus else Color.Transparent),
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (state.focused) Palette.Focus else Palette.Fill),
                                     contentAlignment = Alignment.Center,
-                                ) { EmoteThumb(e, if (big) 40.dp else 30.dp) }
+                                ) { EmoteThumb(e, if (big) 38.dp else 28.dp) }
                             }
                         }
                     }
@@ -575,11 +575,10 @@ fun DanmakuSendDialog(
                         },
                     ) { state ->
                         val bg = if (state.focused) Palette.Focus else Palette.Fill
-                        val fg = if (state.focused) Palette.OnFocus else Palette.Label
+                        val fg = if (state.focused) Palette.OnFocus else Palette.SecondaryLabel
                         Box(
-                            Modifier.height(44.dp).padding(horizontal = 12.dp)
-                                .clip(RoundedCornerShape(12.dp)).background(bg)
-                                .border(1.dp, Palette.Hairline, RoundedCornerShape(12.dp)),
+                            Modifier.height(40.dp).padding(horizontal = 12.dp)
+                                .clip(RoundedCornerShape(12.dp)).background(bg),
                             contentAlignment = Alignment.Center,
                         ) {
                             androidx.compose.foundation.text.BasicText(switchLabel, style = Type.Caption.copy(color = fg))

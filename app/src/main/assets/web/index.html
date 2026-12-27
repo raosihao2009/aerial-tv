@@ -649,18 +649,20 @@
     background: var(--tint); color: #fff; font-size: 14px; font-weight: 600; }
   .live-stage .dm-send .dm-send-btn:disabled { opacity: .45; }
   /* 表情常驻排: 位于输入框下方, 表情格横向滑动选择; 最右侧一个分类切换钮循环三类(系统/通用/房间)。 */
-  .live-stage .dm-emote-bar { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
-  .live-stage .dm-emote-scroll { flex: 1; min-width: 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+  .live-stage .dm-emote-bar { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+  .live-stage .dm-emote-scroll { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; align-items: center; }
   .live-stage .dm-emote-scroll::-webkit-scrollbar { display: none; }
-  .live-stage .dm-emote-scroll button { flex: none; width: 44px; height: 44px; border: 0; background: transparent;
-    border-radius: 8px; display: flex; align-items: center; justify-content: center; }
-  .live-stage .dm-emote-scroll button:hover { background: var(--sep); }
-  .live-stage .dm-emote-scroll button img { max-width: 36px; max-height: 36px; object-fit: contain; }
-  .live-stage .dm-emote-scroll button.big { width: 52px; height: 52px; }
-  .live-stage .dm-emote-scroll button.big img { max-width: 44px; max-height: 44px; }
-  .live-stage .dm-emote-switch { flex: none; height: 44px; padding: 0 12px; border: 0; border-radius: 10px;
-    background: var(--fill); color: var(--label); font-size: 12px; display: flex; align-items: center; gap: 4px; }
-  .live-stage .dm-emote-switch svg { width: 16px; height: 16px; }
+  .live-stage .dm-emote-scroll button { flex: none; width: 40px; height: 40px; border: 0; background: var(--fill);
+    border-radius: 10px; display: flex; align-items: center; justify-content: center; padding: 4px; }
+  .live-stage .dm-emote-scroll button:hover { background: var(--fill-solid); }
+  .live-stage .dm-emote-scroll button:active { background: var(--sep); }
+  .live-stage .dm-emote-scroll button img { max-width: 30px; max-height: 30px; object-fit: contain; }
+  .live-stage .dm-emote-scroll button.big { width: 48px; height: 48px; border-radius: 12px; }
+  .live-stage .dm-emote-scroll button.big img { max-width: 38px; max-height: 38px; }
+  .live-stage .dm-emote-switch { flex: none; height: 40px; padding: 0 12px; border: 0; border-radius: 12px;
+    background: var(--fill); color: var(--secondary); font-size: 12px; font-weight: 500; display: flex; align-items: center; gap: 5px; }
+  .live-stage .dm-emote-switch:active { background: var(--fill-solid); }
+  .live-stage .dm-emote-switch svg { width: 15px; height: 15px; color: var(--tint); }
   /* 弹幕设置弹层: 每项一张气泡卡, 标题在上、滑块在下(左图标/中滑块/右参数); 静态弹幕用个性化分段按钮。 */
   /* 弹窗高度/卡缝/标题留白对齐儿童长辈弹窗: 矮一档(24vh), 卡片间 margin-top 10px, 标题 head 上留白 8px。 */
   .sheet.dm-sheet { max-height: calc(100% - 24vh); padding-top: 0; }
@@ -1087,7 +1089,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1646;
+const PAGE_VER = 1647;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3001,29 +3003,39 @@ const Danmaku = {
       dmKey: '',
     };
     if (!m.text) return;
-    // 解析 extra: id_str 唯一指纹 + 全局 emots; meta[13] 对象承载房间表情(普通弹幕该位是字符串 "{}")。
+    // 解析 extra: id_str 唯一指纹 + 表情素材。emots/大表情对象不按下标: 遍历 info[0] 全列表,
+    // 哪个元素能解析出大表情对象(含 url+unique)或 emots 就用哪个(索引随版本漂移, 写死 13/15 会漏)。
     let idStr = '';
     if (meta) {
-      const roomEmote = (typeof meta[13] === 'object' && meta[13] !== null) ? meta[13] : null;
-      if (roomEmote && roomEmote.url) {
-        const uniq = roomEmote.emoticon_unique || m.text;
-        m.emotes[uniq] = { url: toHttps(roomEmote.url), width: num(roomEmote.width, 60), height: num(roomEmote.height, 60), unique: uniq, label: uniq };
-      }
-      const holder = (typeof meta[15] === 'object' && meta[15] !== null) ? meta[15] : null;
-      const extraStr = holder && holder.extra;
-      if (extraStr) {
-        try {
-          const ex = JSON.parse(extraStr);
-          idStr = ex.id_str || '';
-          if (ex.emots && typeof ex.emots === 'object') {
-            for (const k in ex.emots) {
-              const eo = ex.emots[k]; if (!eo || !eo.url) continue;
-              m.emotes[k] = { url: toHttps(eo.url), width: num(eo.width, 60), height: num(eo.height, 60), unique: eo.emotion_unique || eo.emoticon_unique || '', label: k };
-            }
+      for (const holder of meta) {
+        if (typeof holder !== 'object' || holder === null) continue;
+        // 附加对象: emots 可能直接挂在元素上, 也可能包在 extra JSON 字符串里。
+        let emotsObj = holder.emots;
+        if (!emotsObj && holder.extra) {
+          try {
+            const ex = JSON.parse(holder.extra);
+            idStr = ex.id_str || idStr;
+            emotsObj = ex.emots;
+          } catch (e) {}
+        }
+        if (emotsObj && typeof emotsObj === 'object') {
+          for (const k in emotsObj) {
+            const eo = emotsObj[k]; if (!eo || !eo.url) continue;
+            const uniq = eo.emotion_unique || eo.emoticon_unique || '';
+            const em = { url: toHttps(eo.url), width: num(eo.width, 60), height: num(eo.height, 60), unique: uniq, label: k };
+            m.emotes[k] = em;
+            // 双索引: 回推文本是 unique(official_/room_) 时, 按触发词查不到, 补一条 unique 键兜底。
+            if (uniq) m.emotes[uniq] = em;
           }
-        } catch (e) {}
+        }
+        // 大表情对象: 直接带 url 与 unique(official/room 大表情), 不包在 extra 字符串里。
+        if (holder.url) {
+          const uniq = holder.emoticon_unique || holder.emotion_unique || m.text;
+          m.emotes[uniq] = { url: toHttps(holder.url), width: num(holder.width, 60), height: num(holder.height, 60), unique: uniq, label: uniq };
+        }
       }
     }
+    if (/^(official_|room_)/.test(m.text)) console.log('大表情弹幕: text=' + m.text.slice(0, 40) + ' emotes=' + Object.keys(m.emotes).join(','));
     const rnd = meta ? num(meta[5], 0) : 0;
     // 去重指纹: 优先 id_str 唯一 id; 登录用户退 uid|text; 匿名退随机 rnd; 都缺留空不挡。
     m.dmKey = idStr ? 'i:' + idStr : (m.uid > 0 ? 'u:' + m.uid + '|' + m.text : (rnd ? 'r:' + rnd : ''));

@@ -345,49 +345,43 @@ class DanmakuClient(
             fontSize = 25
             dmId = 0L
         }
-        // extra 解析: id_str 唯一指纹 + 全局表情 emots; meta[13] 对象承载房间表情。
+        // extra 解析: id_str 去重指纹 + 表情素材。emots/大表情对象不按下标: 遍历 info[0] 全列表,
+        // 哪个元素能解析出大表情对象(含 url+unique)或 emots 就用哪个(索引随版本漂移, 写死 13/15 会漏)。
         var idStr = ""
         val emotes = mutableMapOf<String, Emote>()
         if (meta != null) {
-            // 房间表情: meta[13] 为对象(普通弹幕是字符串 "{}"), 取其图片与唯一标识。
-            val roomEmote = meta.optJSONObject(13)
-            if (roomEmote != null) {
-                val u = roomEmote.optString("url", "")
-                if (u.isNotBlank()) {
-                    val unique = roomEmote.optString("emoticon_unique", "")
-                    emotes[unique.ifBlank { text }] = Emote(
-                        url = httpsUrl(u),
-                        width = roomEmote.optInt("width", 60),
-                        height = roomEmote.optInt("height", 60),
-                        unique = unique,
-                        label = unique.ifBlank { text },
-                    )
-                }
-            }
-            // extra JSON 字符串(meta[15].extra): id_str 去重指纹 + 全局表情 emots(键=触发词)。
-            val extraHolder = meta.optJSONObject(15)
-            val extraStr = extraHolder?.optString("extra", "")
-            if (!extraStr.isNullOrBlank()) {
-                runCatching {
-                    val ex = JSONObject(extraStr)
-                    idStr = ex.optString("id_str", "")
-                    val emots = ex.optJSONObject("emots")
-                    if (emots != null) {
-                        val keys = emots.keys()
-                        while (keys.hasNext()) {
-                            val k = keys.next()
-                            val eo = emots.optJSONObject(k) ?: continue
-                            val u = eo.optString("url", "")
-                            if (u.isBlank()) continue
-                            emotes[k] = Emote(
-                                url = httpsUrl(u),
-                                width = eo.optInt("width", 60),
-                                height = eo.optInt("height", 60),
-                                unique = eo.optString("emotion_unique", eo.optString("emoticon_unique", "")),
-                                label = k,
-                            )
-                        }
+            for (ei in 0 until meta.length()) {
+                val holder = meta.opt(ei) as? JSONObject ?: continue
+                // 附加对象: emots 可能直接挂在元素上, 也可能包在 extra JSON 字符串里。
+                var emotsObj = holder.optJSONObject("emots")
+                val extraStr = holder.optString("extra", "")
+                if (emotsObj == null && !extraStr.isNullOrBlank()) {
+                    runCatching {
+                        val ex = JSONObject(extraStr)
+                        if (ex.optString("id_str", "").isNotBlank()) idStr = ex.optString("id_str", "")
+                        emotsObj = ex.optJSONObject("emots")
                     }
+                }
+                if (emotsObj != null) {
+                    val keys = emotsObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val eo = emotsObj.optJSONObject(k) ?: continue
+                        val eu = eo.optString("url", "")
+                        if (eu.isBlank()) continue
+                        val uniq = eo.optString("emotion_unique", eo.optString("emoticon_unique", ""))
+                        val em = Emote(httpsUrl(eu), eo.optInt("width", 60), eo.optInt("height", 60), uniq, k)
+                        emotes[k] = em
+                        // 双索引: 回推文本是 unique(official_/room_) 时, 按触发词查不到, 补一条 unique 键兜底。
+                        if (uniq.isNotBlank()) emotes[uniq] = em
+                    }
+                }
+                // 大表情对象: 直接带 url 与 unique(official/room 大表情), 不包在 extra 字符串里。
+                val u = holder.optString("url", "")
+                if (u.isNotBlank()) {
+                    val uniq = holder.optString("emoticon_unique", holder.optString("emotion_unique", ""))
+                    val key = uniq.ifBlank { text }
+                    emotes[key] = Emote(httpsUrl(u), holder.optInt("width", 60), holder.optInt("height", 60), uniq, key)
                 }
             }
         }
@@ -402,6 +396,9 @@ class DanmakuClient(
         if (meta != null && !metaLogged) {
             metaLogged = true
             DiagLog.i("弹幕解析: info0=${meta.toString()} text=${text.take(12)}")
+        }
+        if (text.startsWith("official_") || text.startsWith("room_")) {
+            DiagLog.i("大表情弹幕: text=${text.take(40)} emotes=${emotes.keys.joinToString(",")}")
         }
         main.post { if (!stopped) listener.onDanmaku(DanmakuMsg(uid, uname, text, color, mode, fontSize, dmId, dmKey, emotes)) }
     }
