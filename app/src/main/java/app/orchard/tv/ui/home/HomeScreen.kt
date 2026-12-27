@@ -992,8 +992,10 @@ fun HomeScreen(
     }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     var initialFocusDone by remember { mutableStateOf(false) }
-    LaunchedEffect(windowFocused, vm.homeFocusTarget, vm.loaded, apps.size) {
+    LaunchedEffect(windowFocused, vm.homeFocusTarget, vm.loaded, apps.size, kidsLock) {
         // 锁屏由 KidsLockScreen 自己占焦点, 桌面首焦/目标切换都不抢。
+        // kidsLock 入 key: 锁屏打断期间跳过了首焦置位, 解开后 effect 重跑把 initialFocusDone 补位,
+        // 否则顶部胶囊一直被 initialFocusDone=false 挡在焦点树外, 直播卡按 UP 落空碰边。
         if (kidsLock != null) return@LaunchedEffect
         if (windowFocused && vm.loaded && vm.homeFocusTarget >= -2 && vm.homeFocusTarget != -1) {
             // 等两帧: 避开HOME键onPause/onResume生命周期切换, 确保焦点请求在稳定窗口执行
@@ -2046,6 +2048,7 @@ fun HomeScreen(
                 // 条件摘除后胶囊不进焦点树, 退出/恢复屏保时随组合重新挂载。
                 // 儿童/长辈锁定态同样摘除胶囊与壁纸声音, 焦点只落在锁屏核心交互按钮上。
                 if (!vm.screensaverVisible && kidsLock == null) {
+                DiagLog.i("胶囊可聚焦: grid=$gridEnabled restoreHold=$restoreHold moving=$moving initialFocus=$initialFocusDone homeRetiring=$homeRetiring dmSendOpen=$dmSendOpen pillVisible=$pillVisible")
                 StatusPill(
                     now = now,
                     network = { vm.network },

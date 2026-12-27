@@ -445,7 +445,9 @@ fun AppTile(
                             else -> NavRepeatGate.allow(SystemClock.uptimeMillis(), first)
                         }
                         if (down && allow && !navLocked) {
-                            if (!focusManager.moveFocus(dir)) {
+                            val moved = focusManager.moveFocus(dir)
+                            if (!moved) {
+                                DiagLog.i("卡片调试: ${app.key} $dir 落空 focusUp=${focusUp != null} enabled=$enabled")
                                 // 到墙的限音和抖动只在首按给一次, 连发帧不重复播
                                 if (e.nativeKeyEvent.repeatCount == 0) {
                                     Sounds.limit()
