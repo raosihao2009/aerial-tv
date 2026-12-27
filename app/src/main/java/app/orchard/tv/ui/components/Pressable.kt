@@ -78,6 +78,11 @@ fun Pressable(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     focusRequester: FocusRequester? = null,
+    /** 显式方向焦点链; 写进内部同一个 focusProperties 块, 不要在外层再叠第二个 focusProperties。 */
+    focusLeft: FocusRequester? = null,
+    focusRight: FocusRequester? = null,
+    focusUp: FocusRequester? = null,
+    focusDown: FocusRequester? = null,
     focusedScale: Float = 1.06f,
     /**
      * 在焦点层上声明裁剪形状并由硬件裁剪(对齐 AppTile): 外层 alpha 走离屏合成时, 内层
@@ -191,7 +196,13 @@ fun Pressable(
                 if (!enabled) disabled()
                 onClick { Sounds.select(); click(); true }
             }
-            .focusProperties { canFocus = enabled || retainFocusWhenDisabled }
+            .focusProperties {
+                canFocus = enabled || retainFocusWhenDisabled
+                if (focusLeft != null) left = focusLeft
+                if (focusRight != null) right = focusRight
+                if (focusUp != null) up = focusUp
+                if (focusDown != null) down = focusDown
+            }
             // 焦点节点始终保留, 仅用 canFocus 排除; 否则节点摘除会触发整棵焦点树失效重搜。
             // (上游这里是 .focusable(enabled), 那会摘节点, 本 fork 不吃这个。)
             .focusable()

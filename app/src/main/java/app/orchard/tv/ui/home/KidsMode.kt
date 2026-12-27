@@ -301,8 +301,8 @@ private fun SetupSettings(hasApps: Boolean, onStart: () -> Unit, first: FocusReq
 }
 
 @Composable
-private fun WideButton(label: String, glyph: Glyph?, focusRequester: FocusRequester? = null, enabled: Boolean = true, tag: String = "", onFocusState: ((Boolean) -> Unit)? = null, acceptLoneLift: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Pressable(onClick = { DiagLog.i("儿童锁 按钮点击: $tag"); onClick() }, focusRequester = focusRequester, enabled = enabled, onFocusState = onFocusState, acceptLoneLift = acceptLoneLift, focusedScale = 1.05f, modifier = modifier) { state ->
+private fun WideButton(label: String, glyph: Glyph?, focusRequester: FocusRequester? = null, enabled: Boolean = true, tag: String = "", onFocusState: ((Boolean) -> Unit)? = null, acceptLoneLift: Boolean = true, focusLeft: FocusRequester? = null, focusRight: FocusRequester? = null, focusUp: FocusRequester? = null, focusDown: FocusRequester? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Pressable(onClick = { DiagLog.i("儿童锁 按钮点击: $tag"); onClick() }, focusRequester = focusRequester, focusLeft = focusLeft, focusRight = focusRight, focusUp = focusUp, focusDown = focusDown, enabled = enabled, onFocusState = onFocusState, acceptLoneLift = acceptLoneLift, focusedScale = 1.05f, modifier = modifier) { state ->
         val bg by animateColorAsState(if (state.focused) Palette.Focus else Palette.FillStrong, tween(140, easing = Motion.EaseOut), label = "kids-button")
         val fg = if (state.focused) Palette.OnFocus else Palette.Label
         Row(
@@ -489,6 +489,9 @@ fun KidsLockScreen(lock: KidsLock?, pinOpen: Boolean, onLockFocused: (Boolean) -
     var focusInLock by remember { mutableStateOf(false) }
     // 遮罩根节点占位持焦期间也算"已在锁屏子树", 避免接住根焦点、还没转到按钮的间隙被误吞。
     var rootFocused by remember { mutableStateOf(false) }
+    // 授权档当前持焦项: 0=15 1=30 2=60 3=全天 4=离开。根四向 Cancel 下框架默认导航切不动,
+    // 方向键由根预览里按这份状态机手动 requestFocus 分发(比照弹幕弹窗 focusTarget 做法)。
+    var grantSel by remember { mutableStateOf(0) }
     val localView = LocalView.current
     // 真实持焦节点类名: onFocusState 回调与 Compose 焦点树可能有帧差, 按键落点以 findFocus() 为准。
     fun focusTag(): String = localView.findFocus()?.let { it.javaClass.simpleName } ?: "null"
@@ -507,11 +510,13 @@ fun KidsLockScreen(lock: KidsLock?, pinOpen: Boolean, onLockFocused: (Boolean) -
         val r60 = remember { FocusRequester() }
         val rDay = remember { FocusRequester() }
         val rLeave = remember { FocusRequester() }
+        val grantReqs = listOf(first, r30, r60, rDay, rLeave)
         // 遮罩根节点: 先由它接住窗口焦点占住锁屏子树, 冷启动时桌面首焦/选源 effect 才抢不走;
         // 接住后再转首按钮。根节点本身不可操作, 仅作焦点占位。
         val rootReq = remember { FocusRequester() }
         LaunchedEffect(granting, pinOpen) {
             if (pinOpen) { DiagLog.i("儿童锁 拉焦跳过 pinOpen=true"); return@LaunchedEffect }
+            if (granting) grantSel = 0
             DiagLog.i("儿童锁 开始拉焦 granting=$granting")
             repeat(3) { i ->
                 withFrameNanos { }
@@ -549,6 +554,26 @@ fun KidsLockScreen(lock: KidsLock?, pinOpen: Boolean, onLockFocused: (Boolean) -
                     // 焦点还残留在下层时: 拦截确定/方向/菜单键, 不下放给下层残留节点;
                     // 焦点落到锁屏按钮(或根占位节点)后再放行, 由按钮自己响应。
                     val inLock = focusInLock || rootFocused
+                    // 授权档: 根四向 Cancel 封死框架默认导航, 方向键按状态机手动 requestFocus 分发。
+                    if (granting && !pinOpen && inLock && it.type == KeyEventType.KeyDown) {
+                        val kc = it.nativeKeyEvent.keyCode
+                        var target = grantSel
+                        when (kc) {
+                            NativeKeyEvent.KEYCODE_DPAD_RIGHT -> if (grantSel < 3) target = grantSel + 1
+                            NativeKeyEvent.KEYCODE_DPAD_LEFT -> target = if (grantSel == 4) 3 else if (grantSel > 0) grantSel - 1 else 0
+                            NativeKeyEvent.KEYCODE_DPAD_DOWN -> target = 4
+                            NativeKeyEvent.KEYCODE_DPAD_UP -> if (grantSel == 4) target = 0
+                            else -> target = -1
+                        }
+                        if (target >= 0) {
+                            if (target != grantSel) {
+                                grantSel = target
+                                runCatching { grantReqs[target].requestFocus() }
+                                DiagLog.i("儿童锁 授权档切 sel=$target 键=$kc 焦点=${focusTag()}")
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                    }
                     if (!inLock) {
                         DiagLog.i("儿童锁 未落焦吞键 code=${it.nativeKeyEvent.keyCode} type=${it.type} 焦点=${focusTag()}")
                         true
@@ -589,13 +614,13 @@ fun KidsLockScreen(lock: KidsLock?, pinOpen: Boolean, onLockFocused: (Boolean) -
                     BasicText(stringResource(R.string.kids_grant_title), style = Type.Headline)
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        WideButton(stringResource(R.string.kids_grant, 15), null, focusRequester = first, enabled = !pinOpen, tag = "授权15", onFocusState = { focusInLock = it; onLockFocused(it) }, modifier = Modifier.focusProperties { right = r30; down = rLeave }) { Restricted.allow(15); KidsWatch.poke() }
-                        WideButton(stringResource(R.string.kids_grant, 30), null, focusRequester = r30, enabled = !pinOpen, tag = "授权30", onFocusState = { focusInLock = it; onLockFocused(it) }, modifier = Modifier.focusProperties { left = first; right = r60; down = rLeave }) { Restricted.allow(30); KidsWatch.poke() }
-                        WideButton(stringResource(R.string.kids_grant, 60), null, focusRequester = r60, enabled = !pinOpen, tag = "授权60", onFocusState = { focusInLock = it; onLockFocused(it) }, modifier = Modifier.focusProperties { left = r30; right = rDay; down = rLeave }) { Restricted.allow(60); KidsWatch.poke() }
-                        WideButton(stringResource(R.string.kids_grant_day), null, focusRequester = rDay, enabled = !pinOpen, tag = "授权全天", onFocusState = { focusInLock = it; onLockFocused(it) }, modifier = Modifier.focusProperties { left = r60; down = rLeave }) { Restricted.allow(null); KidsWatch.poke() }
+                        WideButton(stringResource(R.string.kids_grant, 15), null, focusRequester = first, enabled = !pinOpen, tag = "授权15", onFocusState = { focusInLock = it; if (it) grantSel = 0; DiagLog.i("儿童锁 授权15持焦=$it"); onLockFocused(it) }, focusRight = r30, focusDown = rLeave) { Restricted.allow(15); KidsWatch.poke() }
+                        WideButton(stringResource(R.string.kids_grant, 30), null, focusRequester = r30, enabled = !pinOpen, tag = "授权30", onFocusState = { focusInLock = it; if (it) grantSel = 1; DiagLog.i("儿童锁 授权30持焦=$it"); onLockFocused(it) }, focusLeft = first, focusRight = r60, focusDown = rLeave) { Restricted.allow(30); KidsWatch.poke() }
+                        WideButton(stringResource(R.string.kids_grant, 60), null, focusRequester = r60, enabled = !pinOpen, tag = "授权60", onFocusState = { focusInLock = it; if (it) grantSel = 2; DiagLog.i("儿童锁 授权60持焦=$it"); onLockFocused(it) }, focusLeft = r30, focusRight = rDay, focusDown = rLeave) { Restricted.allow(60); KidsWatch.poke() }
+                        WideButton(stringResource(R.string.kids_grant_day), null, focusRequester = rDay, enabled = !pinOpen, tag = "授权全天", onFocusState = { focusInLock = it; if (it) grantSel = 3; DiagLog.i("儿童锁 授权全天持焦=$it"); onLockFocused(it) }, focusLeft = r60, focusDown = rLeave) { Restricted.allow(null); KidsWatch.poke() }
                     }
                     Spacer(Modifier.height(10.dp))
-                    WideButton(stringResource(if (Restricted.kind == RestrictedKind.Kids) R.string.cc_kids_leave else R.string.cc_elders_leave), null, focusRequester = rLeave, enabled = !pinOpen, tag = "离开键(授权档)", onFocusState = { focusInLock = it; onLockFocused(it) }, modifier = Modifier.focusProperties { up = first }) { onLeave() }
+                    WideButton(stringResource(if (Restricted.kind == RestrictedKind.Kids) R.string.cc_kids_leave else R.string.cc_elders_leave), null, focusRequester = rLeave, enabled = !pinOpen, tag = "离开键(授权档)", onFocusState = { focusInLock = it; if (it) grantSel = 4; DiagLog.i("儿童锁 离开键持焦=$it"); onLockFocused(it) }, focusUp = first) { onLeave() }
                 }
             }
         }
