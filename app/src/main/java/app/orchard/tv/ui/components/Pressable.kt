@@ -97,6 +97,12 @@ fun Pressable(
      */
     retainFocusWhenDisabled: Boolean = false,
     /**
+     * 容忍"只收到抬起、没收到按下"的悬空松开: 锁屏等浮层刚弹出、首帧真实焦点还在下层时,
+     * 第一个 DOWN 被时序丢掉、UP 才回到持焦按钮; 打开后只在持焦按钮上放行一次, 避免首下确定键落空。
+     * 普通按钮不开: 长按弹菜单的悬空松开不能误选首项。
+     */
+    acceptLoneLift: Boolean = false,
+    /**
      * 退场外观冻结: 与真实焦点解耦, 调用方传入"退场前是否持焦"。退场段缩放不缩回, 白底/尺寸
      * 随整体透明一起淡出, 等不可见后再允许摘焦恢复常态 —— 用户感知不到焦点变化。
      */
@@ -164,9 +170,11 @@ fun Pressable(
                     }
                     KeyEventType.KeyUp -> {
                         val was = state.pressed && state.byKey
+                        // 悬空松开: DOWN 被时序丢掉, UP 已回到本持焦按钮; 仅 select 键在持焦态放行一次。
+                        val loneLift = acceptLoneLift && state.focused && e.isSelect()
                         state.pressed = false
                         state.byKey = false
-                        if (was) {
+                        if (was || loneLift) {
                             Sounds.select()
                             onClick()
                         }

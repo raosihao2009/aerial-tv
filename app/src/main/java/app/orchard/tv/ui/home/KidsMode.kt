@@ -298,8 +298,8 @@ private fun SetupSettings(hasApps: Boolean, onStart: () -> Unit, first: FocusReq
 }
 
 @Composable
-private fun WideButton(label: String, glyph: Glyph?, focusRequester: FocusRequester? = null, enabled: Boolean = true, tag: String = "", onFocusState: ((Boolean) -> Unit)? = null, onClick: () -> Unit) {
-    Pressable(onClick = { DiagLog.i("儿童锁 按钮点击: $tag"); onClick() }, focusRequester = focusRequester, enabled = enabled, onFocusState = onFocusState, focusedScale = 1.05f) { state ->
+private fun WideButton(label: String, glyph: Glyph?, focusRequester: FocusRequester? = null, enabled: Boolean = true, tag: String = "", onFocusState: ((Boolean) -> Unit)? = null, acceptLoneLift: Boolean = true, onClick: () -> Unit) {
+    Pressable(onClick = { DiagLog.i("儿童锁 按钮点击: $tag"); onClick() }, focusRequester = focusRequester, enabled = enabled, onFocusState = onFocusState, acceptLoneLift = acceptLoneLift, focusedScale = 1.05f) { state ->
         val bg by animateColorAsState(if (state.focused) Palette.Focus else Palette.FillStrong, tween(140, easing = Motion.EaseOut), label = "kids-button")
         val fg = if (state.focused) Palette.OnFocus else Palette.Label
         Row(

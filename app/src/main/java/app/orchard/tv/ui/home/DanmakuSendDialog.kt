@@ -332,10 +332,11 @@ fun DanmakuSendDialog(
         ) {
             Column(
                 Modifier
-                    // 宽度约束放最前: 先夹紧到 480dp 再交给点击/磨砂/内边距, 避免内部 fillMaxWidth 行在
+                    // 宽度约束放最前: 先夹紧到 420dp 再交给点击/磨砂/内边距, 避免内部 fillMaxWidth 行在
                     // loose 约束下把列顶宽; widthIn(max) 双保险。打点挂在 padding 之前, 报的是含内边距的真外框。
-                    .width(480.dp)
-                    .widthIn(max = 480.dp)
+                    // 420 内宽 348: 表情钮 44+间距 10 后输入框 294, 仍高于 260 下限。
+                    .width(420.dp)
+                    .widthIn(max = 420.dp)
                     .consumeTaps()
                     .liquidGlass(28.dp)
                     .onGloballyPositioned { c ->
