@@ -1095,7 +1095,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1635;
+const PAGE_VER = 1636;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3455,7 +3455,9 @@ function prefsValue(key) {
 /* 主屏第一排可见卡片: 守卫只认挂在第一排的直播预览应用; 被隐藏、收进文件夹的卡片不算有效预览应用。 */
 function homePreviewTiles() {
   const L = (state && state.layout) || {};
-  return L.home || [];
+  // 第一排 = 桌面首屏前 columns 张; 单行模式下后排卡片只在下方 peek, 不算首屏可见,
+  // 预览应用落在后排/文件夹/隐藏都应按不可用回退。口径与 placeShelves 的 slice(0, homeCols()) 一致。
+  return (L.home || []).slice(0, homeCols());
 }
 /* 全部卡片(第一排 + 隐藏 + 文件夹), 供区分"还没设过 / 不在第一排 / 被隐藏"。 */
 function allPreviewTiles() {
@@ -3473,10 +3475,12 @@ function isLiveApp(a) { return a && a.liveApp && a.kind !== 'folder'; }
    真机二分是原生没下发 liveApp、还是前端归属细分判错。 */
 function guardTileList() {
   const L = (state && state.layout) || {};
-  const list = [...(L.home || []), ...(L.hidden || [])];
-  Object.values(L.folders || {}).forEach(f => list.push(...(f || [])));
+  const cols = homeCols();
+  const seg = (arr, tag) => arr.map(a => tag + ':' + (a.key || '?') + ':' + (a.liveApp ? 1 : 0) + ':' + (a.kind || '?'));
+  const list = [...seg((L.home || []).slice(0, cols), 'H1'), ...seg((L.home || []).slice(cols), 'Hn'), ...seg(L.hidden || [], 'hid')];
+  Object.values(L.folders || {}).forEach(f => list.push(...seg(f || [], 'fld')));
   if (!list.length) return 'EMPTY';
-  return list.map(a => (a.key || '?') + ':' + (a.liveApp ? 1 : 0) + ':' + (a.kind || '?')).join('|');
+  return list.join('|');
 }
 /* 直播预览是否可用: 开关开启 且 第一排至少有一张可见卡片被设为直播预览应用。
    电视端暂时没有在播源不拦截: 留在直播页展示空态/壁纸, 不踢回应用菜单、不弹提示。 */

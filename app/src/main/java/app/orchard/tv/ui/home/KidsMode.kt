@@ -62,6 +62,7 @@ import app.orchard.tv.settings.ModeRules
 import app.orchard.tv.settings.Restricted
 import app.orchard.tv.settings.RestrictedKind
 import app.orchard.tv.system.Sounds
+import app.orchard.tv.system.DiagLog
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.liquidGlass
@@ -492,12 +493,12 @@ fun KidsLockScreen(lock: KidsLock?, pinOpen: Boolean, onLockFocused: (Boolean) -
         val current = shown ?: return@AnimatedVisibility
         val first = remember { FocusRequester() }
         LaunchedEffect(granting, pinOpen) {
-            if (pinOpen) return@LaunchedEffect
-            // 连续几帧重拉焦点: 淡入首帧节点可能还没入焦树, 单次 requestFocus 会被吞掉,
-            // 表现为第一下确定键落到下层应用菜单。
-            repeat(3) {
+            if (pinOpen) { DiagLog.i("儿童锁 拉焦跳过 pinOpen=true"); return@LaunchedEffect }
+            DiagLog.i("儿童锁 开始拉焦 granting=$granting")
+            repeat(3) { i ->
                 withFrameNanos { }
-                runCatching { first.requestFocus() }
+                val r = runCatching { first.requestFocus() }
+                DiagLog.i("儿童锁 拉焦 attempt=$i ok=${r.isSuccess}")
             }
         }
         // A break counts down by the second.
@@ -518,7 +519,10 @@ fun KidsLockScreen(lock: KidsLock?, pinOpen: Boolean, onLockFocused: (Boolean) -
                     if (lock == null) return@onPreviewKeyEvent false
                     // 焦点还残留在下层时: 拦截确定/方向/菜单键, 不下放给下层残留节点;
                     // 焦点落到锁屏按钮后再放行, 由按钮自己响应。
-                    if (!focusInLock) true else false
+                    if (!focusInLock) {
+                        DiagLog.i("儿童锁 未落焦吞键 code=${it.nativeKeyEvent.keyCode} type=${it.type}")
+                        true
+                    } else false
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -541,11 +545,11 @@ fun KidsLockScreen(lock: KidsLock?, pinOpen: Boolean, onLockFocused: (Boolean) -
                 Spacer(Modifier.height(30.dp))
                 if (!granting && !AerialSettings.pinSet) {
                     // 没设家长密码: 别先把人关在"验证密码"里, 直接给一条退出的路。
-                    WideButton(stringResource(if (Restricted.kind == RestrictedKind.Kids) R.string.cc_kids_leave else R.string.cc_elders_leave), null, focusRequester = first, enabled = !pinOpen, onFocusState = { focusInLock = it; onLockFocused(it) }) {
+                    WideButton(stringResource(if (Restricted.kind == RestrictedKind.Kids) R.string.cc_kids_leave else R.string.cc_elders_leave), null, focusRequester = first, enabled = !pinOpen, onFocusState = { focusInLock = it; DiagLog.i("儿童锁 离开键持焦=$it"); onLockFocused(it) }) {
                         onLeave()
                     }
                 } else if (!granting) {
-                    WideButton(stringResource(R.string.kids_parent), Glyph.Shield, focusRequester = first, enabled = !pinOpen, onFocusState = { focusInLock = it; onLockFocused(it) }) {
+                    WideButton(stringResource(R.string.kids_parent), Glyph.Shield, focusRequester = first, enabled = !pinOpen, onFocusState = { focusInLock = it; DiagLog.i("儿童锁 家长键持焦=$it"); onLockFocused(it) }) {
                         onParent { granting = true }
                     }
                 } else {

@@ -61,6 +61,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
@@ -113,6 +115,7 @@ fun DanmakuSendDialog(
     // Compose 文本框重新获焦会由系统默认拉起 IME, 程序化回焦那一帧必须压掉, 否则未按键也会弹。
     var imeAllowed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current.density
     val loggedIn = BiliAccount.loggedIn
     val focusRequester = remember { FocusRequester() }
     val cancelReq = remember { FocusRequester() }
@@ -329,12 +332,16 @@ fun DanmakuSendDialog(
         ) {
             Column(
                 Modifier
-                    .consumeTaps()
-                    // 不按父宽比例撑满: fillMaxWidth 的 fraction 会让 widthIn(max) 在 tight 约束下收不下来,
-                    // 真机弹窗按父宽 0.72f 拉到近全宽。固定宽度由根 Box 居中, 输入框 weight 在固定宽内填充。
+                    // 宽度约束放最前: 先夹紧到 560dp 再交给点击/磨砂/内边距, 避免内部 fillMaxWidth 行在
+                    // loose 约束下把列顶宽; widthIn(max) 双保险。实测尺寸随打点上报, 下版 diag 核对真实 dp。
                     .width(560.dp)
+                    .widthIn(max = 560.dp)
+                    .consumeTaps()
                     .liquidGlass(28.dp)
-                    .padding(horizontal = 36.dp, vertical = 28.dp),
+                    .padding(horizontal = 36.dp, vertical = 28.dp)
+                    .onGloballyPositioned { c ->
+                        DiagLog.i("弹幕弹窗 宽=${c.size.width}px dp=${(c.size.width / density).toInt()} density=$density")
+                    },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 androidx.compose.foundation.text.BasicText("发送弹幕", style = Type.Title)
