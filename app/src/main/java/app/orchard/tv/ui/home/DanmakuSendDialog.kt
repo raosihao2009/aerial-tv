@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -329,8 +330,9 @@ fun DanmakuSendDialog(
             Column(
                 Modifier
                     .consumeTaps()
-                    .fillMaxWidth(0.72f)
-                    .widthIn(max = 500.dp)
+                    // 不按父宽比例撑满: fillMaxWidth 的 fraction 会让 widthIn(max) 在 tight 约束下收不下来,
+                    // 真机弹窗按父宽 0.72f 拉到近全宽。固定宽度由根 Box 居中, 输入框 weight 在固定宽内填充。
+                    .width(560.dp)
                     .liquidGlass(28.dp)
                     .padding(horizontal = 36.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

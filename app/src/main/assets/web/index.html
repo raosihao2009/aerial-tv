@@ -49,7 +49,7 @@
 
   /* 主界面自己当滚动容器(和弹窗 .sheet 同款内部滚动), 视口不再滚动: 这样右侧那条视口滚动条
      就不会出现, 弹窗/日志框那种内部滚动条本来就藏着。 */
-  main { max-width: 720px; margin: 0 auto; height: 100vh; height: 100dvh; overflow-y: auto; overscroll-behavior: none; overflow-anchor: none; -webkit-overflow-scrolling: touch; padding: env(safe-area-inset-top) 16px calc(var(--tabbar) + 32px); }
+  main { max-width: 720px; margin: 0 auto; height: 100vh; height: 100dvh; overflow-y: auto; overflow-x: hidden; overscroll-behavior: none; overflow-anchor: none; -webkit-overflow-scrolling: touch; padding: env(safe-area-inset-top) 16px calc(var(--tabbar) + 32px); }
   header { padding: 28px 4px 4px; }
   header h1 { display: block; vertical-align: middle; font-size: 34px; font-weight: 700; letter-spacing: -.02em; margin: 0; }
   header p { margin: 2px 0 0; color: var(--secondary); font-size: 15px; }
@@ -767,7 +767,7 @@
     transform: translateY(100%); transition: transform .2s var(--ease-out);
     display: flex; flex-direction: column; overflow: hidden;
   }
-  .sheet .sheet-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .sheet .sheet-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
   .sheet-wrap.open .scrim { opacity: 1; transition-duration: .3s; }
   .sheet-wrap.open .sheet { transform: none; transition: transform .38s var(--ease-drawer); }
   /* 儿童与长辈的窗口矮一档(用户口径), 里面的细则和卡片自己滚。 */
@@ -793,6 +793,7 @@
   .sheet.kids-sheet { max-height: calc(100% - 24vh); padding-top: 0; }
   .sheet.kids-sheet .grab { margin-top: 8px; }
   .kids-scroll .kids-head { padding-top: 8px; }
+  .kids-scroll { max-width: 100%; overflow-x: hidden; }
   .kids-scroll .ptabs-wrap {
     position: sticky; top: 0; z-index: 10;
     background: transparent;
@@ -1094,7 +1095,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1634;
+const PAGE_VER = 1635;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2769,7 +2770,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = ev => {
   // 直播入口守卫: 预览开关关闭或没有预览应用时, 不进入直播页, 弹对应灰底提示。
   if (go === 'live') {
     const g = livePreviewGuard();
-    reportFeDiag('live-guard', 'ok=' + g.ok + (g.reason ? ' reason=' + g.reason : '') + ' state=' + (!!state) + ' prefs=' + (!!prefs));
+    reportFeDiag('live-guard', 'ok=' + g.ok + (g.reason ? ' reason=' + g.reason : '') + ' state=' + (!!state) + ' prefs=' + (!!prefs) + ' live=' + prefsValue('livePreviewEnabled') + ' tiles=' + guardTileList());
     if (!g.ok) { toast(livePreviewBlockText(g)); return; }
   }
   show(go, undefined, 'nav-btn');
@@ -3468,6 +3469,15 @@ function hiddenPreviewTiles() {
   return L.hidden || [];
 }
 function isLiveApp(a) { return a && a.liveApp && a.kind !== 'folder'; }
+/* 守卫取证: 把 home/hidden/folders 每张卡的 key、liveApp 标记、kind 串成清单, 随 live-guard 打点上报,
+   真机二分是原生没下发 liveApp、还是前端归属细分判错。 */
+function guardTileList() {
+  const L = (state && state.layout) || {};
+  const list = [...(L.home || []), ...(L.hidden || [])];
+  Object.values(L.folders || {}).forEach(f => list.push(...(f || [])));
+  if (!list.length) return 'EMPTY';
+  return list.map(a => (a.key || '?') + ':' + (a.liveApp ? 1 : 0) + ':' + (a.kind || '?')).join('|');
+}
 /* 直播预览是否可用: 开关开启 且 第一排至少有一张可见卡片被设为直播预览应用。
    电视端暂时没有在播源不拦截: 留在直播页展示空态/壁纸, 不踢回应用菜单、不弹提示。 */
 function livePreviewGuard() {
