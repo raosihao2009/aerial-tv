@@ -75,6 +75,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -362,6 +363,8 @@ fun HomeScreen(
     // 方向/确认键: 首帧焦点还留在下层残留卡片时, 遮罩子树不在焦点链上拦不到, 必须由整屏
     // 祖先(根预览层)截获, 避免第一下确定键落到下层应用菜单/卡片上。
     var lockFocused by remember { mutableStateOf(false) }
+    val localView = LocalView.current
+    fun focusTag(): String = localView.findFocus()?.let { it.javaClass.simpleName } ?: "null"
     // 本次沉浸隐藏退场前, 焦点是否在顶部条(胶囊或弹幕按钮)上。true 才在退场段禁用背景卡片、
     // 挡焦点重搜提前点亮; false(本来就在卡片上)则保持卡片持焦, 不摘焦、不缩回。
     var retireFromBar by remember { mutableStateOf(false) }
@@ -1074,7 +1077,10 @@ fun HomeScreen(
                 // 锁屏核心按钮还没落位、且密码框没接管时: 整屏祖先先吃掉方向/确认/菜单等键,
                 // 不下放给下层残留节点。遮罩子树此时不在焦点链上, 只能由根层兜底, 避免第一下
                 // 确定键落到下层应用菜单/卡片。密码框(Pin)自己持焦时放行, 由 PinPad 响应数字键。
-                if (kidsLock != null && !lockFocused && overlay !is Overlay.Pin) return@onPreviewKeyEvent true
+                if (kidsLock != null && !lockFocused && overlay !is Overlay.Pin) {
+                    DiagLog.i("锁屏根层吞键 code=${e.nativeKeyEvent.keyCode} type=${e.type} lockFocused=$lockFocused overlay=$overlay 焦点=${focusTag()}")
+                    return@onPreviewKeyEvent true
+                }
                 // ===== UI隐藏时按键逻辑 =====
                 if (channelPreviewVisible && vm.uiHidden && focusedPkg in AerialSettings.liveAppPackages) {
                     // 任何浮层(CC/个性化/隐藏应用等)都透传，不能被"恢复UI"逻辑吞掉第一个键

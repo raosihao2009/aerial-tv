@@ -61,6 +61,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -332,15 +333,16 @@ fun DanmakuSendDialog(
         ) {
             Column(
                 Modifier
-                    // 宽度约束放最前: 先夹紧到 560dp 再交给点击/磨砂/内边距, 避免内部 fillMaxWidth 行在
-                    // loose 约束下把列顶宽; widthIn(max) 双保险。实测尺寸随打点上报, 下版 diag 核对真实 dp。
-                    .width(560.dp)
-                    .widthIn(max = 560.dp)
+                    // 宽度约束放最前: 先夹紧到 480dp 再交给点击/磨砂/内边距, 避免内部 fillMaxWidth 行在
+                    // loose 约束下把列顶宽; widthIn(max) 双保险。实测内框/外框尺寸都上报, 下版 diag 核对。
+                    .width(480.dp)
+                    .widthIn(max = 480.dp)
                     .consumeTaps()
                     .liquidGlass(28.dp)
                     .padding(horizontal = 36.dp, vertical = 28.dp)
                     .onGloballyPositioned { c ->
-                        DiagLog.i("弹幕弹窗 宽=${c.size.width}px dp=${(c.size.width / density).toInt()} density=$density")
+                        val outer = c.boundsInRoot().width
+                        DiagLog.i("弹幕弹窗 内框=${c.size.width}px 外框=${outer.toInt()}px dp=${(outer / density).toInt()} density=$density")
                     },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
