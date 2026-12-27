@@ -110,7 +110,12 @@ class PhoneServer private constructor(private val context: Context, private val 
             // Turning the TV off undoes nothing, and is what a parent away from it may want most.
             if (session.method == Method.POST && path != "/api/kids/unlock" && path != "/api/power/off" && (Restricted.active || path.startsWith("/api/kids/")) &&
                 path != "/api/kids/start" && !pinOk(session.headers["x-aerial-pin"])
-            ) { app.orchard.tv.system.DiagLog.i("手机请求: 闸门拦截 path=$path"); return json(state().put("saved", false).put("kidsLocked", true)) }
+            ) { app.orchard.tv.system.DiagLog.i("手机请求: 闸门拦截 path=$path")
+                // 闸门拦截也要把 POST body 读尽丢弃: keep-alive 下未读 body 残留到下一请求,
+                // 会被当成新请求行首词, NanoHTTPD 把 FE-ERR 当 method 解析出 400 白屏。
+                val gateLen = session.headers["content-length"]?.toLongOrNull() ?: 0L
+                if (gateLen in 1..16384) readBody(session, gateLen.toInt())
+                return json(state().put("saved", false).put("kidsLocked", true)) }
             when {
                 // 页面绝对不能进浏览器缓存: 换版本后手机还在跑旧的那份 index.html, 导入判定的
                 // 新旧逻辑就会混在一起, 明明修过的东西手机那头看不出变化。

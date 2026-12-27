@@ -301,8 +301,8 @@ private fun SetupSettings(hasApps: Boolean, onStart: () -> Unit, first: FocusReq
 }
 
 @Composable
-private fun WideButton(label: String, glyph: Glyph?, focusRequester: FocusRequester? = null, enabled: Boolean = true, tag: String = "", onFocusState: ((Boolean) -> Unit)? = null, acceptLoneLift: Boolean = true, onClick: () -> Unit) {
-    Pressable(onClick = { DiagLog.i("儿童锁 按钮点击: $tag"); onClick() }, focusRequester = focusRequester, enabled = enabled, onFocusState = onFocusState, acceptLoneLift = acceptLoneLift, focusedScale = 1.05f) { state ->
+private fun WideButton(label: String, glyph: Glyph?, focusRequester: FocusRequester? = null, enabled: Boolean = true, tag: String = "", onFocusState: ((Boolean) -> Unit)? = null, acceptLoneLift: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Pressable(onClick = { DiagLog.i("儿童锁 按钮点击: $tag"); onClick() }, focusRequester = focusRequester, enabled = enabled, onFocusState = onFocusState, acceptLoneLift = acceptLoneLift, focusedScale = 1.05f, modifier = modifier) { state ->
         val bg by animateColorAsState(if (state.focused) Palette.Focus else Palette.FillStrong, tween(140, easing = Motion.EaseOut), label = "kids-button")
         val fg = if (state.focused) Palette.OnFocus else Palette.Label
         Row(
@@ -501,6 +501,12 @@ fun KidsLockScreen(lock: KidsLock?, pinOpen: Boolean, onLockFocused: (Boolean) -
     ) {
         val current = shown ?: return@AnimatedVisibility
         val first = remember { FocusRequester() }
+        // 授权档各按钮显式焦点链: root 遮罩四向 Cancel 会封死几何搜索, 只靠几何在按钮间切不动,
+        // 必须像弹幕弹窗那样把左右/上下目标显式挂到每个按钮上。
+        val r30 = remember { FocusRequester() }
+        val r60 = remember { FocusRequester() }
+        val rDay = remember { FocusRequester() }
+        val rLeave = remember { FocusRequester() }
         // 遮罩根节点: 先由它接住窗口焦点占住锁屏子树, 冷启动时桌面首焦/选源 effect 才抢不走;
         // 接住后再转首按钮。根节点本身不可操作, 仅作焦点占位。
         val rootReq = remember { FocusRequester() }
@@ -583,13 +589,13 @@ fun KidsLockScreen(lock: KidsLock?, pinOpen: Boolean, onLockFocused: (Boolean) -
                     BasicText(stringResource(R.string.kids_grant_title), style = Type.Headline)
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        WideButton(stringResource(R.string.kids_grant, 15), null, focusRequester = first, enabled = !pinOpen, tag = "授权15", onFocusState = { focusInLock = it; onLockFocused(it) }) { Restricted.allow(15); KidsWatch.poke() }
-                        WideButton(stringResource(R.string.kids_grant, 30), null, enabled = !pinOpen, tag = "授权30", onFocusState = { focusInLock = it; onLockFocused(it) }) { Restricted.allow(30); KidsWatch.poke() }
-                        WideButton(stringResource(R.string.kids_grant, 60), null, enabled = !pinOpen, tag = "授权60", onFocusState = { focusInLock = it; onLockFocused(it) }) { Restricted.allow(60); KidsWatch.poke() }
-                        WideButton(stringResource(R.string.kids_grant_day), null, enabled = !pinOpen, tag = "授权全天", onFocusState = { focusInLock = it; onLockFocused(it) }) { Restricted.allow(null); KidsWatch.poke() }
+                        WideButton(stringResource(R.string.kids_grant, 15), null, focusRequester = first, enabled = !pinOpen, tag = "授权15", onFocusState = { focusInLock = it; onLockFocused(it) }, modifier = Modifier.focusProperties { right = r30; down = rLeave }) { Restricted.allow(15); KidsWatch.poke() }
+                        WideButton(stringResource(R.string.kids_grant, 30), null, focusRequester = r30, enabled = !pinOpen, tag = "授权30", onFocusState = { focusInLock = it; onLockFocused(it) }, modifier = Modifier.focusProperties { left = first; right = r60; down = rLeave }) { Restricted.allow(30); KidsWatch.poke() }
+                        WideButton(stringResource(R.string.kids_grant, 60), null, focusRequester = r60, enabled = !pinOpen, tag = "授权60", onFocusState = { focusInLock = it; onLockFocused(it) }, modifier = Modifier.focusProperties { left = r30; right = rDay; down = rLeave }) { Restricted.allow(60); KidsWatch.poke() }
+                        WideButton(stringResource(R.string.kids_grant_day), null, focusRequester = rDay, enabled = !pinOpen, tag = "授权全天", onFocusState = { focusInLock = it; onLockFocused(it) }, modifier = Modifier.focusProperties { left = r60; down = rLeave }) { Restricted.allow(null); KidsWatch.poke() }
                     }
                     Spacer(Modifier.height(10.dp))
-                    WideButton(stringResource(if (Restricted.kind == RestrictedKind.Kids) R.string.cc_kids_leave else R.string.cc_elders_leave), null, enabled = !pinOpen, tag = "离开键(授权档)", onFocusState = { focusInLock = it; onLockFocused(it) }) { onLeave() }
+                    WideButton(stringResource(if (Restricted.kind == RestrictedKind.Kids) R.string.cc_kids_leave else R.string.cc_elders_leave), null, focusRequester = rLeave, enabled = !pinOpen, tag = "离开键(授权档)", onFocusState = { focusInLock = it; onLockFocused(it) }, modifier = Modifier.focusProperties { up = first }) { onLeave() }
                 }
             }
         }
