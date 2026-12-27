@@ -834,8 +834,21 @@ object Updates {
         for (raw in text.lineSequence()) {
             val line = raw.trim().trimStart('-', '*').trim()
             if (line.isEmpty() || line.startsWith("#")) continue
-            val url = Regex("""https?://\S+""").find(line)?.value ?: continue
-            val head = line.substring(0, line.indexOf(url)).trim().trim('=', ':', ' ', '\t', '-', '"').lowercase()
+            val http = Regex("""https?://\S+""").find(line)
+            val url: String
+            val head: String
+            if (http != null) {
+                url = http.value
+                head = line.substring(0, line.indexOf(url)).trim().trim('=', ':', ' ', '\t', '-', '"').lowercase()
+            } else {
+                // 兼容只写短码的清单(如 `standard wIs8U6j6lV`): 末段非 flavor 词视作 aka 短链后缀,
+                // 拼成完整短链。之前正则只认 http(s)://, 短码行被整行漏掉, 镜像表解析成空表,
+                // 下载退化成只走 GitHub 正本, 国内盒子下不动 9MB 包就报"下载失败"。
+                val tokens = line.split(Regex("""\s+"""))
+                val tail = tokens.lastOrNull()?.takeIf { it.isNotBlank() } ?: continue
+                head = tokens.firstOrNull()?.lowercase().orEmpty()
+                url = "https://aka.doubaocdn.com/s/$tail"
+            }
             when {
                 head in mirrorFlavors -> result[head] = url
                 head.isEmpty() -> mirrorFlavors.firstOrNull { it !in result }?.let { result[it] = url }
