@@ -645,7 +645,7 @@
   .live-stage .dm-send .dm-input:disabled { opacity: .45; cursor: not-allowed; }
   .live-stage .dm-send .dm-input:focus { outline: none; border-color: var(--tint); }
   .live-stage .dm-inline-emote { display: inline-block; height: 20px; max-width: 28px; vertical-align: middle; margin: 0 1px; }
-  .live-stage .dm-send .dm-send-btn { flex: none; height: 38px; min-width: 76px; padding: 0 16px; border-radius: 10px; border: 0;
+  .live-stage .dm-send .dm-send-btn { flex: none; width: 76px; height: 38px; padding: 0 10px; border-radius: 10px; border: 0;
     background: var(--tint); color: #fff; font-size: 14px; font-weight: 600; }
   .live-stage .dm-send .dm-send-btn:disabled { opacity: .45; }
   /* 表情常驻排: 位于输入框下方, 表情格横向滑动选择; 最右侧一个分类切换钮循环三类(系统/通用/房间)。 */
@@ -657,12 +657,12 @@
   .live-stage .dm-emote-scroll button:hover { background: var(--fill-solid); }
   .live-stage .dm-emote-scroll button:active { background: var(--sep); }
   .live-stage .dm-emote-scroll button img { max-width: 30px; max-height: 30px; object-fit: contain; }
-  /* 切换钮与同行右侧发送钮同高同内边距同圆角, 视觉等宽; 图标+两字, 与发送钮两字对齐。 */
-  .live-stage .dm-emote-switch { flex: none; height: 38px; min-width: 76px; padding: 0 16px; border: 0; border-radius: 10px;
+  /* 切换钮与同行右侧发送钮同宽(固定 76px)同高同圆角; 图标+两字, 紧凑内边距, 外框与发送钮一致。 */
+  .live-stage .dm-emote-switch { flex: none; width: 76px; height: 38px; padding: 0 10px; border: 0; border-radius: 10px;
     background: var(--fill); color: var(--secondary); font-size: 14px; font-weight: 600; display: flex; align-items: center;
-    justify-content: center; gap: 5px; }
+    justify-content: center; gap: 4px; }
   .live-stage .dm-emote-switch:active { background: var(--fill-solid); }
-  .live-stage .dm-emote-switch svg { width: 15px; height: 15px; color: var(--tint); }
+  .live-stage .dm-emote-switch svg { width: 13px; height: 13px; color: var(--tint); }
   /* 弹幕设置弹层: 每项一张气泡卡, 标题在上、滑块在下(左图标/中滑块/右参数); 静态弹幕用个性化分段按钮。 */
   /* 弹窗高度/卡缝/标题留白对齐儿童长辈弹窗: 矮一档(24vh), 卡片间 margin-top 10px, 标题 head 上留白 8px。 */
   .sheet.dm-sheet { max-height: calc(100% - 24vh); padding-top: 0; }
@@ -1089,7 +1089,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1648;
+const PAGE_VER = 1649;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -4721,6 +4721,8 @@ function renderLive() {
     const dmEmoteBar = el('div', 'dm-emote-bar');
     const dmEmoteScroll = el('div', 'dm-emote-scroll');
     const dmEmoteSwitch = el('button', 'dm-emote-switch'); dmEmoteSwitch.type = 'button';
+    // mousedown 不转移焦点: 弹着输入法时点切换钮, 焦点留在输入框, 不收起键盘。
+    dmEmoteSwitch.addEventListener('mousedown', ev => ev.preventDefault());
     dmEmoteBar.append(dmEmoteScroll, dmEmoteSwitch);
     const EMOTE_TABS = [
       { key: 'system', label: '表情' },
@@ -4784,12 +4786,14 @@ function renderLive() {
       Danmaku.send(e.unique || e.label, 1).then(res => { if (!res.ok) toast(dmFailText(res)); });
     };
     const renderSwitch = () => {
-      dmEmoteSwitch.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M7 7h10l-3.5-3.5M17 17H7l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>' + tabLabel(activeTab) + '</span>';
+      dmEmoteSwitch.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13"><path d="M7 7h10l-3.5-3.5M17 17H7l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>' + tabLabel(activeTab) + '</span>';
     };
     const renderEmoteGrid = () => {
       dmEmoteScroll.innerHTML = '';
       emoteList.filter(e => (e.category || 'official') === activeTab).forEach(e => {
         const b = el('button'); b.type = 'button'; b.title = e.label || '';
+        // mousedown 不转移焦点: 弹着输入法时点表情, 焦点留在输入框, 不收起键盘。
+        b.addEventListener('mousedown', ev => ev.preventDefault());
         const im = document.createElement('img'); im.src = emoteImgUrl(e.url); im.alt = e.label || ''; im.draggable = false;
         b.appendChild(im);
         b.onclick = () => {

@@ -285,16 +285,21 @@ fun DanmakuSendDialog(
                             true
                         }
                         NativeKeyEvent.KEYCODE_DPAD_UP -> {
-                            // 先记录 UP 是否到达弹窗: 区分"键被 IME/系统吞掉"和"到达了但转移失败"。
+                            // 纵向链: 输入框(0) ↑ 表情排(4/5) ↑ 按钮(1/2)。
+                            // 按钮 UP 先回表情排首格(不跳过表情直达输入框); 表情排 UP 才回输入框。
                             DiagLog.i("弹幕弹窗 根预览 UP: focusTarget=$focusTarget")
-                            if (focusTarget != 0) {
-                                // 同帧 requestFocus 与按钮 onKey 竞争易被当前焦点态覆盖; 下一帧再请求,
-                                // 避免同步转移在当前键帧被回滚。
-                                scope.launch {
+                            when (focusTarget) {
+                                1, 2 -> scope.launch {
+                                    withFrameNanos { }
+                                    runCatching { (emoteReqs.firstOrNull() ?: switchReq).requestFocus() }
+                                        .onFailure { DiagLog.i("弹幕弹窗 UP 回表情排异常: ${it.message}") }
+                                }
+                                4, 5 -> scope.launch {
                                     withFrameNanos { }
                                     runCatching { focusRequester.requestFocus() }
                                         .onFailure { DiagLog.i("弹幕弹窗 UP 回焦异常: ${it.message}") }
                                 }
+                                else -> {}
                             }
                             true
                         }
@@ -476,12 +481,12 @@ fun DanmakuSendDialog(
                                     }
                                     DiagLog.i("弹幕弹窗输入框聚焦: focused=${it.isFocused}")
                                 }
-                                .focusProperties { down = cancelReq; up = FocusRequester.Cancel; left = FocusRequester.Cancel }
+                                .focusProperties { down = emoteReqs.firstOrNull() ?: switchReq; up = FocusRequester.Cancel; left = FocusRequester.Cancel }
                                 .onKeyEvent { e ->
                                     if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                                     when (e.nativeKeyEvent.keyCode) {
                                         NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
-                                            runCatching { cancelReq.requestFocus() }; true
+                                            runCatching { (emoteReqs.firstOrNull() ?: switchReq).requestFocus() }; true
                                         }
                                         // 遥控器左右键手动移动光标: 电视 IME 不把方向键喂给文本框, 默认走焦点搜索。
                                         NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -615,10 +620,10 @@ fun DanmakuSendDialog(
                         onClick = dismiss,
                         focusRequester = cancelReq,
                         onFocusState = { f -> if (f) focusTarget = 1; DiagLog.i("弹幕弹窗按钮聚焦: 取消 focused=$f") },
-                        modifier = Modifier.weight(1f).focusProperties { right = sendReq; up = focusRequester },
+                        modifier = Modifier.weight(1f).focusProperties { right = sendReq; up = emoteReqs.firstOrNull() ?: switchReq },
                         onKey = { e ->
                             if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_UP) {
-                                scope.launch { withFrameNanos { }; runCatching { focusRequester.requestFocus() } }
+                                scope.launch { withFrameNanos { }; runCatching { (emoteReqs.firstOrNull() ?: switchReq).requestFocus() } }
                                 true
                             } else false
                         },
@@ -650,10 +655,10 @@ fun DanmakuSendDialog(
                         enabled = !sending,
                         focusRequester = sendReq,
                         onFocusState = { f -> if (f) focusTarget = 2; DiagLog.i("弹幕弹窗按钮聚焦: 发送 focused=$f") },
-                        modifier = Modifier.weight(1f).focusProperties { left = cancelReq; up = focusRequester },
+                        modifier = Modifier.weight(1f).focusProperties { left = cancelReq; up = emoteReqs.firstOrNull() ?: switchReq },
                         onKey = { e ->
                             if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_UP) {
-                                scope.launch { withFrameNanos { }; runCatching { focusRequester.requestFocus() } }
+                                scope.launch { withFrameNanos { }; runCatching { (emoteReqs.firstOrNull() ?: switchReq).requestFocus() } }
                                 true
                             } else false
                         },
