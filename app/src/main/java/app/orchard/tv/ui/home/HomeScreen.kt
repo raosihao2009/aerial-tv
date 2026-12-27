@@ -774,6 +774,8 @@ fun HomeScreen(
     // 等浮层关闭的恢复焦点跑完后再落焦, 避免被拉回旧停留卡。没有载体卡就不抢焦点。
     LaunchedEffect(vm.pendingLiveSourceId) {
         val pending = vm.pendingLiveSourceId ?: return@LaunchedEffect
+        // 锁屏期间桌面网格被遮罩盖住、不可交互: 不把焦点拽到载体卡, 留给锁屏按钮。
+        if (kidsLock != null) return@LaunchedEffect
         val idx = apps.indexOfFirst { it.packageName in AerialSettings.liveAppPackages }
         // 远程观看打断"浮层关闭后回原卡"的恢复窗口: 人可能正停在文件夹/菜单里,
         // 恢复流程会把焦点拉回来源卡、网格按住不放, 载体卡抢不到焦点、预览层不激活起流。
@@ -974,6 +976,7 @@ fun HomeScreen(
     }
     // An app vanished from under the focus (uninstalled or hidden): take its neighbour.
     LaunchedEffect(apps) {
+        if (kidsLock != null) return@LaunchedEffect
         if (focusedKey != null && apps.none { it.key == focusedKey } && overlay == Overlay.None) {
             withFrameNanos { }
             focusApp(lastFocusedIndex)
@@ -990,6 +993,8 @@ fun HomeScreen(
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     var initialFocusDone by remember { mutableStateOf(false) }
     LaunchedEffect(windowFocused, vm.homeFocusTarget, vm.loaded, apps.size) {
+        // 锁屏由 KidsLockScreen 自己占焦点, 桌面首焦/目标切换都不抢。
+        if (kidsLock != null) return@LaunchedEffect
         if (windowFocused && vm.loaded && vm.homeFocusTarget >= -2 && vm.homeFocusTarget != -1) {
             // 等两帧: 避开HOME键onPause/onResume生命周期切换, 确保焦点请求在稳定窗口执行
             withFrameNanos { }
@@ -1025,7 +1030,7 @@ fun HomeScreen(
     // 遮罩揭开瞬间再补一次: 冷启动时焦点树在遮罩后面可能还没拿到窗口焦点, 提前的请求会落空;
     // revealed 翻 true、卡片已就位后, 若仍没有卡片焦点, 再逐帧请求首卡。
     LaunchedEffect(BootVeil.revealed, overlay, apps.size) {
-        if (!BootVeil.revealed || overlay != Overlay.None || apps.isEmpty()) return@LaunchedEffect
+        if (!BootVeil.revealed || overlay != Overlay.None || apps.isEmpty() || kidsLock != null) return@LaunchedEffect
         if (focusedKey != null) return@LaunchedEffect
         var tries = 0
         while (focusedKey == null && tries < 6) {
@@ -1940,7 +1945,7 @@ fun HomeScreen(
         )
         // 沉浸隐藏延后转焦: 顶部条淡出到透明后再把焦点钉回直播载体卡, 不在淡出途中归还。
         LaunchedEffect(pillVisible, pendingReturnLive) {
-            if (!pendingReturnLive || pillVisible) return@LaunchedEffect
+            if (!pendingReturnLive || pillVisible || kidsLock != null) return@LaunchedEffect
             snapshotFlow { pillAlpha }.first { it <= 0.01f }
             val liveIdx = currentLiveIdx
             if (liveIdx >= 0) runCatching { requester(apps[liveIdx].key).requestFocus() }

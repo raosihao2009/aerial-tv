@@ -41,7 +41,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
@@ -484,6 +487,8 @@ fun KidsLockScreen(lock: KidsLock?, pinOpen: Boolean, onLockFocused: (Boolean) -
     var granting by remember(lock != null) { mutableStateOf(false) }
     // 焦点是否落在锁屏按钮上: 未落位前(残留下层)吃掉按键, 避免触发下层残留节点的确定/方向响应。
     var focusInLock by remember { mutableStateOf(false) }
+    // 遮罩根节点占位持焦期间也算"已在锁屏子树", 避免接住根焦点、还没转到按钮的间隙被误吞。
+    var rootFocused by remember { mutableStateOf(false) }
     val localView = LocalView.current
     // 真实持焦节点类名: onFocusState 回调与 Compose 焦点树可能有帧差, 按键落点以 findFocus() 为准。
     fun focusTag(): String = localView.findFocus()?.let { it.javaClass.simpleName } ?: "null"
@@ -496,11 +501,15 @@ fun KidsLockScreen(lock: KidsLock?, pinOpen: Boolean, onLockFocused: (Boolean) -
     ) {
         val current = shown ?: return@AnimatedVisibility
         val first = remember { FocusRequester() }
+        // 遮罩根节点: 先由它接住窗口焦点占住锁屏子树, 冷启动时桌面首焦/选源 effect 才抢不走;
+        // 接住后再转首按钮。根节点本身不可操作, 仅作焦点占位。
+        val rootReq = remember { FocusRequester() }
         LaunchedEffect(granting, pinOpen) {
             if (pinOpen) { DiagLog.i("儿童锁 拉焦跳过 pinOpen=true"); return@LaunchedEffect }
             DiagLog.i("儿童锁 开始拉焦 granting=$granting")
             repeat(3) { i ->
                 withFrameNanos { }
+                runCatching { rootReq.requestFocus() }
                 val r = runCatching { first.requestFocus() }
                 DiagLog.i("儿童锁 拉焦 attempt=$i ok=${r.isSuccess}")
             }
@@ -517,13 +526,24 @@ fun KidsLockScreen(lock: KidsLock?, pinOpen: Boolean, onLockFocused: (Boolean) -
         Box(
             Modifier
                 .fillMaxSize()
+                .focusRequester(rootReq)
+                .focusable()
+                .onFocusChanged { rootFocused = it.isFocused }
+                // 根节点只作焦点占位: 四向不逸出到桌面网格, 方向键由按钮自身焦点链导航。
+                .focusProperties {
+                    up = FocusRequester.Cancel
+                    down = FocusRequester.Cancel
+                    left = FocusRequester.Cancel
+                    right = FocusRequester.Cancel
+                }
                 .consumeTaps()
                 .background(Color.Black.copy(alpha = 0.86f))
                 .onPreviewKeyEvent {
                     if (lock == null) return@onPreviewKeyEvent false
                     // 焦点还残留在下层时: 拦截确定/方向/菜单键, 不下放给下层残留节点;
-                    // 焦点落到锁屏按钮后再放行, 由按钮自己响应。
-                    if (!focusInLock) {
+                    // 焦点落到锁屏按钮(或根占位节点)后再放行, 由按钮自己响应。
+                    val inLock = focusInLock || rootFocused
+                    if (!inLock) {
                         DiagLog.i("儿童锁 未落焦吞键 code=${it.nativeKeyEvent.keyCode} type=${it.type} 焦点=${focusTag()}")
                         true
                     } else {
