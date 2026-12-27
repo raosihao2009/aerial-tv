@@ -121,16 +121,18 @@ fun DanmakuSendDialog(
     val cancelReq = remember { FocusRequester() }
     val sendReq = remember { FocusRequester() }
     val rootFocus = remember { FocusRequester() }
-    // 当前持焦节点: 0 输入框 / 1 取消 / 2 发送 / 3 表情开关 / 4 表情图标。预览层按它手动转交, 不依赖焦点邻居链接。
+    // 当前持焦节点: 0 输入框 / 1 取消 / 2 发送 / 4 表情格 / 5 分类切换钮。预览层按它手动转交, 不依赖焦点邻居链接。
     var focusTarget by remember { mutableStateOf(0) }
-    // 表情列表与展开态; 开窗/换房时 IO 拉取, 失败退化为纯文字输入。
+    // 全量表情(三类); 当前分类下展示的表情; 焦点请求表与当前列一一对应。
     var emotes by remember { mutableStateOf<List<Emote>>(emptyList()) }
-    // 按 system / official / room 三类排平后的展示顺序; 焦点请求表与它一一对应。
     var orderedEmotes by remember { mutableStateOf<List<Emote>>(emptyList()) }
-    var emotesOpen by remember { mutableStateOf(false) }
+    var activeCategory by remember { mutableStateOf("system") }
     var emoteFocusIndex by remember { mutableStateOf(-1) }
     val emoteReqs = remember { mutableStateListOf<FocusRequester>() }
-    val emoteToggleReq = remember { FocusRequester() }
+    // 表情排最右的分类切换钮: 循环 system→official→room→system。
+    val switchReq = remember { FocusRequester() }
+    // 三类顺序与展示名, 供切换钮循环与文案。
+    val emoteCategories = listOf("system" to "表情", "official" to "通用", "room" to "房间")
     // 输入框内混排的系统小表情: 顺序对应 field.text 中占位符 \uFFFC 出现次序; 上层 BasicText 按此渲位图。
     val inlineEmotes = remember { mutableStateListOf<Emote>() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -204,15 +206,32 @@ fun DanmakuSendDialog(
         }
     }
 
+    // 按当前分类重建展示列与焦点请求表。
+    fun rebuildOrdered() {
+        orderedEmotes = emotes.filter { it.category == activeCategory }
+        emoteReqs.clear()
+        emoteReqs.addAll(orderedEmotes.map { FocusRequester() })
+    }
     LaunchedEffect(visible, roomId) {
         if (!visible || roomId == null) return@LaunchedEffect
         val list = withContext(Dispatchers.IO) { DanmakuApi.emoticons(roomId) }
         emotes = list
-        orderedEmotes = listOf("system", "official", "room")
-            .flatMap { g -> list.filter { it.category == g } }
-        emoteReqs.clear()
-        emoteReqs.addAll(orderedEmotes.map { FocusRequester() })
-        DiagLog.i("弹幕弹窗表情列表: 数量=${list.size} 分组=${orderedEmotes.size}")
+        if (list.none { it.category == activeCategory }) {
+            activeCategory = emoteCategories.firstOrNull { (g, _) -> list.any { it.category == g } }?.first ?: "system"
+        }
+        rebuildOrdered()
+        DiagLog.i("弹幕弹窗表情列表: 数量=${list.size} 当前=$activeCategory")
+    }
+    // 切换分类时按新分类重建展示列。
+    LaunchedEffect(activeCategory) { rebuildOrdered() }
+    // 循环到下一个有表情的分类; 跳过后清空表情格选中位。
+    fun switchCategory() {
+        val keys = emoteCategories.map { it.first }
+        var i = keys.indexOf(activeCategory)
+        repeat(keys.size) {
+            i = (i + 1) % keys.size
+            if (emotes.any { it.category == keys[i] }) { activeCategory = keys[i]; emoteFocusIndex = -1; return@repeat }
+        }
     }
 
     LaunchedEffect(visible) {
@@ -251,8 +270,8 @@ fun DanmakuSendDialog(
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (e.nativeKeyEvent.keyCode) {
                         NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
-                            // 输入框或表情钮持焦、面板展开时, DOWN 进第一个表情项; 否则落取消。
-                            val goEmote = (focusTarget == 0 || focusTarget == 3) && emotesOpen && orderedEmotes.isNotEmpty()
+                            // 输入框 DOWN 进第一个表情格(常驻排), 否则落取消; 表情排/按钮行 DOWN 落取消。
+                            val goEmote = focusTarget == 0 && orderedEmotes.isNotEmpty()
                             if (goEmote) runCatching { emoteReqs.firstOrNull()?.requestFocus() }
                             else runCatching { cancelReq.requestFocus() }
                             true
@@ -260,16 +279,13 @@ fun DanmakuSendDialog(
                         NativeKeyEvent.KEYCODE_DPAD_UP -> {
                             // 先记录 UP 是否到达弹窗: 区分"键被 IME/系统吞掉"和"到达了但转移失败"。
                             DiagLog.i("弹幕弹窗 根预览 UP: focusTarget=$focusTarget")
-                            when {
-                                focusTarget == 4 -> runCatching { emoteToggleReq.requestFocus() }
-                                focusTarget != 0 -> {
-                                    // 同帧 requestFocus 与按钮 onKey 竞争易被当前焦点态覆盖; 下一帧再请求,
-                                    // 避免同步转移在当前键帧被回滚。
-                                    scope.launch {
-                                        withFrameNanos { }
-                                        runCatching { focusRequester.requestFocus() }
-                                            .onFailure { DiagLog.i("弹幕弹窗 UP 回焦异常: ${it.message}") }
-                                    }
+                            if (focusTarget != 0) {
+                                // 同帧 requestFocus 与按钮 onKey 竞争易被当前焦点态覆盖; 下一帧再请求,
+                                // 避免同步转移在当前键帧被回滚。
+                                scope.launch {
+                                    withFrameNanos { }
+                                    runCatching { focusRequester.requestFocus() }
+                                        .onFailure { DiagLog.i("弹幕弹窗 UP 回焦异常: ${it.message}") }
                                 }
                             }
                             true
@@ -277,25 +293,37 @@ fun DanmakuSendDialog(
                         NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
                             when {
                                 focusTarget == 4 -> {
-                                    val n = (emoteFocusIndex + 1).coerceAtMost(orderedEmotes.lastIndex)
-                                    runCatching { emoteReqs.getOrNull(n)?.requestFocus() }; true
+                                    // 末格 RIGHT 落到最右切换钮; 否则下一格。
+                                    if (emoteFocusIndex < orderedEmotes.lastIndex) {
+                                        val n = emoteFocusIndex + 1
+                                        runCatching { emoteReqs.getOrNull(n)?.requestFocus() }
+                                    } else runCatching { switchReq.requestFocus() }
+                                    true
                                 }
+                                focusTarget == 5 -> true // 切换钮为排末端, 右移边界不动
                                 focusTarget == 0 -> { moveCursor(1); true }
                                 focusTarget == 1 -> { runCatching { sendReq.requestFocus() }; true }
-                                focusTarget == 3 -> { runCatching { focusRequester.requestFocus() }; true }
                                 else -> false
                             }
                         }
                         NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
                             when {
                                 focusTarget == 4 -> {
-                                    val p = (emoteFocusIndex - 1).coerceAtLeast(0)
-                                    runCatching { emoteReqs.getOrNull(p)?.requestFocus() }; true
+                                    // 首格 LEFT 回输入框; 否则上一格。
+                                    if (emoteFocusIndex > 0) {
+                                        val p = emoteFocusIndex - 1
+                                        runCatching { emoteReqs.getOrNull(p)?.requestFocus() }
+                                    } else runCatching { focusRequester.requestFocus() }
+                                    true
+                                }
+                                focusTarget == 5 -> {
+                                    // 切换钮 LEFT 回到末格。
+                                    runCatching { emoteReqs.lastOrNull()?.requestFocus() }; true
                                 }
                                 focusTarget == 0 -> {
-                                    // 光标已在最左再 LEFT 才切到左侧表情钮, 否则继续移光标。
-                                    if (field.selection.start == 0 && field.selection.end == 0) {
-                                        runCatching { emoteToggleReq.requestFocus() }; true
+                                    // 光标已在最左再 LEFT 才切到第一个表情格, 否则继续移光标。
+                                    if (field.selection.start == 0 && field.selection.end == 0 && orderedEmotes.isNotEmpty()) {
+                                        runCatching { emoteReqs.firstOrNull()?.requestFocus() }; true
                                     } else { moveCursor(-1); true }
                                 }
                                 focusTarget == 2 -> { runCatching { cancelReq.requestFocus() }; true }
@@ -374,25 +402,7 @@ fun DanmakuSendDialog(
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    // 表情开关钮: 输入框左侧, 图标可聚焦, OK 切换面板; 与手机端同位。
-                    Pressable(
-                        onClick = { emotesOpen = !emotesOpen },
-                        focusRequester = emoteToggleReq,
-                        onFocusState = { f -> if (f) { focusTarget = 3; DiagLog.i("弹幕弹窗按钮聚焦: 表情 focused=$f") } },
-                        modifier = Modifier.focusProperties {
-                            right = focusRequester; left = FocusRequester.Cancel
-                            up = FocusRequester.Cancel; down = cancelReq
-                        },
-                    ) { state ->
-                        val bg = if (state.focused) Palette.Focus else Palette.Fill
-                        val fg = if (state.focused) Palette.OnFocus else Palette.Label
-                        Box(
-                            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(bg)
-                                .border(1.dp, Palette.Hairline, RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) { EmoteFaceIcon(fg) }
-                    }
-                    Box(
+                Box(
                         Modifier.weight(1f)
                             .widthIn(min = 260.dp)
                             .clip(RoundedCornerShape(12.dp))
@@ -446,7 +456,7 @@ fun DanmakuSendDialog(
                                     }
                                     DiagLog.i("弹幕弹窗输入框聚焦: focused=${it.isFocused}")
                                 }
-                                .focusProperties { down = cancelReq; up = FocusRequester.Cancel; left = emoteToggleReq }
+                                .focusProperties { down = cancelReq; up = FocusRequester.Cancel; left = FocusRequester.Cancel }
                                 .onKeyEvent { e ->
                                     if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                                     when (e.nativeKeyEvent.keyCode) {
@@ -456,7 +466,7 @@ fun DanmakuSendDialog(
                                         // 遥控器左右键手动移动光标: 电视 IME 不把方向键喂给文本框, 默认走焦点搜索。
                                         NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
                                             if (field.selection.start == 0 && field.selection.end == 0) {
-                                                runCatching { emoteToggleReq.requestFocus() }
+                                                runCatching { emoteReqs.firstOrNull()?.requestFocus() }
                                             } else moveCursor(-1)
                                             true
                                         }
@@ -479,78 +489,89 @@ fun DanmakuSendDialog(
                         )
                     }
                 }
-                Spacer(Modifier.height(18.dp))
-                if (emotesOpen && orderedEmotes.isNotEmpty()) {
-                    Column(
-                        Modifier.fillMaxWidth(),
-                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                ) {
+                    // 当前分类表情格: 常驻一排, 横向滑动选择。
+                    Row(
+                        Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        var cellIndex = 0
-                        listOf(
-                            "system" to "表情",
-                            "official" to "通用表情",
-                            "room" to "房间专属表情",
-                        ).forEach { (cat, title) ->
-                            val group = orderedEmotes.filter { it.category == cat }
-                            if (group.isEmpty()) return@forEach
-                            androidx.compose.foundation.text.BasicText(
-                                title,
-                                style = Type.Caption.copy(color = Palette.SecondaryLabel),
-                            )
-                            Row(
-                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
-                                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                group.forEach { e ->
-                                    val i = cellIndex; cellIndex++
-                                    val req = emoteReqs.getOrNull(i) ?: FocusRequester()
-                                    val prevReq = emoteReqs.getOrNull(i - 1) ?: emoteToggleReq
-                                    val nextReq = emoteReqs.getOrNull(i + 1) ?: FocusRequester.Cancel
-                                    val big = e.category != "system"
-                                    val cellSize = if (big) 52.dp else 40.dp
-                                    // 与普通按钮同一套 Pressable: 同一套可聚焦节点/焦点树保留/持焦高亮/选中音效,
-                                    // 避免裸 Box 在部分固件上拿不到焦点、高亮不亮。
-                                    Pressable(
-                                        onClick = {
-                                            // 系统小表情插入混排; 通用/房间大表情单独直发, 不进输入框。
-                                            if (e.category == "system") insertEmote(e) else sendMsg(e.label)
-                                        },
-                                        focusRequester = req,
-                                        onFocusState = { f ->
-                                            if (f) {
-                                                focusTarget = 4; emoteFocusIndex = i
-                                                DiagLog.i("弹幕弹窗表情格聚焦: idx=$i label=${e.label}")
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .size(cellSize)
-                                            .focusProperties {
-                                                left = prevReq
-                                                right = nextReq
-                                                up = emoteToggleReq
-                                                down = cancelReq
-                                            },
-                                        onKey = { k ->
-                                            if (k.type != KeyEventType.KeyDown) false
-                                            else when (k.nativeKeyEvent.keyCode) {
-                                                NativeKeyEvent.KEYCODE_DPAD_LEFT -> { runCatching { prevReq.requestFocus() }; true }
-                                                NativeKeyEvent.KEYCODE_DPAD_RIGHT -> { runCatching { nextReq.requestFocus() }; true }
-                                                NativeKeyEvent.KEYCODE_DPAD_UP -> { runCatching { emoteToggleReq.requestFocus() }; true }
-                                                else -> false
-                                            }
-                                        },
-                                    ) { state ->
-                                        Box(
-                                            Modifier
-                                                .size(cellSize)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(if (state.focused) Palette.Focus else Color.Transparent),
-                                            contentAlignment = Alignment.Center,
-                                        ) { EmoteThumb(e, if (big) 40.dp else 30.dp) }
+                        orderedEmotes.forEachIndexed { i, e ->
+                            val req = emoteReqs.getOrNull(i) ?: FocusRequester()
+                            val prevReq = if (i > 0) emoteReqs[i - 1] else focusRequester
+                            val nextReq = if (i < orderedEmotes.lastIndex) emoteReqs[i + 1] else switchReq
+                            val big = e.category != "system"
+                            val cellSize = if (big) 52.dp else 40.dp
+                            // 与普通按钮同一套 Pressable: 同一套可聚焦节点/焦点树保留/持焦高亮/选中音效,
+                            // 避免裸 Box 在部分固件上拿不到焦点、高亮不亮。
+                            Pressable(
+                                onClick = {
+                                    // 系统小表情插入混排; 通用/房间大表情直发。
+                                    // 大表情 msg 必须发 emoticon_unique(room_xxx/official_xxx), 服务端按 unique 识别成
+                                    // 表情; 发 emoji 展示词识别不了会回推成纯文字。unique 空才退回 label。
+                                    if (e.category == "system") insertEmote(e) else sendMsg(e.unique.ifBlank { e.label })
+                                },
+                                focusRequester = req,
+                                onFocusState = { f ->
+                                    if (f) {
+                                        focusTarget = 4; emoteFocusIndex = i
+                                        DiagLog.i("弹幕弹窗表情格聚焦: idx=$i label=${e.label}")
                                     }
-                                }
+                                },
+                                modifier = Modifier
+                                    .size(cellSize)
+                                    .focusProperties {
+                                        left = prevReq
+                                        right = nextReq
+                                        up = focusRequester
+                                        down = cancelReq
+                                    },
+                                onKey = { k ->
+                                    if (k.type != KeyEventType.KeyDown) false
+                                    else when (k.nativeKeyEvent.keyCode) {
+                                        NativeKeyEvent.KEYCODE_DPAD_LEFT -> { runCatching { prevReq.requestFocus() }; true }
+                                        NativeKeyEvent.KEYCODE_DPAD_RIGHT -> { runCatching { nextReq.requestFocus() }; true }
+                                        NativeKeyEvent.KEYCODE_DPAD_UP -> { runCatching { focusRequester.requestFocus() }; true }
+                                        else -> false
+                                    }
+                                },
+                            ) { state ->
+                                Box(
+                                    Modifier
+                                        .size(cellSize)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (state.focused) Palette.Focus else Color.Transparent),
+                                    contentAlignment = Alignment.Center,
+                                ) { EmoteThumb(e, if (big) 40.dp else 30.dp) }
                             }
+                        }
+                    }
+                    // 最右分类切换钮: 循环 系统→通用→房间→系统。
+                    val switchLabel = emoteCategories.firstOrNull { it.first == activeCategory }?.second ?: activeCategory
+                    Pressable(
+                        onClick = { switchCategory() },
+                        focusRequester = switchReq,
+                        onFocusState = { f -> if (f) focusTarget = 5 },
+                        modifier = Modifier.focusProperties {
+                            left = emoteReqs.lastOrNull() ?: focusRequester
+                            up = focusRequester
+                            down = cancelReq
+                        },
+                    ) { state ->
+                        val bg = if (state.focused) Palette.Focus else Palette.Fill
+                        val fg = if (state.focused) Palette.OnFocus else Palette.Label
+                        Box(
+                            Modifier.height(44.dp).padding(horizontal = 12.dp)
+                                .clip(RoundedCornerShape(12.dp)).background(bg)
+                                .border(1.dp, Palette.Hairline, RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            androidx.compose.foundation.text.BasicText(switchLabel, style = Type.Caption.copy(color = fg))
                         }
                     }
                 }

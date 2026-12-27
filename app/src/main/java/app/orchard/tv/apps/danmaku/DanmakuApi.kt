@@ -97,7 +97,7 @@ object DanmakuApi {
         val csrf = BiliAccount.csrf() ?: run { DiagLog.i("弹幕发送缺 csrf room=$roomId"); return SendResult.NotLoggedIn }
         val trimmed = msg.trim()
         if (trimmed.isEmpty()) return SendResult.Failure(-1, "空内容")
-        DiagLog.i("弹幕发送 room=$roomId len=${trimmed.length}")
+        DiagLog.i("弹幕发送 room=$roomId len=${trimmed.length} msg=[$trimmed]")
         return runCatching {
             val form = mapOf(
                 "roomid" to roomId.toString(),
@@ -161,8 +161,12 @@ object DanmakuApi {
                 val e = arr.optJSONObject(j) ?: continue
                 val rawUrl = e.optString("url", "")
                 if (rawUrl.isBlank()) continue
-                val unique = e.optString("emoticon_unique", "")
-                val label = e.optString("emoji", "").ifBlank { unique }
+                val unique = e.optString("emoticon_unique", "").ifBlank { e.optString("emotion_unique", "") }
+                val emoUnique = e.optString("emotion_unique", "")
+                val emojiField = e.optString("emoji", "")
+                val descript = e.optString("descript", "")
+                val label = emojiField.ifBlank { unique }
+                DiagLog.i("表情raw: unique=[$unique] emotion_unique=[$emoUnique] emoji=[$emojiField] descript=[$descript]")
                 out += Emote(
                     url = httpsUrl(rawUrl),
                     width = e.optInt("width", 60),
