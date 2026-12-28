@@ -57,10 +57,12 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -343,14 +345,12 @@ fun DanmakuSendDialog(
                                     true
                                 }
                                 focusTarget == 5 -> {
-                                    // 切换钮在排最左, LEFT 为横向边界, 回输入框。
-                                    runCatching { focusRequester.requestFocus() }; true
+                                    // 切换钮在排最左, LEFT 为横向边界: 守在钮上, 不回输入框。
+                                    true
                                 }
                                 focusTarget == 0 -> {
-                                    // 光标已在最左再 LEFT 才切到第一个表情格, 否则继续移光标。
-                                    if (field.selection.start == 0 && field.selection.end == 0 && orderedEmotes.isNotEmpty()) {
-                                        runCatching { emoteReqs.firstOrNull()?.requestFocus() }; true
-                                    } else { moveCursor(-1); true }
+                                    // 输入框 LEFT 只移光标, 不横向跳进表情排(进表情走纵向 DOWN)。
+                                    moveCursor(-1); true
                                 }
                                 focusTarget == 2 -> { runCatching { cancelReq.requestFocus() }; true }
                                 else -> false
@@ -499,11 +499,9 @@ fun DanmakuSendDialog(
                                             runCatching { (emoteReqs.firstOrNull() ?: switchReq).requestFocus() }; true
                                         }
                                         // 遥控器左右键手动移动光标: 电视 IME 不把方向键喂给文本框, 默认走焦点搜索。
+                                        // 遥控器左键只移光标, 不横向跳进表情排。
                                         NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
-                                            if (field.selection.start == 0 && field.selection.end == 0) {
-                                                runCatching { emoteReqs.firstOrNull()?.requestFocus() }
-                                            } else moveCursor(-1)
-                                            true
+                                            moveCursor(-1); true
                                         }
                                         NativeKeyEvent.KEYCODE_DPAD_RIGHT -> { moveCursor(1); true }
                                         // 开窗已直接拉起 IME; 离开输入框再回来时按确认键(OK/回车)再次调起。
@@ -569,31 +567,42 @@ fun DanmakuSendDialog(
                                 }
                             }
                         }
-                        // 当前分类表情格: 常驻一排, 横向滑动选择。左右渐隐只在还有可滑内容的一侧出现,
-                        // 贴边侧遮罩宽度归 0, 首格/末格完整不被遮(对齐手机端动态 mask)。
-                        Row(
-                            Modifier
-                                .weight(1f)
-                                .horizontalScroll(emoteScroll)
-                                .drawWithContent {
-                                    drawContent()
-                                    val atStart = emoteScroll.value <= 1
-                                    val atEnd = emoteScroll.value >= emoteScroll.maxValue - 1
-                                    val fade = 16.dp.toPx()
-                                    val w = size.width
-                                    val l = if (atStart) 0f else fade
-                                    val r = if (atEnd) 0f else fade
-                                    val stops: List<Pair<Float, Color>> = buildList {
-                                        add(0f to Color.Transparent)
-                                        add(if (l > 0f) l / w to Color.White else 0f to Color.White)
-                                        add(if (r > 0f) (w - r) / w to Color.White else 1f to Color.White)
-                                        add(1f to Color.Transparent)
-                                    }
-                                    drawRect(Brush.horizontalGradient(colorStops = stops.toTypedArray()), blendMode = BlendMode.DstIn)
-                                },
-                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                        // 当前分类表情格: 常驻一排, 横向滑动选择。左右渐隐口径对齐个性化壁纸缩略图:
+                        // 先画到离屏层, 再用 DstIn 蒙版在两端淡入淡出; 贴边侧不画, 首末格完整。
+                        Box(Modifier.weight(1f)) {
+                            Row(
+                                Modifier
+                                    .horizontalScroll(emoteScroll)
+                                    // 画到自己的离屏层, DstIn 才只擦本排内容、不连外层背景一起擦掉(对齐 WallpaperSheet)。
+                                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                    .drawWithContent {
+                                        drawContent()
+                                        val atStart = emoteScroll.value <= 1
+                                        val atEnd = emoteScroll.value >= emoteScroll.maxValue - 1
+                                        val fade = 26.dp.toPx()
+                                        val w = size.width.coerceAtLeast(1f)
+                                        if (w > fade * 2) {
+                                            if (!atStart) {
+                                                drawRect(
+                                                    brush = Brush.horizontalGradient(0f to Color.Transparent, fade / w to Color.Black),
+                                                    topLeft = Offset(0f, 0f),
+                                                    size = Size(fade, size.height),
+                                                    blendMode = BlendMode.DstIn,
+                                                )
+                                            }
+                                            if (!atEnd) {
+                                                drawRect(
+                                                    brush = Brush.horizontalGradient((1f - fade / w) to Color.Black, 1f to Color.Transparent),
+                                                    topLeft = Offset(w - fade, 0f),
+                                                    size = Size(fade, size.height),
+                                                    blendMode = BlendMode.DstIn,
+                                                )
+                                            }
+                                        }
+                                    },
+                                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                         orderedEmotes.forEachIndexed { i, e ->
                             val req = emoteReqs.getOrNull(i) ?: FocusRequester()
                             val prevReq = if (i > 0) emoteReqs[i - 1] else switchReq
@@ -647,6 +656,7 @@ fun DanmakuSendDialog(
                         }
                     }
                     }
+                }
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(
@@ -744,7 +754,7 @@ private fun EmoteFaceIcon(color: Color, size: androidx.compose.ui.unit.Dp = 24.d
     }
 }
 
-/** 分类切换钮图标: system=笑脸描边, official=五角星填充, room=房子描边, 与手机端三 SVG 同形。 */
+/** 分类切换钮图标: 统一线性描边风格, system=笑脸 / official=五角星 / room=房子, 与手机端三 SVG 同形。 */
 @Composable
 private fun CategoryIcon(category: String, color: Color, size: androidx.compose.ui.unit.Dp = 16.dp) {
     Canvas(Modifier.size(size)) {
@@ -753,42 +763,43 @@ private fun CategoryIcon(category: String, color: Color, size: androidx.compose.
         val join = StrokeJoin.Round
         when (category) {
             "official" -> {
-                val pts = listOf(
-                    12f to 2.5f, 14.9f to 8.5f, 21.5f to 9.4f, 16.7f to 14f, 17.9f to 20.5f,
-                    12f to 17.4f, 6.1f to 20.5f, 7.3f to 14f, 2.5f to 9.4f, 9.1f to 8.5f,
-                )
-                val p = Path()
-                pts.forEachIndexed { i, (x, y) ->
-                    val px = x * w / 24f; val py = y * h / 24f
-                    if (i == 0) p.moveTo(px, py) else p.lineTo(px, py)
-                }
-                p.close()
-                drawPath(p, color = color)
+                // 通用: 对话气泡(聊天表情全集)
+                val b = Path()
+                b.moveTo(w * 7f / 24f, h * 5f / 24f)
+                b.lineTo(w * 17f / 24f, h * 5f / 24f)
+                b.lineTo(w * 19f / 24f, h * 7f / 24f)
+                b.lineTo(w * 19f / 24f, h * 12f / 24f)
+                b.lineTo(w * 17f / 24f, h * 14f / 24f)
+                b.lineTo(w * 8.5f / 24f, h * 18.5f / 24f)
+                b.lineTo(w * 8.5f / 24f, h * 14f / 24f)
+                b.lineTo(w * 7f / 24f, h * 14f / 24f)
+                b.close()
+                drawPath(b, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = join))
             }
             "room" -> {
-                val roof = Path()
-                roof.moveTo(w * 3.5f / 24f, h * 11.5f / 24f)
-                roof.lineTo(w * 0.5f, h * 4f / 24f)
-                roof.lineTo(w * 20.5f / 24f, h * 11.5f / 24f)
-                drawPath(roof, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = join))
-                val wall = Path()
-                wall.moveTo(w * 6f / 24f, h * 10f / 24f); wall.lineTo(w * 6f / 24f, h * 19.5f / 24f)
-                wall.lineTo(w * 18f / 24f, h * 19.5f / 24f); wall.lineTo(w * 18f / 24f, h * 10f / 24f)
-                drawPath(wall, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = join))
-                val door = Path()
-                door.moveTo(w * 10f / 24f, h * 19.5f / 24f); door.lineTo(w * 10f / 24f, h * 15.5f / 24f)
-                door.lineTo(w * 14f / 24f, h * 15.5f / 24f); door.lineTo(w * 14f / 24f, h * 19.5f / 24f)
-                drawPath(door, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = join))
+                // 房间: 皇冠(主播专属)
+                val c = Path()
+                c.moveTo(w * 5f / 24f, h * 17f / 24f)
+                c.lineTo(w * 7f / 24f, h * 8.5f / 24f)
+                c.lineTo(w * 12f / 24f, h * 12.5f / 24f)
+                c.lineTo(w * 17f / 24f, h * 8.5f / 24f)
+                c.lineTo(w * 19f / 24f, h * 17f / 24f)
+                c.close()
+                drawPath(c, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = join))
+                val base = Path()
+                base.moveTo(w * 6f / 24f, h * 19.5f / 24f)
+                base.lineTo(w * 18f / 24f, h * 19.5f / 24f)
+                drawPath(base, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round))
             }
             else -> {
                 // system: 笑脸描边
                 drawCircle(color = color, radius = w * 8f / 24f, center = Offset(w / 2, h / 2),
                     style = Stroke(width = strokeW))
-                drawCircle(color = color, radius = w * 1.2f / 24f, center = Offset(w * 9f / 24f, h * 10f / 24f))
-                drawCircle(color = color, radius = w * 1.2f / 24f, center = Offset(w * 15f / 24f, h * 10f / 24f))
+                drawCircle(color = color, radius = w * 1.3f / 24f, center = Offset(w * 9f / 24f, h * 10f / 24f))
+                drawCircle(color = color, radius = w * 1.3f / 24f, center = Offset(w * 15f / 24f, h * 10f / 24f))
                 val smile = Path()
                 smile.moveTo(w * 8.5f / 24f, h * 14.2f / 24f)
-                smile.quadraticTo(w * 0.5f, h * 15.5f / 24f, w * 15.5f / 24f, h * 14.2f / 24f)
+                smile.quadraticTo(w * 0.5f, h * 15.6f / 24f, w * 15.5f / 24f, h * 14.2f / 24f)
                 drawPath(smile, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round))
             }
         }
