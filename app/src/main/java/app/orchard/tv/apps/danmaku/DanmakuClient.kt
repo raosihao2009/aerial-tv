@@ -390,11 +390,13 @@ class DanmakuClient(
                     }
                 }
                 // 大表情对象: 直接带 url 与 unique(official/room 大表情), 不包在 extra 字符串里(顶层兜底)。
+                // 实测素材对象无 text 字段, 回推文本 text 是触发词, 补触发词键供渲染匹配。
                 val u = holder.optString("url", "")
                 if (u.isNotBlank()) {
                     val uniq = holder.optString("emoticon_unique", holder.optString("emotion_unique", ""))
-                    val key = uniq.ifBlank { text }
-                    emotes[key] = Emote(httpsUrl(u), holder.optInt("width", 60), holder.optInt("height", 60), uniq, key)
+                    val em = Emote(httpsUrl(u), holder.optInt("width", 60), holder.optInt("height", 60), uniq, text.ifBlank { uniq })
+                    if (uniq.isNotBlank()) emotes[uniq] = em
+                    if (text.isNotBlank()) emotes[text] = em
                 }
             }
         }

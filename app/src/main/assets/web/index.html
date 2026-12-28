@@ -664,11 +664,12 @@
   .live-stage .dm-emote-scroll button:hover { background: var(--sep); }
   .live-stage .dm-emote-scroll button:active { background: var(--sep); }
   .live-stage .dm-emote-scroll button img { max-width: 30px; max-height: 30px; object-fit: contain; }
-  /* 切换钮: 排最左, 40x40 圆角方形, 蓝底白图标, 只显示当前分类图标。 */
-  .live-stage .dm-emote-switch { flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px;
-    background: var(--tint); color: #fff; display: flex; align-items: center; justify-content: center; }
+  /* 切换钮: 排最左, 宽=两个表情格+中间间隙(40*2+6=86), 图标+文字横排, 蓝底白字。 */
+  .live-stage .dm-emote-switch { flex: none; width: 86px; height: 40px; padding: 0 8px; border: 0; border-radius: 10px;
+    background: var(--tint); color: #fff; display: flex; align-items: center; justify-content: center; gap: 6px; }
   .live-stage .dm-emote-switch:active { background: var(--tint); filter: brightness(.92); }
-  .live-stage .dm-emote-switch svg { width: 18px; height: 18px; }
+  .live-stage .dm-emote-switch svg { width: 18px; height: 18px; flex: none; }
+  .live-stage .dm-emote-switch span { font-size: 13px; line-height: 1; white-space: nowrap; }
   /* 弹幕设置弹层: 每项一张气泡卡, 标题在上、滑块在下(左图标/中滑块/右参数); 静态弹幕用个性化分段按钮。 */
   /* 弹窗高度/卡缝/标题留白对齐儿童长辈弹窗: 矮一档(24vh), 卡片间 margin-top 10px, 标题 head 上留白 8px。 */
   .sheet.dm-sheet { max-height: calc(100% - 24vh); padding-top: 0; }
@@ -1095,7 +1096,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1654;
+const PAGE_VER = 1655;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3045,9 +3046,12 @@ const Danmaku = {
           if (trig) m.emotes[trig] = em;
         }
         // 大表情对象: 直接带 url 与 unique(official/room 大表情), 不包在 extra 字符串里(顶层兜底)。
+        // 实测素材对象无 text 字段, 回推文本 m.text 是触发词(妙啊/怀旧时空), 需补触发词键供渲染 indexOf 命中。
         if (holder.url) {
-          const uniq = holder.emoticon_unique || holder.emotion_unique || m.text;
-          m.emotes[uniq] = { url: toHttps(holder.url), width: num(holder.width, 60), height: num(holder.height, 60), unique: uniq, label: uniq };
+          const uniq = holder.emoticon_unique || holder.emotion_unique || '';
+          const em = { url: toHttps(holder.url), width: num(holder.width, 60), height: num(holder.height, 60), unique: uniq, label: m.text || uniq };
+          if (uniq) m.emotes[uniq] = em;
+          if (m.text) m.emotes[m.text] = em;
         }
       }
     }
@@ -4753,7 +4757,7 @@ function renderLive() {
     dmEmoteWrap.append(dmEmoteScroll);
     dmEmoteBar.append(dmEmoteSwitch, dmEmoteWrap);
     const EMOTE_TABS = [
-      { key: 'system', label: '表情' },
+      { key: 'system', label: '基础' },
       { key: 'official', label: '通用' },
       { key: 'room', label: '房间' },
     ];
@@ -4814,12 +4818,12 @@ function renderLive() {
       Danmaku.send(e.unique || e.label, 1).then(res => { if (!res.ok) toast(dmFailText(res)); });
     };
     const tabIcon = k => k === 'system'
-      ? '<svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="10.2" r="1.15" fill="currentColor"/><circle cx="15" cy="10.2" r="1.15" fill="currentColor"/><path d="M8.6 14.4a4.6 4.6 0 0 0 6.8 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
+      ? '<svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="10" r="1.2" fill="currentColor"/><circle cx="15" cy="10" r="1.2" fill="currentColor"/><path d="M8.5 14.2a4.5 4.5 0 0 0 7 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
       : k === 'official'
-      ? '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 3.2l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.9 6.6 19.7l1.2-6L3.3 9.5l6.1-.7z" fill="currentColor"/></svg>'
-      : '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4.5 10.8 12 4.5l7.5 6.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M6.5 9.8V19h11V9.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10.2 19v-4.2h3.6V19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+      ? '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z" fill="currentColor"/></svg>'
+      : '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M3.5 11.5L12 4l8.5 7.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M6 10v9.5h12V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 19.5v-4h4v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
     const renderSwitch = () => {
-      dmEmoteSwitch.innerHTML = tabIcon(activeTab);
+      dmEmoteSwitch.innerHTML = tabIcon(activeTab) + '<span>' + tabLabel(activeTab) + '</span>';
       dmEmoteSwitch.title = tabLabel(activeTab);
     };
     // 渐隐遮罩按滚动位置切换: 已贴左缘则左不遮, 已贴右缘则右不遮; 内容不足一屏两头都不遮。

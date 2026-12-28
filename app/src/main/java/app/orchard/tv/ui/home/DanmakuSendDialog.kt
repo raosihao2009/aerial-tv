@@ -45,6 +45,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -53,6 +54,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -136,8 +139,10 @@ fun DanmakuSendDialog(
     val emoteReqs = remember { mutableStateListOf<FocusRequester>() }
     // 表情排最右的分类切换钮: 循环 system→official→room→system。
     val switchReq = remember { FocusRequester() }
+    // 表情横滑状态: 贴边判断驱动左右渐隐遮罩(贴边侧不遮, 首末格完整显示)。
+    val emoteScroll = rememberScrollState()
     // 三类顺序与展示名, 供切换钮循环与文案。
-    val emoteCategories = listOf("system" to "表情", "official" to "通用", "room" to "房间")
+    val emoteCategories = listOf("system" to "基础", "official" to "通用", "room" to "房间")
     // 输入框内混排的系统小表情: 顺序对应 field.text 中占位符 \uFFFC 出现次序; 上层 BasicText 按此渲位图。
     val inlineEmotes = remember { mutableStateListOf<Emote>() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -231,6 +236,9 @@ fun DanmakuSendDialog(
     // 切换分类时按新分类重建展示列。
     LaunchedEffect(activeCategory) { rebuildOrdered() }
     // 循环到下一个有表情的分类; 跳过后清空表情格选中位。找到即停, 不被后续分类覆盖。
+    fun categoryLabel(c: String) = when (c) {
+        "system" -> "基础"; "official" -> "通用"; "room" -> "房间"; else -> c
+    }
     fun switchCategory() {
         val keys = emoteCategories.map { it.first }
         var i = keys.indexOf(activeCategory)
@@ -308,17 +316,17 @@ fun DanmakuSendDialog(
                         NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
                             when {
                                 focusTarget == 4 -> {
-                                    // 末格 RIGHT 落到最右切换钮; 否则下一格。同帧 requestFocus 易被滚动容器回滚, 下一帧再请求。
+                                    // 末格 RIGHT 为右边界不动; 否则下一格。同帧 requestFocus 易被滚动容器回滚, 下一帧再请求。
                                     if (emoteFocusIndex < orderedEmotes.lastIndex) {
                                         val n = emoteFocusIndex + 1
                                         runCatching { emoteReqs.getOrNull(n)?.requestFocus() }
-                                    } else {
-                                        DiagLog.i("弹幕弹窗 RIGHT 末格 -> 切换钮")
-                                        scope.launch { withFrameNanos { }; runCatching { switchReq.requestFocus() } }
                                     }
                                     true
                                 }
-                                focusTarget == 5 -> true // 切换钮为排末端, 右移边界不动
+                                focusTarget == 5 -> {
+                                    // 切换钮在排最左, RIGHT 进首格。
+                                    runCatching { emoteReqs.firstOrNull()?.requestFocus() }; true
+                                }
                                 focusTarget == 0 -> { moveCursor(1); true }
                                 focusTarget == 1 -> { runCatching { sendReq.requestFocus() }; true }
                                 else -> false
@@ -327,16 +335,16 @@ fun DanmakuSendDialog(
                         NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
                             when {
                                 focusTarget == 4 -> {
-                                    // 首格 LEFT 回输入框; 否则上一格。
+                                    // 首格 LEFT 回最左切换钮; 否则上一格。
                                     if (emoteFocusIndex > 0) {
                                         val p = emoteFocusIndex - 1
                                         runCatching { emoteReqs.getOrNull(p)?.requestFocus() }
-                                    } else runCatching { focusRequester.requestFocus() }
+                                    } else runCatching { switchReq.requestFocus() }
                                     true
                                 }
                                 focusTarget == 5 -> {
-                                    // 切换钮 LEFT 回到末格。
-                                    scope.launch { withFrameNanos { }; runCatching { emoteReqs.lastOrNull()?.requestFocus() } }; true
+                                    // 切换钮在排最左, LEFT 为横向边界, 回输入框。
+                                    runCatching { focusRequester.requestFocus() }; true
                                 }
                                 focusTarget == 0 -> {
                                     // 光标已在最左再 LEFT 才切到第一个表情格, 否则继续移光标。
@@ -539,19 +547,50 @@ fun DanmakuSendDialog(
                                 down = cancelReq
                             },
                         ) { state ->
-                            val bg = if (state.focused) Palette.Focus else Palette.FillStronger
+                            val bg = if (state.focused) Palette.Focus else Palette.FillStrong
                             val fg = if (state.focused) Palette.OnFocus else Palette.SecondaryLabel
                             Box(
                                 Modifier
-                                    .size(40.dp)
+                                    .width(90.dp)
+                                    .height(40.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(bg),
                                 contentAlignment = Alignment.Center,
-                            ) { CategoryIcon(activeCategory, fg, 18.dp) }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+                                ) {
+                                    CategoryIcon(activeCategory, fg, 18.dp)
+                                    androidx.compose.foundation.text.BasicText(
+                                        categoryLabel(activeCategory),
+                                        style = Type.Body.copy(color = fg),
+                                    )
+                                }
+                            }
                         }
-                        // 当前分类表情格: 常驻一排, 横向滑动选择。
+                        // 当前分类表情格: 常驻一排, 横向滑动选择。左右渐隐只在还有可滑内容的一侧出现,
+                        // 贴边侧遮罩宽度归 0, 首格/末格完整不被遮(对齐手机端动态 mask)。
                         Row(
-                            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                            Modifier
+                                .weight(1f)
+                                .horizontalScroll(emoteScroll)
+                                .drawWithContent {
+                                    drawContent()
+                                    val atStart = emoteScroll.value <= 1
+                                    val atEnd = emoteScroll.value >= emoteScroll.maxValue - 1
+                                    val fade = 16.dp.toPx()
+                                    val w = size.width
+                                    val l = if (atStart) 0f else fade
+                                    val r = if (atEnd) 0f else fade
+                                    val stops: List<Pair<Float, Color>> = buildList {
+                                        add(0f to Color.Transparent)
+                                        add(if (l > 0f) l / w to Color.White else 0f to Color.White)
+                                        add(if (r > 0f) (w - r) / w to Color.White else 1f to Color.White)
+                                        add(1f to Color.Transparent)
+                                    }
+                                    drawRect(Brush.horizontalGradient(colorStops = stops.toTypedArray()), blendMode = BlendMode.DstIn)
+                                },
                             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -601,7 +640,7 @@ fun DanmakuSendDialog(
                                     Modifier
                                         .size(cellSize)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(if (state.focused) Palette.Focus else Palette.FillStronger),
+                                        .background(if (state.focused) Palette.Focus else Palette.Fill),
                                     contentAlignment = Alignment.Center,
                                 ) { EmoteThumb(e, 28.dp) }
                             }
@@ -715,8 +754,8 @@ private fun CategoryIcon(category: String, color: Color, size: androidx.compose.
         when (category) {
             "official" -> {
                 val pts = listOf(
-                    12f to 3.2f, 14.6f to 8.8f, 20.7f to 9.5f, 16.2f to 13.7f, 17.4f to 19.7f,
-                    12f to 16.9f, 6.6f to 19.7f, 7.8f to 13.7f, 3.3f to 9.5f, 9.4f to 8.8f,
+                    12f to 2.5f, 14.9f to 8.5f, 21.5f to 9.4f, 16.7f to 14f, 17.9f to 20.5f,
+                    12f to 17.4f, 6.1f to 20.5f, 7.3f to 14f, 2.5f to 9.4f, 9.1f to 8.5f,
                 )
                 val p = Path()
                 pts.forEachIndexed { i, (x, y) ->
@@ -728,26 +767,28 @@ private fun CategoryIcon(category: String, color: Color, size: androidx.compose.
             }
             "room" -> {
                 val roof = Path()
-                roof.moveTo(w * 0.19f, h * 0.45f); roof.lineTo(w * 0.5f, h * 0.19f); roof.lineTo(w * 0.81f, h * 0.45f)
+                roof.moveTo(w * 3.5f / 24f, h * 11.5f / 24f)
+                roof.lineTo(w * 0.5f, h * 4f / 24f)
+                roof.lineTo(w * 20.5f / 24f, h * 11.5f / 24f)
                 drawPath(roof, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = join))
                 val wall = Path()
-                wall.moveTo(w * 0.27f, h * 0.41f); wall.lineTo(w * 0.27f, h * 0.79f)
-                wall.lineTo(w * 0.73f, h * 0.79f); wall.lineTo(w * 0.73f, h * 0.41f)
+                wall.moveTo(w * 6f / 24f, h * 10f / 24f); wall.lineTo(w * 6f / 24f, h * 19.5f / 24f)
+                wall.lineTo(w * 18f / 24f, h * 19.5f / 24f); wall.lineTo(w * 18f / 24f, h * 10f / 24f)
                 drawPath(wall, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = join))
                 val door = Path()
-                door.moveTo(w * 0.425f, h * 0.79f); door.lineTo(w * 0.425f, h * 0.615f)
-                door.lineTo(w * 0.575f, h * 0.615f); door.lineTo(w * 0.575f, h * 0.79f)
+                door.moveTo(w * 10f / 24f, h * 19.5f / 24f); door.lineTo(w * 10f / 24f, h * 15.5f / 24f)
+                door.lineTo(w * 14f / 24f, h * 15.5f / 24f); door.lineTo(w * 14f / 24f, h * 19.5f / 24f)
                 drawPath(door, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = join))
             }
             else -> {
                 // system: 笑脸描边
-                drawCircle(color = color, radius = w * 0.34f, center = Offset(w / 2, h / 2),
+                drawCircle(color = color, radius = w * 8f / 24f, center = Offset(w / 2, h / 2),
                     style = Stroke(width = strokeW))
-                drawCircle(color = color, radius = w * 0.048f, center = Offset(w * 0.375f, h * 0.425f))
-                drawCircle(color = color, radius = w * 0.048f, center = Offset(w * 0.625f, h * 0.425f))
+                drawCircle(color = color, radius = w * 1.2f / 24f, center = Offset(w * 9f / 24f, h * 10f / 24f))
+                drawCircle(color = color, radius = w * 1.2f / 24f, center = Offset(w * 15f / 24f, h * 10f / 24f))
                 val smile = Path()
-                smile.moveTo(w * 0.36f, h * 0.6f)
-                smile.quadraticTo(w * 0.5f, h * 0.74f, w * 0.64f, h * 0.6f)
+                smile.moveTo(w * 8.5f / 24f, h * 14.2f / 24f)
+                smile.quadraticTo(w * 0.5f, h * 15.5f / 24f, w * 15.5f / 24f, h * 14.2f / 24f)
                 drawPath(smile, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round))
             }
         }
