@@ -6,6 +6,7 @@ import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,7 +47,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -54,15 +55,12 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -87,6 +85,7 @@ import app.orchard.tv.apps.danmaku.DanmakuApi
 import app.orchard.tv.apps.danmaku.Emote
 import app.orchard.tv.apps.danmaku.SendResult
 import app.orchard.tv.ui.components.Pressable
+import app.orchard.tv.ui.components.smoothBackground
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.dismissOnTap
 import app.orchard.tv.ui.components.liquidGlass
@@ -99,8 +98,6 @@ import app.orchard.tv.ui.theme.Type
 import android.graphics.BitmapFactory
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Collections
-import java.util.LinkedHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -457,7 +454,7 @@ fun DanmakuSendDialog(
                                 // 占位宽对齐输入层全角字符宽(=字号 17.sp): 透明层占位符按全角宽排版,
                                 // 可见层占位若更宽, 位图排完后光标会逐表情向左错位(压进上一个表情里)。
                                 placeholder = Placeholder(17.sp, 20.sp, PlaceholderVerticalAlign.Center),
-                                children = { EmoteThumb(emote, 18.dp) },
+                                children = { EmoteThumb(emote, null, 18.dp) },
                             )
                         }.toMap()
                         BasicText(
@@ -567,39 +564,13 @@ fun DanmakuSendDialog(
                                 }
                             }
                         }
-                        // 当前分类表情格: 常驻一排, 横向滑动选择。左右渐隐口径对齐个性化壁纸缩略图:
-                        // 先画到离屏层, 再用 DstIn 蒙版在两端淡入淡出; 贴边侧不画, 首末格完整。
-                        Box(Modifier.weight(1f)) {
+                        // 当前分类表情格: 常驻一排, 横向滑动选择。两端叠加渐变遮罩做渐隐(该固件上
+                        // DstIn 离屏蒙版不透出, 见经验记录), 贴边侧不渲染, 首末格完整。
+                        Box(
+                            Modifier.weight(1f),
+                        ) {
                             Row(
-                                Modifier
-                                    .horizontalScroll(emoteScroll)
-                                    // 画到自己的离屏层, DstIn 才只擦本排内容、不连外层背景一起擦掉(对齐 WallpaperSheet)。
-                                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                                    .drawWithContent {
-                                        drawContent()
-                                        val atStart = emoteScroll.value <= 1
-                                        val atEnd = emoteScroll.value >= emoteScroll.maxValue - 1
-                                        val fade = 26.dp.toPx()
-                                        val w = size.width.coerceAtLeast(1f)
-                                        if (w > fade * 2) {
-                                            if (!atStart) {
-                                                drawRect(
-                                                    brush = Brush.horizontalGradient(0f to Color.Transparent, fade / w to Color.Black),
-                                                    topLeft = Offset(0f, 0f),
-                                                    size = Size(fade, size.height),
-                                                    blendMode = BlendMode.DstIn,
-                                                )
-                                            }
-                                            if (!atEnd) {
-                                                drawRect(
-                                                    brush = Brush.horizontalGradient((1f - fade / w) to Color.Black, 1f to Color.Transparent),
-                                                    topLeft = Offset(w - fade, 0f),
-                                                    size = Size(fade, size.height),
-                                                    blendMode = BlendMode.DstIn,
-                                                )
-                                            }
-                                        }
-                                    },
+                                Modifier.horizontalScroll(emoteScroll),
                                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -651,9 +622,25 @@ fun DanmakuSendDialog(
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(if (state.focused) Palette.Focus else Palette.Fill),
                                     contentAlignment = Alignment.Center,
-                                ) { EmoteThumb(e, 28.dp) }
+                                ) { EmoteThumb(e, roomId, 28.dp) }
                             }
                         }
+                    }
+                    // 两端渐变遮罩做渐隐: 玻璃色→透明 / 透明→玻璃色; 不挂焦点/指针事件, 不拦点击与遥控。
+                    val atStart = emoteScroll.value <= 1
+                    val atEnd = emoteScroll.value >= emoteScroll.maxValue - 1
+                    val fadeW = 26.dp
+                    if (!atStart) {
+                        Box(
+                            Modifier.align(Alignment.CenterStart).fillMaxHeight().width(fadeW)
+                                .background(Brush.horizontalGradient(listOf(Palette.Glass.copy(alpha = 0.9f), Color.Transparent))),
+                        )
+                    }
+                    if (!atEnd) {
+                        Box(
+                            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(fadeW)
+                                .background(Brush.horizontalGradient(listOf(Color.Transparent, Palette.Glass.copy(alpha = 0.9f)))),
+                        )
                     }
                     }
                 }
@@ -675,18 +662,20 @@ fun DanmakuSendDialog(
                             } else false
                         },
                     ) { state ->
-                        val bg = if (state.focused) Palette.Focus else Palette.Fill
-                        val fg = if (state.focused) Palette.OnFocus else Palette.Label
+                        val bg by animateColorAsState(
+                            if (state.focused) Palette.Focus else Palette.Fill,
+                            tween(140, easing = Motion.EaseOut), label = "action-btn-bg",
+                        )
+                        val fg = if (state.focused) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(bg)
-                                .border(1.dp, Palette.Hairline, RoundedCornerShape(14.dp))
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                                .smoothBackground({ bg }, 14.dp)
+                                .height(40.dp)
+                                .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            androidx.compose.foundation.text.BasicText("取消", style = Type.Headline.copy(color = fg))
+                            BasicText("取消", style = Type.Callout.copy(color = fg))
                         }
                     }
                     Pressable(
@@ -710,20 +699,22 @@ fun DanmakuSendDialog(
                             } else false
                         },
                     ) { state ->
-                        val bg = if (state.focused) Palette.Focus else Palette.Fill
-                        val fg = if (state.focused) Palette.OnFocus else Palette.Label
+                        val bg by animateColorAsState(
+                            if (state.focused) Palette.Focus else Palette.Fill,
+                            tween(140, easing = Motion.EaseOut), label = "action-btn-bg",
+                        )
+                        val fg = if (state.focused) Palette.OnFocus else Color.White.copy(alpha = if (sending) 0.5f else 0.9f)
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(bg)
-                                .border(1.dp, Palette.Hairline, RoundedCornerShape(14.dp))
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                                .smoothBackground({ bg }, 14.dp)
+                                .height(40.dp)
+                                .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            androidx.compose.foundation.text.BasicText(
+                            BasicText(
                                 if (sending) "发送中…" else "发送",
-                                style = Type.Headline.copy(color = fg),
+                                style = Type.Callout.copy(color = fg),
                             )
                         }
                     }
@@ -759,33 +750,45 @@ private fun EmoteFaceIcon(color: Color, size: androidx.compose.ui.unit.Dp = 24.d
 private fun CategoryIcon(category: String, color: Color, size: androidx.compose.ui.unit.Dp = 16.dp) {
     Canvas(Modifier.size(size)) {
         val w = size.toPx(); val h = size.toPx()
-        val strokeW = w * 0.11f
+        val strokeW = w * 0.14f
         val join = StrokeJoin.Round
         when (category) {
             "official" -> {
-                // 通用: 对话气泡(聊天表情全集)
+                // 通用: 对话气泡(聊天表情全集), 内补两条内容短横避免空心发虚。
                 val b = Path()
-                b.moveTo(w * 7f / 24f, h * 5f / 24f)
-                b.lineTo(w * 17f / 24f, h * 5f / 24f)
+                b.moveTo(w * 6.5f / 24f, h * 5.5f / 24f)
+                b.lineTo(w * 17.5f / 24f, h * 5.5f / 24f)
                 b.lineTo(w * 19f / 24f, h * 7f / 24f)
-                b.lineTo(w * 19f / 24f, h * 12f / 24f)
-                b.lineTo(w * 17f / 24f, h * 14f / 24f)
-                b.lineTo(w * 8.5f / 24f, h * 18.5f / 24f)
-                b.lineTo(w * 8.5f / 24f, h * 14f / 24f)
-                b.lineTo(w * 7f / 24f, h * 14f / 24f)
+                b.lineTo(w * 19f / 24f, h * 11.5f / 24f)
+                b.lineTo(w * 17.5f / 24f, h * 13f / 24f)
+                b.lineTo(w * 11f / 24f, h * 13f / 24f)
+                b.lineTo(w * 11f / 24f, h * 17f / 24f)
+                b.lineTo(w * 8.5f / 24f, h * 15f / 24f)
+                b.lineTo(w * 7f / 24f, h * 15f / 24f)
+                b.lineTo(w * 5.5f / 24f, h * 13.5f / 24f)
+                b.lineTo(w * 5.5f / 24f, h * 7f / 24f)
                 b.close()
                 drawPath(b, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = join))
+                val l1 = Path()
+                l1.moveTo(w * 9f / 24f, h * 10.5f / 24f); l1.lineTo(w * 15f / 24f, h * 10.5f / 24f)
+                drawPath(l1, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round))
+                val l2 = Path()
+                l2.moveTo(w * 9f / 24f, h * 12.5f / 24f); l2.lineTo(w * 12.5f / 24f, h * 12.5f / 24f)
+                drawPath(l2, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round))
             }
             "room" -> {
-                // 房间: 皇冠(主播专属)
+                // 房间: 皇冠(主播专属), 冠尖实心点 + 底座粗线。
                 val c = Path()
-                c.moveTo(w * 5f / 24f, h * 17f / 24f)
+                c.moveTo(w * 5f / 24f, h * 16.5f / 24f)
                 c.lineTo(w * 7f / 24f, h * 8.5f / 24f)
                 c.lineTo(w * 12f / 24f, h * 12.5f / 24f)
                 c.lineTo(w * 17f / 24f, h * 8.5f / 24f)
-                c.lineTo(w * 19f / 24f, h * 17f / 24f)
+                c.lineTo(w * 19f / 24f, h * 16.5f / 24f)
                 c.close()
                 drawPath(c, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = join))
+                drawCircle(color = color, radius = w * 1.1f / 24f, center = Offset(w * 7f / 24f, h * 8.5f / 24f))
+                drawCircle(color = color, radius = w * 1.1f / 24f, center = Offset(w * 17f / 24f, h * 8.5f / 24f))
+                drawCircle(color = color, radius = w * 1.1f / 24f, center = Offset(w * 12f / 24f, h * 12.5f / 24f))
                 val base = Path()
                 base.moveTo(w * 6f / 24f, h * 19.5f / 24f)
                 base.lineTo(w * 18f / 24f, h * 19.5f / 24f)
@@ -793,37 +796,60 @@ private fun CategoryIcon(category: String, color: Color, size: androidx.compose.
             }
             else -> {
                 // system: 笑脸描边
-                drawCircle(color = color, radius = w * 8f / 24f, center = Offset(w / 2, h / 2),
+                drawCircle(color = color, radius = w * 7.5f / 24f, center = Offset(w / 2, h / 2),
                     style = Stroke(width = strokeW))
-                drawCircle(color = color, radius = w * 1.3f / 24f, center = Offset(w * 9f / 24f, h * 10f / 24f))
-                drawCircle(color = color, radius = w * 1.3f / 24f, center = Offset(w * 15f / 24f, h * 10f / 24f))
+                drawCircle(color = color, radius = w * 1.4f / 24f, center = Offset(w * 9f / 24f, h * 10f / 24f))
+                drawCircle(color = color, radius = w * 1.4f / 24f, center = Offset(w * 15f / 24f, h * 10f / 24f))
                 val smile = Path()
-                smile.moveTo(w * 8.5f / 24f, h * 14.2f / 24f)
-                smile.quadraticTo(w * 0.5f, h * 15.6f / 24f, w * 15.5f / 24f, h * 14.2f / 24f)
+                smile.moveTo(w * 8.5f / 24f, h * 14.5f / 24f)
+                smile.quadraticTo(w * 0.5f, h * 17f / 24f, w * 15.5f / 24f, h * 14.5f / 24f)
                 drawPath(smile, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round))
             }
         }
     }
 }
 
-/** 表情图缩略: 两级缓存(字节→位图), IO 异步解码; 未解码前占位等宽, 避免布局跳变。 */
-private val emoteThumbCache = mutableMapOf<String, ImageBitmap>()
-// 字节缓存: 同一 URL 只拉一次网络, 二次开窗/重组不再重下; 表情数量有限, 容量封顶防膨胀。
-private val emoteBytesCache =
-    Collections.synchronizedMap(LinkedHashMap<String, ByteArray>(32, 0.75f, true))
+/** 表情图缩略缓存: system/official 全站表情长期保留; room 专属表情按直播间分组, 滚动保留最近 20 个直播间。 */
+private const val ROOM_CACHE_ROOMS = 20
+private val emoteLock = Any()
+// system/official: 全站固定, 字节与位图长期保留, 不淘汰。
+private val globalBmp = mutableMapOf<String, ImageBitmap>()
+private val globalBytes = mutableMapOf<String, ByteArray>()
+// room: 按直播间隔离, url → 字节/位图; roomOrder 记录最近访问的直播间次序。
+private val roomBmp = mutableMapOf<Long, MutableMap<String, ImageBitmap>>()
+private val roomBytes = mutableMapOf<Long, MutableMap<String, ByteArray>>()
+private val roomOrder = ArrayDeque<Long>()
 
-private suspend fun loadThumb(url: String, targetPx: Int): ImageBitmap? = withContext(Dispatchers.IO) {
+private fun Emote.isRoom() = category == "room"
+
+private fun cachedBmp(emote: Emote, roomId: Long?): ImageBitmap? = synchronized(emoteLock) {
+    if (emote.isRoom()) roomBmp[roomId]?.get(emote.url) else globalBmp[emote.url]
+}
+
+private fun trimRoomGroups() {
+    while (roomOrder.size > ROOM_CACHE_ROOMS) {
+        val old = roomOrder.removeFirst()
+        roomBmp.remove(old)
+        roomBytes.remove(old)
+    }
+}
+
+private suspend fun loadThumb(emote: Emote, roomId: Long?, targetPx: Int): ImageBitmap? = withContext(Dispatchers.IO) {
     runCatching {
-        val bytes = emoteBytesCache[url] ?: run {
-            val c = URL(url).openConnection() as HttpURLConnection
+        val room = emote.isRoom()
+        val rid = roomId ?: 0L
+        val bytes = (if (room) synchronized(emoteLock) { roomBytes[rid]?.get(emote.url) }
+        else synchronized(emoteLock) { globalBytes[emote.url] }) ?: run {
+            val c = URL(emote.url).openConnection() as HttpURLConnection
             c.connectTimeout = 6_000; c.readTimeout = 6_000
             c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
             c.setRequestProperty("Referer", "https://live.bilibili.com/")
             val b = c.inputStream.use { it.readBytes() }; c.disconnect()
-            synchronized(emoteBytesCache) {
-                emoteBytesCache[url] = b
-                while (emoteBytesCache.size > 32) emoteBytesCache.remove(emoteBytesCache.keys.first())
-            }
+            if (room) synchronized(emoteLock) {
+                if (roomId != null && !roomOrder.contains(rid)) roomOrder.addLast(rid)
+                roomBytes.getOrPut(rid) { mutableMapOf() }[emote.url] = b
+                trimRoomGroups()
+            } else synchronized(emoteLock) { globalBytes[emote.url] = b }
             b
         }
         // 先读边界, 原图明显大于目标显示尺寸时按 2 的幂缩采样, 降解码内存与耗时。
@@ -833,15 +859,20 @@ private suspend fun loadThumb(url: String, targetPx: Int): ImageBitmap? = withCo
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= targetPx || bounds.outHeight / (sample * 2) >= targetPx) sample *= 2
         val decode = BitmapFactory.Options().apply { inSampleSize = sample }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decode)?.asImageBitmap()
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decode)?.asImageBitmap()
+        if (bmp != null) {
+            if (room) synchronized(emoteLock) { roomBmp.getOrPut(rid) { mutableMapOf() }[emote.url] = bmp }
+            else synchronized(emoteLock) { globalBmp[emote.url] = bmp }
+        }
+        bmp
     }.getOrNull()
 }
 
 @Composable
-private fun EmoteThumb(emote: Emote, sizeDp: androidx.compose.ui.unit.Dp = 30.dp) {
-    var bmp by remember(emote.url) { mutableStateOf(emoteThumbCache[emote.url]) }
-    LaunchedEffect(emote.url) {
-        if (bmp == null) bmp = loadThumb(emote.url, 64)?.also { emoteThumbCache[emote.url] = it }
+private fun EmoteThumb(emote: Emote, roomId: Long?, sizeDp: androidx.compose.ui.unit.Dp = 30.dp) {
+    var bmp by remember(emote.url, roomId) { mutableStateOf(cachedBmp(emote, roomId)) }
+    LaunchedEffect(emote.url, roomId) {
+        if (bmp == null) bmp = loadThumb(emote, roomId, 64)
     }
     val ratio = if (emote.width > 0 && emote.height > 0) emote.width.toFloat() / emote.height else 1f
     val wDp = if (ratio > 0) sizeDp * ratio else sizeDp

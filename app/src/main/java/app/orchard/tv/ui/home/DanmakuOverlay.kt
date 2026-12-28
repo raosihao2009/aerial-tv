@@ -409,7 +409,9 @@ private suspend fun loadEmoteBitmap(url: String): ImageBitmap? = withContext(Dis
 
 @Composable
 private fun EmoteImage(emote: Emote, heightPx: Float, density: androidx.compose.ui.unit.Density) {
-    val sizeDp = with(density) { heightPx.toDp() }
+    // 房间专属大表情: 高度取弹幕行高两倍; 系统/通用跟随行高。
+    val hPx = if (emote.category == "room") heightPx * 2f else heightPx
+    val sizeDp = with(density) { hPx.toDp() }
     val ratio = if (emote.width > 0 && emote.height > 0) emote.height.toFloat() / emote.width else 1f
     val wDp = if (emote.width > 0) sizeDp / ratio else sizeDp
     var bmp by remember(emote.url) { mutableStateOf(emoteBitmapCache[emote.url]) }
