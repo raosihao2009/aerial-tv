@@ -144,7 +144,7 @@ fun DanmakuSendDialog(
     // 表情横滑状态: 贴边判断驱动左右渐隐遮罩(贴边侧不遮, 首末格完整显示)。
     val emoteScroll = rememberScrollState()
     // 三类顺序与展示名, 供切换钮循环与文案。
-    val emoteCategories = listOf("system" to "基础", "official" to "通用", "room" to "房间")
+    val emoteCategories = listOf("system" to "黄脸表情", "official" to "通用表情", "room" to "房间表情")
     // 输入框内混排的系统小表情: 顺序对应 field.text 中占位符 \uFFFC 出现次序; 上层 BasicText 按此渲位图。
     val inlineEmotes = remember { mutableStateListOf<Emote>() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -239,7 +239,7 @@ fun DanmakuSendDialog(
     LaunchedEffect(activeCategory) { rebuildOrdered() }
     // 循环到下一个有表情的分类; 跳过后清空表情格选中位。找到即停, 不被后续分类覆盖。
     fun categoryLabel(c: String) = when (c) {
-        "system" -> "基础"; "official" -> "通用"; "room" -> "房间"; else -> c
+        "system" -> "黄脸表情"; "official" -> "通用表情"; "room" -> "房间表情"; else -> c
     }
     // 回到表情排时定位到上次选中的格; 未选/越界兜底首格, 再兜底切换钮。
     fun emoteFocusReq(): FocusRequester =
@@ -536,7 +536,7 @@ fun DanmakuSendDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
                     ) {
-                        // 最左分类切换钮: 沿用 TV 暗色玻璃口径(不套手机端蓝底), 只显示当前分类图标, 循环 系统→通用→房间→系统。
+                        // 最左分类切换钮: 沿用 TV 暗色玻璃口径(不套手机端蓝底), 纯文字显示当前分类, 循环 系统→通用→房间→系统。
                         Pressable(
                             onClick = { switchCategory() },
                             focusRequester = switchReq,
@@ -558,16 +558,10 @@ fun DanmakuSendDialog(
                                     .background(bg),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
-                                ) {
-                                    CategoryIcon(activeCategory, fg, 18.dp)
-                                    androidx.compose.foundation.text.BasicText(
-                                        categoryLabel(activeCategory),
-                                        style = Type.Body.copy(color = fg),
-                                    )
-                                }
+                                androidx.compose.foundation.text.BasicText(
+                                    categoryLabel(activeCategory),
+                                    style = Type.Body.copy(color = fg),
+                                )
                             }
                         }
                         // 当前分类表情格: 常驻一排, 横滑选择; 锁 40dp 高, 避免层把整排撑高。
