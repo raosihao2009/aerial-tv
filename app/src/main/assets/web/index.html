@@ -648,18 +648,19 @@
   .live-stage .dm-send .dm-send-btn { flex: none; width: 76px; height: 38px; padding: 0 10px; border-radius: 10px; border: 0;
     background: var(--tint); color: #fff; font-size: 14px; font-weight: 600; }
   .live-stage .dm-send .dm-send-btn:disabled { opacity: .45; }
-  /* 表情常驻排: 输入框下方; 最左独立分类切换钮, 右侧表情格横滑单独包一层气泡。 */
+  /* 表情常驻排: 输入框下方; 最左独立分类切换钮, 右侧表情格横滑(无外层长条气泡, 仅格自带小框), 左右边缘渐隐过渡。 */
   .live-stage .dm-emote-bar { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
-  .live-stage .dm-emote-wrap { flex: 1; min-width: 0; display: flex; align-items: center;
-    background: var(--fill); border: 1px solid var(--sep); border-radius: 14px; padding: 6px; }
-  .live-stage .dm-emote-scroll { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; align-items: center; padding-right: 2px; }
+  .live-stage .dm-emote-wrap { flex: 1; min-width: 0; display: flex; align-items: center; }
+  .live-stage .dm-emote-scroll { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; align-items: center; padding-right: 2px;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 16px), transparent); }
   .live-stage .dm-emote-scroll::-webkit-scrollbar { display: none; }
   .live-stage .dm-emote-scroll button { flex: none; width: 40px; height: 40px; border: 0; background: var(--fill-solid);
     border-radius: 10px; display: flex; align-items: center; justify-content: center; padding: 4px; }
   .live-stage .dm-emote-scroll button:hover { background: var(--sep); }
   .live-stage .dm-emote-scroll button:active { background: var(--sep); }
   .live-stage .dm-emote-scroll button img { max-width: 30px; max-height: 30px; object-fit: contain; }
-  /* 切换钮: 气泡外左侧, 40x40 圆角方形, 只显示当前分类图标。 */
+  /* 切换钮: 排最左, 40x40 圆角方形, 只显示当前分类图标。 */
   .live-stage .dm-emote-switch { flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px;
     background: var(--fill-solid); color: var(--tint); display: flex; align-items: center; justify-content: center; }
   .live-stage .dm-emote-switch:active { background: var(--sep); }
@@ -1090,7 +1091,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1652;
+const PAGE_VER = 1653;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
