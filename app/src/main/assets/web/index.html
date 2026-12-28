@@ -659,13 +659,11 @@
   .live-stage .dm-emote-scroll button:hover { background: var(--sep); }
   .live-stage .dm-emote-scroll button:active { background: var(--sep); }
   .live-stage .dm-emote-scroll button img { max-width: 30px; max-height: 30px; object-fit: contain; }
-  /* 切换钮: 气泡外左侧, 三类图标并排, 当前分类高亮; 纯图标, 与表情格同高。 */
-  .live-stage .dm-emote-switch { flex: none; height: 40px; padding: 0 10px; border: 0; border-radius: 10px;
-    background: var(--fill-solid); color: var(--secondary); display: flex; align-items: center; justify-content: center; gap: 6px; }
+  /* 切换钮: 气泡外左侧, 40x40 圆角方形, 只显示当前分类图标。 */
+  .live-stage .dm-emote-switch { flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px;
+    background: var(--fill-solid); color: var(--tint); display: flex; align-items: center; justify-content: center; }
   .live-stage .dm-emote-switch:active { background: var(--sep); }
-  .live-stage .dm-emote-switch .dm-emote-tab { display: flex; align-items: center; opacity: .45; }
-  .live-stage .dm-emote-switch .dm-emote-tab.on { opacity: 1; color: var(--tint); }
-  .live-stage .dm-emote-switch svg { width: 16px; height: 16px; }
+  .live-stage .dm-emote-switch svg { width: 18px; height: 18px; }
   /* 弹幕设置弹层: 每项一张气泡卡, 标题在上、滑块在下(左图标/中滑块/右参数); 静态弹幕用个性化分段按钮。 */
   /* 弹窗高度/卡缝/标题留白对齐儿童长辈弹窗: 矮一档(24vh), 卡片间 margin-top 10px, 标题 head 上留白 8px。 */
   .sheet.dm-sheet { max-height: calc(100% - 24vh); padding-top: 0; }
@@ -1092,7 +1090,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1651;
+const PAGE_VER = 1652;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -4806,9 +4804,7 @@ function renderLive() {
       ? '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 3l2.4 5.4 5.6.6-4.2 3.8 1.2 5.6L12 15.6 7 18.4l1.2-5.6L4 9l5.6-.6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>'
       : '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 11l8-7 8 7v7a1 1 0 01-1 1H5a1 1 0 01-1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 19v-5h4v5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
     const renderSwitch = () => {
-      dmEmoteSwitch.innerHTML = EMOTE_TABS.map(t =>
-        '<span class="dm-emote-tab' + (t.key === activeTab ? ' on' : '') + '">' + tabIcon(t.key) + '</span>'
-      ).join('');
+      dmEmoteSwitch.innerHTML = tabIcon(activeTab);
       dmEmoteSwitch.title = tabLabel(activeTab);
     };
     const renderEmoteGrid = () => {
