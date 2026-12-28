@@ -55,12 +55,14 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -515,20 +517,17 @@ fun DanmakuSendDialog(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                // 气泡容器: 托住整排表情与最左切换钮。
+                // 表情排: 最左切换钮 + 右侧表情格横滑; 不包外层长条气泡, 仅格自带小框(对齐手机端)。
                 Box(
                     Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Palette.Fill)
-                        .padding(8.dp),
+                        .fillMaxWidth(),
                 ) {
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
                     ) {
-                        // 最左分类切换钮: 纯图标, 循环 系统→通用→房间→系统。
+                        // 最左分类切换钮: 沿用 TV 暗色玻璃口径(不套手机端蓝底), 只显示当前分类图标, 循环 系统→通用→房间→系统。
                         Pressable(
                             onClick = { switchCategory() },
                             focusRequester = switchReq,
@@ -548,7 +547,7 @@ fun DanmakuSendDialog(
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(bg),
                                 contentAlignment = Alignment.Center,
-                            ) { SwitchArrowIcon(fg, 18.dp) }
+                            ) { CategoryIcon(activeCategory, fg, 18.dp) }
                         }
                         // 当前分类表情格: 常驻一排, 横向滑动选择。
                         Row(
@@ -706,24 +705,52 @@ private fun EmoteFaceIcon(color: Color, size: androidx.compose.ui.unit.Dp = 24.d
     }
 }
 
-/** 分类切换双箭头: 上行向右、下行向左, 与手机端切换钮图标同形。 */
+/** 分类切换钮图标: system=笑脸描边, official=五角星填充, room=房子描边, 与手机端三 SVG 同形。 */
 @Composable
-private fun SwitchArrowIcon(color: Color, size: androidx.compose.ui.unit.Dp = 16.dp) {
+private fun CategoryIcon(category: String, color: Color, size: androidx.compose.ui.unit.Dp = 16.dp) {
     Canvas(Modifier.size(size)) {
-        val strokeW = size.toPx() * 0.11f
         val w = size.toPx(); val h = size.toPx()
-        val pad = w * 0.2f
-        val x0 = pad; val x1 = w - pad
-        val yTop = h * 0.32f; val yBot = h * 0.68f
-        val ax = w * 0.16f; val ay = h * 0.14f
-        // 上排: 左→右, 右端箭头。
-        drawLine(color, Offset(x0, yTop), Offset(x1, yTop), strokeWidth = strokeW, cap = StrokeCap.Round)
-        drawLine(color, Offset(x1, yTop), Offset(x1 - ax, yTop - ay), strokeWidth = strokeW, cap = StrokeCap.Round)
-        drawLine(color, Offset(x1, yTop), Offset(x1 - ax, yTop + ay), strokeWidth = strokeW, cap = StrokeCap.Round)
-        // 下排: 右→左, 左端箭头。
-        drawLine(color, Offset(x0, yBot), Offset(x1, yBot), strokeWidth = strokeW, cap = StrokeCap.Round)
-        drawLine(color, Offset(x0, yBot), Offset(x0 + ax, yBot - ay), strokeWidth = strokeW, cap = StrokeCap.Round)
-        drawLine(color, Offset(x0, yBot), Offset(x0 + ax, yBot + ay), strokeWidth = strokeW, cap = StrokeCap.Round)
+        val strokeW = w * 0.11f
+        val join = StrokeJoin.Round
+        when (category) {
+            "official" -> {
+                val pts = listOf(
+                    12f to 3.2f, 14.6f to 8.8f, 20.7f to 9.5f, 16.2f to 13.7f, 17.4f to 19.7f,
+                    12f to 16.9f, 6.6f to 19.7f, 7.8f to 13.7f, 3.3f to 9.5f, 9.4f to 8.8f,
+                )
+                val p = Path()
+                pts.forEachIndexed { i, (x, y) ->
+                    val px = x * w / 24f; val py = y * h / 24f
+                    if (i == 0) p.moveTo(px, py) else p.lineTo(px, py)
+                }
+                p.close()
+                drawPath(p, color = color)
+            }
+            "room" -> {
+                val roof = Path()
+                roof.moveTo(w * 0.19f, h * 0.45f); roof.lineTo(w * 0.5f, h * 0.19f); roof.lineTo(w * 0.81f, h * 0.45f)
+                drawPath(roof, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = join))
+                val wall = Path()
+                wall.moveTo(w * 0.27f, h * 0.41f); wall.lineTo(w * 0.27f, h * 0.79f)
+                wall.lineTo(w * 0.73f, h * 0.79f); wall.lineTo(w * 0.73f, h * 0.41f)
+                drawPath(wall, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = join))
+                val door = Path()
+                door.moveTo(w * 0.425f, h * 0.79f); door.lineTo(w * 0.425f, h * 0.615f)
+                door.lineTo(w * 0.575f, h * 0.615f); door.lineTo(w * 0.575f, h * 0.79f)
+                drawPath(door, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = join))
+            }
+            else -> {
+                // system: 笑脸描边
+                drawCircle(color = color, radius = w * 0.34f, center = Offset(w / 2, h / 2),
+                    style = Stroke(width = strokeW))
+                drawCircle(color = color, radius = w * 0.048f, center = Offset(w * 0.375f, h * 0.425f))
+                drawCircle(color = color, radius = w * 0.048f, center = Offset(w * 0.625f, h * 0.425f))
+                val smile = Path()
+                smile.moveTo(w * 0.36f, h * 0.6f)
+                smile.quadraticTo(w * 0.5f, h * 0.74f, w * 0.64f, h * 0.6f)
+                drawPath(smile, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round))
+            }
+        }
     }
 }
 

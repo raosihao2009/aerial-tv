@@ -651,19 +651,23 @@
   /* 表情常驻排: 输入框下方; 最左独立分类切换钮, 右侧表情格横滑(无外层长条气泡, 仅格自带小框), 左右边缘渐隐过渡。 */
   .live-stage .dm-emote-bar { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
   .live-stage .dm-emote-wrap { flex: 1; min-width: 0; display: flex; align-items: center; }
+  /* 渐隐只在还有可滑内容的一侧出现: 首格/末格贴边时该侧遮罩宽度归 0, 不遮完整表情。 */
   .live-stage .dm-emote-scroll { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; align-items: center; padding-right: 2px;
-    -webkit-mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 16px), transparent);
-    mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 16px), transparent); }
+    --mask-l: 16px; --mask-r: 16px;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--mask-l), #000 calc(100% - var(--mask-r)), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--mask-l), #000 calc(100% - var(--mask-r)), transparent); }
+  .live-stage .dm-emote-scroll.at-start { --mask-l: 0px; }
+  .live-stage .dm-emote-scroll.at-end { --mask-r: 0px; }
   .live-stage .dm-emote-scroll::-webkit-scrollbar { display: none; }
   .live-stage .dm-emote-scroll button { flex: none; width: 40px; height: 40px; border: 0; background: var(--fill-solid);
     border-radius: 10px; display: flex; align-items: center; justify-content: center; padding: 4px; }
   .live-stage .dm-emote-scroll button:hover { background: var(--sep); }
   .live-stage .dm-emote-scroll button:active { background: var(--sep); }
   .live-stage .dm-emote-scroll button img { max-width: 30px; max-height: 30px; object-fit: contain; }
-  /* 切换钮: 排最左, 40x40 圆角方形, 只显示当前分类图标。 */
+  /* 切换钮: 排最左, 40x40 圆角方形, 蓝底白图标, 只显示当前分类图标。 */
   .live-stage .dm-emote-switch { flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px;
-    background: var(--fill-solid); color: var(--tint); display: flex; align-items: center; justify-content: center; }
-  .live-stage .dm-emote-switch:active { background: var(--sep); }
+    background: var(--tint); color: #fff; display: flex; align-items: center; justify-content: center; }
+  .live-stage .dm-emote-switch:active { background: var(--tint); filter: brightness(.92); }
   .live-stage .dm-emote-switch svg { width: 18px; height: 18px; }
   /* 弹幕设置弹层: 每项一张气泡卡, 标题在上、滑块在下(左图标/中滑块/右参数); 静态弹幕用个性化分段按钮。 */
   /* 弹窗高度/卡缝/标题留白对齐儿童长辈弹窗: 矮一档(24vh), 卡片间 margin-top 10px, 标题 head 上留白 8px。 */
@@ -1091,7 +1095,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1653;
+const PAGE_VER = 1654;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3047,7 +3051,17 @@ const Danmaku = {
         }
       }
     }
-    if (/^(official_|room_)/.test(m.text)) console.log('大表情弹幕: text=' + m.text.slice(0, 40) + ' emotes=' + Object.keys(m.emotes).join(','));
+    // 取证打点: 大表情弹幕把 info 全部下标里带素材嫌疑(url/emoticon/emots/emoji)的对象原文打出,
+    // 不只看 meta(info[0]), 定位素材到底挂在哪个下标/字段(官方端能成图证明帧里有素材)。
+    if (/^(official_|room_)/.test(m.text)) {
+      const probe = [];
+      (root.info || []).forEach((el, i) => {
+        if (el && typeof el === 'object') {
+          try { const s = JSON.stringify(el); if (/url|emoticon|emots|emoji/i.test(s)) probe.push('[' + i + ']' + s); } catch (e) {}
+        }
+      });
+      reportFeDiag('emote-probe', 'text=' + m.text.slice(0, 60) + ' emotes=' + Object.keys(m.emotes).join(',') + ' probe=' + probe.join(' || '));
+    }
     const rnd = meta ? num(meta[5], 0) : 0;
     // 去重指纹: 优先 id_str 唯一 id; 登录用户退 uid|text; 匿名退随机 rnd; 都缺留空不挡。
     m.dmKey = idStr ? 'i:' + idStr : (m.uid > 0 ? 'u:' + m.uid + '|' + m.text : (rnd ? 'r:' + rnd : ''));
@@ -4800,14 +4814,22 @@ function renderLive() {
       Danmaku.send(e.unique || e.label, 1).then(res => { if (!res.ok) toast(dmFailText(res)); });
     };
     const tabIcon = k => k === 'system'
-      ? '<svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="10" r="1.1" fill="currentColor"/><circle cx="15" cy="10" r="1.1" fill="currentColor"/><path d="M8.5 14.5a4.5 4.5 0 007 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
+      ? '<svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="10.2" r="1.15" fill="currentColor"/><circle cx="15" cy="10.2" r="1.15" fill="currentColor"/><path d="M8.6 14.4a4.6 4.6 0 0 0 6.8 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
       : k === 'official'
-      ? '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 3l2.4 5.4 5.6.6-4.2 3.8 1.2 5.6L12 15.6 7 18.4l1.2-5.6L4 9l5.6-.6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>'
-      : '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 11l8-7 8 7v7a1 1 0 01-1 1H5a1 1 0 01-1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 19v-5h4v5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
+      ? '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 3.2l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.9 6.6 19.7l1.2-6L3.3 9.5l6.1-.7z" fill="currentColor"/></svg>'
+      : '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4.5 10.8 12 4.5l7.5 6.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M6.5 9.8V19h11V9.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10.2 19v-4.2h3.6V19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
     const renderSwitch = () => {
       dmEmoteSwitch.innerHTML = tabIcon(activeTab);
       dmEmoteSwitch.title = tabLabel(activeTab);
     };
+    // 渐隐遮罩按滚动位置切换: 已贴左缘则左不遮, 已贴右缘则右不遮; 内容不足一屏两头都不遮。
+    const syncEmoteMask = () => {
+      const el = dmEmoteScroll;
+      const max = el.scrollWidth - el.clientWidth;
+      el.classList.toggle('at-start', el.scrollLeft <= 1);
+      el.classList.toggle('at-end', max <= 1 || el.scrollLeft >= max - 1);
+    };
+    dmEmoteScroll.addEventListener('scroll', syncEmoteMask);
     const renderEmoteGrid = () => {
       dmEmoteScroll.innerHTML = '';
       emoteList.filter(e => (e.category || 'official') === activeTab).forEach(e => {
@@ -4815,6 +4837,7 @@ function renderLive() {
         // mousedown 不转移焦点: 弹着输入法时点表情, 焦点留在输入框, 不收起键盘。
         b.addEventListener('mousedown', ev => ev.preventDefault());
         const im = document.createElement('img'); im.src = emoteImgUrl(e.url); im.alt = e.label || ''; im.draggable = false;
+        im.onload = syncEmoteMask;
         b.appendChild(im);
         b.onclick = () => {
           if ((e.category || 'official') === 'system') insertEmote(e); else sendEmote(e);
@@ -4822,6 +4845,7 @@ function renderLive() {
         dmEmoteScroll.appendChild(b);
       });
       renderSwitch();
+      requestAnimationFrame(syncEmoteMask);
     };
     const loadEmotes = () => {
       if (emotesLoaded) return;

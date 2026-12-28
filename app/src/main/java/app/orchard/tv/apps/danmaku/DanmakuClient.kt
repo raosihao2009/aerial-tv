@@ -411,7 +411,20 @@ class DanmakuClient(
             DiagLog.i("弹幕解析: info0=${meta.toString()} text=${text.take(12)}")
         }
         if (text.startsWith("official_") || text.startsWith("room_")) {
-            DiagLog.i("大表情弹幕: text=${text.take(40)} emotes=${emotes.keys.joinToString(",")}")
+            // 取证打点: 遍历 info 全部下标(不只 meta=info[0]), 收集带素材嫌疑(url/emoticon/emots/emoji)的对象原文,
+            // 定位素材挂在哪个下标/字段(官方端能成图证明帧里有素材)。
+            val probe = StringBuilder()
+            for (i in 0 until info.length()) {
+                val el = info.opt(i)
+                if (el is JSONObject) {
+                    val s = el.toString()
+                    if (s.contains("url", true) || s.contains("emoticon", true) ||
+                        s.contains("emots", true) || s.contains("emoji", true)) {
+                        probe.append('[').append(i).append(']').append(s).append(" || ")
+                    }
+                }
+            }
+            DiagLog.i("emote-probe: text=${text.take(60)} emotes=${emotes.keys.joinToString(",")} probe=$probe")
         }
         main.post { if (!stopped) listener.onDanmaku(DanmakuMsg(uid, uname, text, color, mode, fontSize, dmId, dmKey, emotes)) }
     }
