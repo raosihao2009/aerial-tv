@@ -241,6 +241,9 @@ fun DanmakuSendDialog(
     fun categoryLabel(c: String) = when (c) {
         "system" -> "基础"; "official" -> "通用"; "room" -> "房间"; else -> c
     }
+    // 回到表情排时定位到上次选中的格; 未选/越界兜底首格, 再兜底切换钮。
+    fun emoteFocusReq(): FocusRequester =
+        emoteReqs.getOrNull(emoteFocusIndex) ?: emoteReqs.firstOrNull() ?: switchReq
     fun switchCategory() {
         val keys = emoteCategories.map { it.first }
         var i = keys.indexOf(activeCategory)
@@ -292,7 +295,7 @@ fun DanmakuSendDialog(
                         NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
                             // 输入框 DOWN 进第一个表情格(常驻排), 否则落取消; 表情排/按钮行 DOWN 落取消。
                             val goEmote = focusTarget == 0 && orderedEmotes.isNotEmpty()
-                            if (goEmote) runCatching { emoteReqs.firstOrNull()?.requestFocus() }
+                            if (goEmote) runCatching { emoteFocusReq().requestFocus() }
                             else runCatching { cancelReq.requestFocus() }
                             true
                         }
@@ -303,7 +306,7 @@ fun DanmakuSendDialog(
                             when (focusTarget) {
                                 1, 2 -> scope.launch {
                                     withFrameNanos { }
-                                    runCatching { (emoteReqs.firstOrNull() ?: switchReq).requestFocus() }
+                                    runCatching { emoteFocusReq().requestFocus() }
                                         .onFailure { DiagLog.i("弹幕弹窗 UP 回表情排异常: ${it.message}") }
                                 }
                                 4, 5 -> scope.launch {
@@ -326,8 +329,8 @@ fun DanmakuSendDialog(
                                     true
                                 }
                                 focusTarget == 5 -> {
-                                    // 切换钮在排最左, RIGHT 进首格。
-                                    runCatching { emoteReqs.firstOrNull()?.requestFocus() }; true
+                                    // 切换钮在排最左, RIGHT 回到上次选中的格。
+                                    runCatching { emoteFocusReq().requestFocus() }; true
                                 }
                                 focusTarget == 0 -> { moveCursor(1); true }
                                 focusTarget == 1 -> { runCatching { sendReq.requestFocus() }; true }
@@ -491,12 +494,12 @@ fun DanmakuSendDialog(
                                     }
                                     DiagLog.i("弹幕弹窗输入框聚焦: focused=${it.isFocused}")
                                 }
-                                .focusProperties { down = emoteReqs.firstOrNull() ?: switchReq; up = FocusRequester.Cancel; left = FocusRequester.Cancel }
+                                .focusProperties { down = emoteFocusReq(); up = FocusRequester.Cancel; left = FocusRequester.Cancel }
                                 .onKeyEvent { e ->
                                     if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                                     when (e.nativeKeyEvent.keyCode) {
                                         NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
-                                            runCatching { (emoteReqs.firstOrNull() ?: switchReq).requestFocus() }; true
+                                            runCatching { emoteFocusReq().requestFocus() }; true
                                         }
                                         // 遥控器左右键手动移动光标: 电视 IME 不把方向键喂给文本框, 默认走焦点搜索。
                                         // 遥控器左键只移光标, 不横向跳进表情排。
@@ -568,41 +571,42 @@ fun DanmakuSendDialog(
                             }
                         }
                         // 当前分类表情格: 常驻一排, 横滑选择; 锁 40dp 高, 避免层把整排撑高。
-                        // 渐隐对齐个性化壁纸: 画到自身离屏层, DstIn 两端把表情格擦到透明、露出背景,
-                        // 不叠加灰/黑色块; 贴边侧不画, 首末格完整。
+                        // 渐隐对齐个性化壁纸: 离屏层挂在固定可视盒(非滚动 Row), DstIn 两端把表情格
+                        // 擦到透明、露出背景; 蒙版不随滚动平移。贴边侧不画, 首末格完整。
                         Box(
-                            Modifier.weight(1f).height(40.dp),
+                            Modifier
+                                .weight(1f).height(40.dp)
+                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                .drawWithContent {
+                                    drawContent()
+                                    val atStart = emoteScroll.value <= 1
+                                    val atEnd = emoteScroll.value >= emoteScroll.maxValue - 1
+                                    val fade = 26.dp.toPx()
+                                    val w = size.width.coerceAtLeast(1f)
+                                    if (w > fade * 2) {
+                                        if (!atStart) {
+                                            drawRect(
+                                                brush = Brush.horizontalGradient(0f to Color.Transparent, fade / w to Color.Black),
+                                                topLeft = Offset(0f, 0f),
+                                                size = Size(fade, size.height),
+                                                blendMode = BlendMode.DstIn,
+                                            )
+                                        }
+                                        if (!atEnd) {
+                                            drawRect(
+                                                brush = Brush.horizontalGradient((1f - fade / w) to Color.Black, 1f to Color.Transparent),
+                                                topLeft = Offset(w - fade, 0f),
+                                                size = Size(fade, size.height),
+                                                blendMode = BlendMode.DstIn,
+                                            )
+                                        }
+                                    }
+                                },
                         ) {
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .horizontalScroll(emoteScroll)
-                                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                                    .drawWithContent {
-                                        drawContent()
-                                        val atStart = emoteScroll.value <= 1
-                                        val atEnd = emoteScroll.value >= emoteScroll.maxValue - 1
-                                        val fade = 26.dp.toPx()
-                                        val w = size.width.coerceAtLeast(1f)
-                                        if (w > fade * 2) {
-                                            if (!atStart) {
-                                                drawRect(
-                                                    brush = Brush.horizontalGradient(0f to Color.Transparent, fade / w to Color.Black),
-                                                    topLeft = Offset(0f, 0f),
-                                                    size = Size(fade, size.height),
-                                                    blendMode = BlendMode.DstIn,
-                                                )
-                                            }
-                                            if (!atEnd) {
-                                                drawRect(
-                                                    brush = Brush.horizontalGradient((1f - fade / w) to Color.Black, 1f to Color.Transparent),
-                                                    topLeft = Offset(w - fade, 0f),
-                                                    size = Size(fade, size.height),
-                                                    blendMode = BlendMode.DstIn,
-                                                )
-                                            }
-                                        }
-                                    },
+                                    .horizontalScroll(emoteScroll),
                                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -670,10 +674,10 @@ fun DanmakuSendDialog(
                         onClick = dismiss,
                         focusRequester = cancelReq,
                         onFocusState = { f -> if (f) focusTarget = 1; DiagLog.i("弹幕弹窗按钮聚焦: 取消 focused=$f") },
-                        modifier = Modifier.weight(1f).focusProperties { right = sendReq; up = emoteReqs.firstOrNull() ?: switchReq },
+                        modifier = Modifier.weight(1f).focusProperties { right = sendReq; up = emoteFocusReq() },
                         onKey = { e ->
                             if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_UP) {
-                                scope.launch { withFrameNanos { }; runCatching { (emoteReqs.firstOrNull() ?: switchReq).requestFocus() } }
+                                scope.launch { withFrameNanos { }; runCatching { emoteFocusReq().requestFocus() } }
                                 true
                             } else false
                         },
@@ -691,7 +695,7 @@ fun DanmakuSendDialog(
                                 .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            BasicText("取消", style = Type.Callout.copy(color = fg))
+                            BasicText("取消", style = Type.Body.copy(color = fg))
                         }
                     }
                     Pressable(
@@ -707,10 +711,10 @@ fun DanmakuSendDialog(
                         enabled = !sending,
                         focusRequester = sendReq,
                         onFocusState = { f -> if (f) focusTarget = 2; DiagLog.i("弹幕弹窗按钮聚焦: 发送 focused=$f") },
-                        modifier = Modifier.weight(1f).focusProperties { left = cancelReq; up = emoteReqs.firstOrNull() ?: switchReq },
+                        modifier = Modifier.weight(1f).focusProperties { left = cancelReq; up = emoteFocusReq() },
                         onKey = { e ->
                             if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_UP) {
-                                scope.launch { withFrameNanos { }; runCatching { (emoteReqs.firstOrNull() ?: switchReq).requestFocus() } }
+                                scope.launch { withFrameNanos { }; runCatching { emoteFocusReq().requestFocus() } }
                                 true
                             } else false
                         },
@@ -730,7 +734,7 @@ fun DanmakuSendDialog(
                         ) {
                             BasicText(
                                 if (sending) "发送中…" else "发送",
-                                style = Type.Callout.copy(color = fg),
+                                style = Type.Body.copy(color = fg),
                             )
                         }
                     }
