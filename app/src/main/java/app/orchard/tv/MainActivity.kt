@@ -1018,13 +1018,18 @@ class MainActivity : ComponentActivity() {
         // The key that wakes the screensaver only wakes it, silently.
         if (!vm.screensaverVisible && event.keyCode != swallowKeyUp) Sounds.onKey(event)
         // 二创: 屏保里按任何键(返回/主页/方向/确定/菜单)都只是回到一级菜单, 不再用左右键翻影片。
-        if (vm.screensaverVisible && loneLift) {
+        // 音量键只调系统音量, 不结束屏保、不把隐藏的 UI/菜单唤出来: 单独放行给系统, 其余键才结束屏保。
+        val isVolumeKey = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+            event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE
+        if (vm.screensaverVisible && loneLift && !isVolumeKey) {
             DiagLog.i("按键 ${KeyEvent.keyCodeToString(event.keyCode)} 无按压松开; 结束屏保")
             hideScreensaver()
             wakeQuietUntil = SystemClock.uptimeMillis() + WAKE_QUIET_MS
             return true
         }
         if (vm.screensaverVisible && event.action == KeyEvent.ACTION_DOWN) {
+            // 音量键不结束屏保: 放行给系统调音量, 不吞键、不恢复 UI。
+            if (isVolumeKey) return super.dispatchKeyEvent(event)
             // The key that wakes the screen only wakes it; it does not also move focus or open an app.
             hideScreensaver()
             swallowKeyUp = event.keyCode

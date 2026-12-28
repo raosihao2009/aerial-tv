@@ -126,9 +126,14 @@ fun DanmakuSendDialog(
     // Compose 文本框重新获焦会由系统默认拉起 IME, 程序化回焦那一帧必须压掉, 否则未按键也会弹。
     var imeAllowed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val density = LocalDensity.current.density
-    // 输入框按一行排满 40 个内嵌黄脸给宽: 单格 22dp ×40 + 输入框水平内边距 28 + 弹窗水平内边距 72; 屏宽做上限, 两边各留 32dp。
-    val dialogWdp = (40 * 22 + 28 + 72).coerceAtMost(LocalConfiguration.current.screenWidthDp - 64)
+    val localDensity = LocalDensity.current
+    val density = localDensity.density
+    // 输入框按一行 20 个全角汉字给宽: 单字 17.sp 转 dp ×20 + 输入框水平内边距 28 + 弹窗水平内边距 72; 屏宽做上限, 两边各留 32dp。
+    val charWdp = with(localDensity) { 17.sp.toDp() }
+    val dialogWdp = (20 * charWdp.value + 28 + 72).toInt()
+        .coerceAtMost(LocalConfiguration.current.screenWidthDp - 64)
+    // 输入框文本横滑状态: 超长单行手动左右滚动, 不换行; 可见层与透明层共用同一 state 同步。
+    val textScroll = rememberScrollState()
     val loggedIn = BiliAccount.loggedIn
     val focusRequester = remember { FocusRequester() }
     val cancelReq = remember { FocusRequester() }
@@ -296,10 +301,12 @@ fun DanmakuSendDialog(
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (e.nativeKeyEvent.keyCode) {
                         NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
-                            // 输入框 DOWN 进第一个表情格(常驻排), 否则落取消; 表情排/按钮行 DOWN 落取消。
-                            val goEmote = focusTarget == 0 && orderedEmotes.isNotEmpty()
-                            if (goEmote) runCatching { emoteFocusReq().requestFocus() }
-                            else runCatching { cancelReq.requestFocus() }
+                            // 输入框 DOWN 进第一个表情格(常驻排); 表情排(4/5) DOWN 落发送键; 按钮行 DOWN 为边界不动。
+                            when (focusTarget) {
+                                0 -> if (orderedEmotes.isNotEmpty()) runCatching { emoteFocusReq().requestFocus() }
+                                4, 5 -> runCatching { sendReq.requestFocus() }
+                                else -> {}
+                            }
                             true
                         }
                         NativeKeyEvent.KEYCODE_DPAD_UP -> {
@@ -441,6 +448,8 @@ fun DanmakuSendDialog(
                 Box(
                         Modifier.weight(1f)
                             .widthIn(min = 260.dp)
+                            // 锁固定高: 内嵌表情位图高(22dp)略高于文字行高, 不锁高会在加表情后把框轻微撑高。
+                            .height(48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(Palette.Fill)
                             .border(1.dp, if (inputFocused) Palette.Focus else Palette.Hairline, RoundedCornerShape(12.dp))
@@ -465,17 +474,23 @@ fun DanmakuSendDialog(
                             }
                         }
                         val inlineContentMap: Map<String, InlineTextContent> = inlineEmotes.mapIndexed { i, emote ->
+                            val ratio = if (emote.width > 0 && emote.height > 0) emote.width.toFloat() / emote.height else 1f
+                            val emoteW = if (ratio > 0) 22.dp * ratio else 22.dp
+                            val phW = with(localDensity) { emoteW.toSp() }
+                            val phH = with(localDensity) { 22.dp.toSp() }
                             "emote_$i" to InlineTextContent(
-                                // 占位宽高对齐内嵌表情位图(22dp): 透明层占位符按此宽排版,
-                                // 可见层占位若更宽, 位图排完后光标会逐表情向左错位(压进上一个表情里)。
-                                placeholder = Placeholder(22.sp, 22.sp, PlaceholderVerticalAlign.Center),
+                                // 占位宽高严格对齐内嵌表情位图(22dp × 宽高比): 透明层占位符按此宽排版,
+                                // 可见层占位若与位图宽不一致, 位图排完后光标会逐表情向左错位(压进上一个表情里)。
+                                placeholder = Placeholder(phW, phH, PlaceholderVerticalAlign.Center),
                                 children = { EmoteThumb(emote, null, 22.dp) },
                             )
                         }.toMap()
                         BasicText(
                             text = annotated,
                             inlineContent = inlineContentMap,
-                            modifier = Modifier.fillMaxWidth(),
+                            maxLines = 1,
+                            modifier = Modifier.fillMaxWidth()
+                                .horizontalScroll(textScroll),
                             style = TextStyle(color = Palette.Label, fontSize = 17.sp, fontWeight = FontWeight.Medium),
                         )
                         BasicTextField(
@@ -490,6 +505,7 @@ fun DanmakuSendDialog(
                                 field = next
                             },
                             modifier = Modifier.fillMaxWidth()
+                                .horizontalScroll(textScroll)
                                 .focusRequester(focusRequester)
                                 .onFocusChanged {
                                     inputFocused = it.isFocused
@@ -554,7 +570,7 @@ fun DanmakuSendDialog(
                                 left = FocusRequester.Cancel
                                 right = emoteReqs.firstOrNull() ?: FocusRequester.Cancel
                                 up = focusRequester
-                                down = cancelReq
+                                down = sendReq
                             },
                         ) { state ->
                             val bg = if (state.focused) Palette.Focus else Palette.FillStrong
@@ -643,7 +659,7 @@ fun DanmakuSendDialog(
                                         left = prevReq
                                         right = nextReq
                                         up = focusRequester
-                                        down = cancelReq
+                                        down = sendReq
                                     },
                                 onKey = { k ->
                                     if (k.type != KeyEventType.KeyDown) false
