@@ -352,14 +352,16 @@ class DanmakuClient(
         if (meta != null) {
             for (ei in 0 until meta.length()) {
                 val holder = meta.opt(ei) as? JSONObject ?: continue
-                // 附加对象: emots 可能直接挂在元素上, 也可能包在 extra JSON 字符串里。
+                // 附加对象: emots(一类系统小黄脸表) 与 emoticon(二三类大表情对象) 都可能包在 extra JSON 字符串里。
                 var emotsObj = holder.optJSONObject("emots")
+                var emoticonObj = holder.optJSONObject("emoticon")
                 val extraStr = holder.optString("extra", "")
-                if (emotsObj == null && !extraStr.isNullOrBlank()) {
+                if (!extraStr.isNullOrBlank()) {
                     runCatching {
                         val ex = JSONObject(extraStr)
                         if (ex.optString("id_str", "").isNotBlank()) idStr = ex.optString("id_str", "")
-                        emotsObj = ex.optJSONObject("emots")
+                        if (emotsObj == null) emotsObj = ex.optJSONObject("emots")
+                        if (emoticonObj == null) emoticonObj = ex.optJSONObject("emoticon")
                     }
                 }
                 if (emotsObj != null) {
@@ -376,7 +378,18 @@ class DanmakuClient(
                         if (uniq.isNotBlank()) emotes[uniq] = em
                     }
                 }
-                // 大表情对象: 直接带 url 与 unique(official/room 大表情), 不包在 extra 字符串里。
+                // 二三类大表情对象(official/room): extra.emoticon, 字段 emoticon_unique/url/width/height/text。
+                if (emoticonObj != null) {
+                    val u = emoticonObj.optString("url", "")
+                    if (u.isNotBlank()) {
+                        val uniq = emoticonObj.optString("emoticon_unique", emoticonObj.optString("emotion_unique", ""))
+                        val trig = emoticonObj.optString("text", "")
+                        val em = Emote(httpsUrl(u), emoticonObj.optInt("width", 60), emoticonObj.optInt("height", 60), uniq, trig.ifBlank { uniq })
+                        if (uniq.isNotBlank()) emotes[uniq] = em
+                        if (trig.isNotBlank()) emotes[trig] = em
+                    }
+                }
+                // 大表情对象: 直接带 url 与 unique(official/room 大表情), 不包在 extra 字符串里(顶层兜底)。
                 val u = holder.optString("url", "")
                 if (u.isNotBlank()) {
                     val uniq = holder.optString("emoticon_unique", holder.optString("emotion_unique", ""))

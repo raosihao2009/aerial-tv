@@ -515,21 +515,51 @@ fun DanmakuSendDialog(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                // 气泡容器: 托住整排表情与最左切换钮。
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Palette.Fill)
+                        .padding(8.dp),
                 ) {
-                    // 当前分类表情格: 常驻一排, 横向滑动选择。
                     Row(
-                        Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                        Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
                     ) {
+                        // 最左分类切换钮: 纯图标, 循环 系统→通用→房间→系统。
+                        Pressable(
+                            onClick = { switchCategory() },
+                            focusRequester = switchReq,
+                            onFocusState = { f -> if (f) { focusTarget = 5; DiagLog.i("弹幕弹窗切换钮聚焦: category=$activeCategory") } },
+                            modifier = Modifier.focusProperties {
+                                left = FocusRequester.Cancel
+                                right = emoteReqs.firstOrNull() ?: FocusRequester.Cancel
+                                up = focusRequester
+                                down = cancelReq
+                            },
+                        ) { state ->
+                            val bg = if (state.focused) Palette.Focus else Palette.FillStronger
+                            val fg = if (state.focused) Palette.OnFocus else Palette.SecondaryLabel
+                            Box(
+                                Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(bg),
+                                contentAlignment = Alignment.Center,
+                            ) { SwitchArrowIcon(fg, 18.dp) }
+                        }
+                        // 当前分类表情格: 常驻一排, 横向滑动选择。
+                        Row(
+                            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                         orderedEmotes.forEachIndexed { i, e ->
                             val req = emoteReqs.getOrNull(i) ?: FocusRequester()
-                            val prevReq = if (i > 0) emoteReqs[i - 1] else focusRequester
-                            val nextReq = if (i < orderedEmotes.lastIndex) emoteReqs[i + 1] else switchReq
+                            val prevReq = if (i > 0) emoteReqs[i - 1] else switchReq
+                            val nextReq = if (i < orderedEmotes.lastIndex) emoteReqs[i + 1] else FocusRequester.Cancel
                             // 三类表情格统一尺寸(对齐系统小表情), 不再给二三类放大; 格子在横滑容器内,
                             // 焦点缩放会让首格左缘超出滚动边界被裁, 这里关掉缩放避免高亮左端截断。
                             val cellSize = 40.dp
@@ -572,43 +602,12 @@ fun DanmakuSendDialog(
                                     Modifier
                                         .size(cellSize)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(if (state.focused) Palette.Focus else Palette.Fill),
+                                        .background(if (state.focused) Palette.Focus else Palette.FillStronger),
                                     contentAlignment = Alignment.Center,
                                 ) { EmoteThumb(e, 28.dp) }
                             }
                         }
                     }
-                    // 最右分类切换钮: 循环 系统→通用→房间→系统。
-                    val switchLabel = emoteCategories.firstOrNull { it.first == activeCategory }?.second ?: activeCategory
-                    Pressable(
-                        onClick = { switchCategory() },
-                        focusRequester = switchReq,
-                        onFocusState = { f -> if (f) { focusTarget = 5; DiagLog.i("弹幕弹窗切换钮聚焦: category=$activeCategory") } },
-                        modifier = Modifier.focusProperties {
-                            left = emoteReqs.lastOrNull() ?: focusRequester
-                            up = focusRequester
-                            down = cancelReq
-                        },
-                    ) { state ->
-                        val bg = if (state.focused) Palette.Focus else Palette.Fill
-                        val fg = if (state.focused) Palette.OnFocus else Palette.SecondaryLabel
-                        Box(
-                            Modifier
-                                .height(40.dp)
-                                .widthIn(min = 88.dp)
-                                .padding(horizontal = 14.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(bg),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
-                            ) {
-                                SwitchArrowIcon(fg, 16.dp)
-                                androidx.compose.foundation.text.BasicText(switchLabel, style = Type.Caption.copy(color = fg))
-                            }
-                        }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
