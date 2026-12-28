@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,6 +46,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -55,8 +55,11 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
@@ -564,13 +567,42 @@ fun DanmakuSendDialog(
                                 }
                             }
                         }
-                        // 当前分类表情格: 常驻一排, 横向滑动选择。两端叠加渐变遮罩做渐隐(该固件上
-                        // DstIn 离屏蒙版不透出, 见经验记录), 贴边侧不渲染, 首末格完整。
+                        // 当前分类表情格: 常驻一排, 横滑选择; 锁 40dp 高, 避免层把整排撑高。
+                        // 渐隐对齐个性化壁纸: 画到自身离屏层, DstIn 两端把表情格擦到透明、露出背景,
+                        // 不叠加灰/黑色块; 贴边侧不画, 首末格完整。
                         Box(
-                            Modifier.weight(1f),
+                            Modifier.weight(1f).height(40.dp),
                         ) {
                             Row(
-                                Modifier.horizontalScroll(emoteScroll),
+                                Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(emoteScroll)
+                                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                    .drawWithContent {
+                                        drawContent()
+                                        val atStart = emoteScroll.value <= 1
+                                        val atEnd = emoteScroll.value >= emoteScroll.maxValue - 1
+                                        val fade = 26.dp.toPx()
+                                        val w = size.width.coerceAtLeast(1f)
+                                        if (w > fade * 2) {
+                                            if (!atStart) {
+                                                drawRect(
+                                                    brush = Brush.horizontalGradient(0f to Color.Transparent, fade / w to Color.Black),
+                                                    topLeft = Offset(0f, 0f),
+                                                    size = Size(fade, size.height),
+                                                    blendMode = BlendMode.DstIn,
+                                                )
+                                            }
+                                            if (!atEnd) {
+                                                drawRect(
+                                                    brush = Brush.horizontalGradient((1f - fade / w) to Color.Black, 1f to Color.Transparent),
+                                                    topLeft = Offset(w - fade, 0f),
+                                                    size = Size(fade, size.height),
+                                                    blendMode = BlendMode.DstIn,
+                                                )
+                                            }
+                                        }
+                                    },
                                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -626,23 +658,7 @@ fun DanmakuSendDialog(
                             }
                         }
                     }
-                    // 两端渐变遮罩做渐隐: 玻璃色→透明 / 透明→玻璃色; 不挂焦点/指针事件, 不拦点击与遥控。
-                    val atStart = emoteScroll.value <= 1
-                    val atEnd = emoteScroll.value >= emoteScroll.maxValue - 1
-                    val fadeW = 26.dp
-                    if (!atStart) {
-                        Box(
-                            Modifier.align(Alignment.CenterStart).fillMaxHeight().width(fadeW)
-                                .background(Brush.horizontalGradient(listOf(Palette.Glass.copy(alpha = 0.9f), Color.Transparent))),
-                        )
-                    }
-                    if (!atEnd) {
-                        Box(
-                            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(fadeW)
-                                .background(Brush.horizontalGradient(listOf(Color.Transparent, Palette.Glass.copy(alpha = 0.9f)))),
-                        )
-                    }
-                    }
+                }
                 }
                 }
                 Spacer(Modifier.height(16.dp))
