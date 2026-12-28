@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
@@ -126,6 +127,8 @@ fun DanmakuSendDialog(
     var imeAllowed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current.density
+    // 输入框按一行排满 40 个内嵌黄脸给宽: 单格 22dp ×40 + 输入框水平内边距 28 + 弹窗水平内边距 72; 屏宽做上限, 两边各留 32dp。
+    val dialogWdp = (40 * 22 + 28 + 72).coerceAtMost(LocalConfiguration.current.screenWidthDp - 64)
     val loggedIn = BiliAccount.loggedIn
     val focusRequester = remember { FocusRequester() }
     val cancelReq = remember { FocusRequester() }
@@ -190,7 +193,7 @@ fun DanmakuSendDialog(
     // 系统小表情插入光标处成内嵌位图; 通用/房间大表情仍直发, 不走这里。
     fun insertEmote(emote: Emote) {
         if (emote.label.isEmpty()) return
-        if (danmakuWeight(serializeText()) + 4 > DM_MAX_CHARS) { onToast("弹幕内容过长"); return }
+        if (danmakuWeight(serializeText()) + weightOfString(emote.label) > DM_MAX_CHARS) { onToast("弹幕内容过长"); return }
         val sel = field.selection
         val before = field.text.substring(0, sel.start)
         val slotIndex = before.count { it == emotePlaceholder }
@@ -389,11 +392,9 @@ fun DanmakuSendDialog(
         ) {
             Column(
                 Modifier
-                    // 宽度约束放最前: 先夹紧到 420dp 再交给点击/磨砂/内边距, 避免内部 fillMaxWidth 行在
-                    // loose 约束下把列顶宽; widthIn(max) 双保险。打点挂在 padding 之前, 报的是含内边距的真外框。
-                    // 420 内宽 348: 表情钮 44+间距 10 后输入框 294, 仍高于 260 下限。
-                    .width(420.dp)
-                    .widthIn(max = 420.dp)
+                    // 宽度约束放最前: 按一行 40 个黄脸所需宽夹紧, 避免内部 fillMaxWidth 行在 loose 约束下把列顶宽; widthIn(max) 双保险。
+                    .width(dialogWdp.dp)
+                    .widthIn(max = dialogWdp.dp)
                     .consumeTaps()
                     .liquidGlass(28.dp)
                     .onGloballyPositioned { c ->
@@ -445,6 +446,14 @@ fun DanmakuSendDialog(
                             .border(1.dp, if (inputFocused) Palette.Focus else Palette.Hairline, RoundedCornerShape(12.dp))
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                     ) {
+                        // 占位文字: 输入框为空时显示, 与手机端 placeholder 同款; 有内容后被可见层盖住。
+                        if (field.text.isEmpty()) {
+                            androidx.compose.foundation.text.BasicText(
+                                "发一条弹幕…",
+                                style = TextStyle(color = Palette.SecondaryLabel, fontSize = 17.sp),
+                                modifier = Modifier.align(Alignment.CenterStart),
+                            )
+                        }
                         // 可见层: 普通文字 + 内嵌表情位图; 透明文字层的占位符按序在这里替换成图。
                         val annotated = buildAnnotatedString {
                             var ei = 0
@@ -457,10 +466,10 @@ fun DanmakuSendDialog(
                         }
                         val inlineContentMap: Map<String, InlineTextContent> = inlineEmotes.mapIndexed { i, emote ->
                             "emote_$i" to InlineTextContent(
-                                // 占位宽对齐输入层全角字符宽(=字号 17.sp): 透明层占位符按全角宽排版,
+                                // 占位宽高对齐内嵌表情位图(22dp): 透明层占位符按此宽排版,
                                 // 可见层占位若更宽, 位图排完后光标会逐表情向左错位(压进上一个表情里)。
-                                placeholder = Placeholder(17.sp, 20.sp, PlaceholderVerticalAlign.Center),
-                                children = { EmoteThumb(emote, null, 18.dp) },
+                                placeholder = Placeholder(22.sp, 22.sp, PlaceholderVerticalAlign.Center),
+                                children = { EmoteThumb(emote, null, 22.dp) },
                             )
                         }.toMap()
                         BasicText(
@@ -475,7 +484,7 @@ fun DanmakuSendDialog(
                                 // 长度按加权口径(表情4/半角1/全角2)卡 80: 超长则不采纳这次输入, 维持旧文本与光标;
                                 // 占位符被删后同步回收对应表情。
                                 var next = v
-                                if (danmakuWeight(next.text) > DM_MAX_CHARS) next = field
+                                if (danmakuWeight(next.text, inlineEmotes) > DM_MAX_CHARS) next = field
                                 val phCount = next.text.count { it == emotePlaceholder }
                                 while (inlineEmotes.size > phCount) inlineEmotes.removeAt(inlineEmotes.size - 1)
                                 field = next
@@ -905,26 +914,27 @@ private fun dmFailText(code: Int, msg: String): String {
     return if (code != 0) "$base($code)" else base
 }
 
-/** 弹幕字符上限: 对齐 B 站口径, 一个表情占 4, 半角(字母/数字等 ASCII)占 1, 全角(汉字等)占 2。 */
+/** 弹幕字符上限: 对齐 B 站口径, 半角(字母/数字/括号等 ASCII)占 1, 全角(汉字等)占 2。 */
 private const val DM_MAX_CHARS = 80
 
+/** 字符串加权: 半角 ASCII 算 1、全角算 2; 触发词 [xxx] 不做固定占位, 按发送文本实长逐字符计。 */
+private fun weightOfString(s: String): Int =
+    s.sumOf { if (it.code < 128) 1 else 2 }
+
 /**
- * 弹幕加权长度: 内嵌表情占位符 [\uFFFC] 与回填后的触发词 [xxx] 各算 4; 其余字符半角 ASCII 算 1、全角算 2。
- * 与发送序列化后的文本同口径, 插入表情 / 发送前都按它校验, 不再按 String.length。
+ * 弹幕加权长度: 内嵌占位符 [\uFFFC] 按其对应表情触发词 label 实长计; 其余字符半角 ASCII 算 1、全角算 2。
+ * 与序列化回填后的发送文本同口径, 插入表情 / 输入中 / 发送前都按它校验, 不再按 String.length 或表情固定 4。
+ * @param emotes 与占位符次序一一对应的内嵌表情; 输入中校验传 inlineEmotes, 回填文本校验传空表。
  */
-private fun danmakuWeight(text: String): Int {
+private fun danmakuWeight(text: String, emotes: List<Emote> = emptyList()): Int {
     var w = 0
-    var i = 0
-    while (i < text.length) {
-        val ch = text[i]
-        when {
-            ch == '\uFFFC' -> { w += 4; i++ }
-            ch == '[' -> {
-                val close = text.indexOf(']', i)
-                if (close > i) { w += 4; i = close + 1 } else { w += 1; i++ }
-            }
-            ch.code < 128 -> { w += 1; i++ }
-            else -> { w += 2; i++ }
+    var ei = 0
+    for (ch in text) {
+        if (ch == '\uFFFC') {
+            w += weightOfString(emotes.getOrNull(ei)?.label ?: "")
+            ei++
+        } else {
+            w += if (ch.code < 128) 1 else 2
         }
     }
     return w
