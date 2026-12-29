@@ -1098,7 +1098,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1662;
+const PAGE_VER = 1663;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2849,6 +2849,15 @@ const Danmaku = {
   outside: 0,
   reconnectTimer: null,
   summaryTimer: null,
+  watchdog: null,
+  // 订阅降级看门狗口径对齐原生 DanmakuClient: 握手成功不等于订阅生效, 记录节点轮换/鉴权结果/在线人数/最近收包时间。
+  hosts: [],
+  hostIndex: 0,
+  rotateCount: 0,
+  connectedAt: 0,
+  authCode: -1,
+  lastOnline: 0,
+  lastRcvAt: 0,
   // connect 异步在途锁: 防止 healthCheck/重连/attach 并发触发两次握手, 建出两条 ws 导致同条弹幕双份上屏。
   connecting: false,
   // 连接序号: attach/detach/换房时递增, 旧 ws 在途消息与异步解压完成后据此丢弃, 不混入当前房。
@@ -2867,8 +2876,10 @@ const Danmaku = {
   },
   detach() {
     this.seq++;
-    this.closeWs(); this.clearHeartbeat(); this.clearReconnect(); this.clearSummary();
+    this.closeWs(); this.clearHeartbeat(); this.clearWatchdog(); this.clearReconnect(); this.clearSummary();
     this.seen.clear();
+    this.hosts = []; this.hostIndex = 0; this.rotateCount = 0;
+    this.authCode = -1; this.lastOnline = 0; this.connectedAt = 0; this.lastRcvAt = 0;
     if (this.layer) this.layer.innerHTML = '';
     this.layer = null; this.roomId = null; this.attachedUrl = null;
   },
@@ -2878,7 +2889,7 @@ const Danmaku = {
     this.restart();
   },
   restart() {
-    this.closeWs(); this.clearHeartbeat(); this.clearReconnect(); this.clearSummary();
+    this.closeWs(); this.clearHeartbeat(); this.clearWatchdog(); this.clearReconnect(); this.clearSummary();
     if (!this.enabled) return;
     this.connect();
   },
@@ -2891,7 +2902,9 @@ const Danmaku = {
     const inDom = this.layer ? this.layer.isConnected : false;
     const layerVisible = layer ? getComputedStyle(layer).visibility === 'visible' : false;
     const vidReady = video ? video.classList.contains('ready') : false;
-    reportFeDiag('dm-health', `enabled=${this.enabled} layer=${!!layer} conn=${wsSt} inDom=${inDom} on=${this.layer ? this.layer.children.length : 0} layerVis=${layerVisible} vidReady=${vidReady} url=${(this.attachedUrl || '').slice(0, 40)}`);
+    const age = this.connectedAt ? Date.now() - this.connectedAt : -1;
+    const silent = this.lastRcvAt ? Date.now() - this.lastRcvAt : -1;
+    reportFeDiag('dm-health', `enabled=${this.enabled} layer=${!!layer} conn=${wsSt} inDom=${inDom} on=${this.layer ? this.layer.children.length : 0} layerVis=${layerVisible} vidReady=${vidReady} online=${this.lastOnline} auth=${this.authCode} age=${age} silent=${silent} url=${(this.attachedUrl || '').slice(0, 40)}`);
     if (!this.enabled) return;
     if (layer && this.layer !== layer) { this.attach(this.attachedUrl, layer); return; }
     if (this.layer && !this.layer.isConnected) this.layer = null;
@@ -2920,22 +2933,23 @@ const Danmaku = {
       const info = await r.json();
       // 异步取凭据期间已 detach/换房: 旧 promise 不允许再挂 ws, 避免旧房消息画到新房。
       if (this.seq !== mySeq || this.attachedUrl !== rawUrl) return;
-      if (!info.ok) { reportFeDiag('dm-conn', 'ok=false room=' + this.roomId + ' bili=' + biliUrl + ' url=' + rawUrl.slice(0, 60)); return; }
+      if (!info.ok) { reportFeDiag('dm-conn', 'ok=false room=' + this.roomId + ' bili=' + biliUrl + ' url=' + rawUrl.slice(0, 60)); this.scheduleReconnect(); return; }
       if (info.room) this.roomId = info.room;
       this.uid = parseInt(info.uid, 10) || 0;
       this.buvid = info.buvid || '0';
       const hosts = info.hosts || [];
+      this.hosts = hosts;
       reportFeDiag('dm-conn', 'room=' + this.roomId + ' hosts=' + hosts.length + ' uid=' + this.uid + ' bili=' + biliUrl);
-      const h = hosts[0] || { host: 'broadcastlv.chat.bilibili.com', wssPort: 443 };
+      const h = hosts[this.hostIndex % hosts.length] || { host: 'broadcastlv.chat.bilibili.com', wssPort: 443 };
       const ws = new WebSocket('wss://' + h.host + ':' + h.wssPort + '/sub');
       ws.binaryType = 'arraybuffer';
       this.ws = ws;
       const self = this;
-      ws.onopen = function () { if (self.seq !== mySeq) return; reportFeDiag('dm-ws', 'open host=' + h.host); self.sendAuth(info.token); self.heartbeat = setInterval(function () { self.sendHeartbeat(); }, 30000); self.startSummary(); };
-      ws.onmessage = function (ev) { if (self.seq !== mySeq) return; self.msgBytes += (ev.data && ev.data.byteLength) || 0; self.onMessage(ev.data); };
-      ws.onclose = function () { if (self.seq !== mySeq) return; reportFeDiag('dm-ws', 'close bytes=' + self.msgBytes); self.clearHeartbeat(); self.scheduleReconnect(); };
-      ws.onerror = function () { if (self.seq !== mySeq) return; self.clearHeartbeat(); self.scheduleReconnect(); };
-    } catch (e) { reportFeDiag('dm-conn', 'ex=' + (e && e.message || e)); }
+      ws.onopen = function () { if (self.seq !== mySeq) return; reportFeDiag('dm-ws', 'open host=' + h.host); self.connectedAt = Date.now(); self.authCode = -1; self.lastOnline = 0; self.lastRcvAt = Date.now(); self.received = 0; self.added = 0; self.blockedCount = 0; self.dedup = 0; self.outside = 0; self.sendAuth(info.token); self.heartbeat = setInterval(function () { self.sendHeartbeat(); }, 30000); self.startSummary(); self.startWatchdog(); };
+      ws.onmessage = function (ev) { if (self.seq !== mySeq) return; self.msgBytes += (ev.data && ev.data.byteLength) || 0; self.lastRcvAt = Date.now(); self.onMessage(ev.data); };
+      ws.onclose = function () { if (self.seq !== mySeq) return; reportFeDiag('dm-ws', 'close bytes=' + self.msgBytes); self.clearHeartbeat(); self.clearWatchdog(); self.scheduleReconnect(); };
+      ws.onerror = function () { if (self.seq !== mySeq) return; self.clearHeartbeat(); self.clearWatchdog(); self.scheduleReconnect(); };
+    } catch (e) { reportFeDiag('dm-conn', 'ex=' + (e && e.message || e)); this.scheduleReconnect(); }
     finally { this.connecting = false; }
   },
   sendAuth(token) {
@@ -2945,6 +2959,7 @@ const Danmaku = {
   sendHeartbeat() { this.ws && this.ws.send(dmBuildFrame(2, 1, new Uint8Array(0))); },
   closeWs() { try { this.ws && this.ws.close(); } catch (e) {} this.ws = null; },
   clearHeartbeat() { if (this.heartbeat) { clearInterval(this.heartbeat); this.heartbeat = null; } },
+  clearWatchdog() { if (this.watchdog) { clearInterval(this.watchdog); this.watchdog = null; } },
   clearReconnect() { if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; } },
   clearSummary() { if (this.summaryTimer) { clearInterval(this.summaryTimer); this.summaryTimer = null; } },
   startSummary() {
@@ -2954,6 +2969,49 @@ const Danmaku = {
       if (this.seq !== mySeq) return;
       reportFeDiag('dm-summary', `收到=${this.received} 上屏=${this.added} 去重=${this.dedup} 屏蔽=${this.blockedCount} 越界=${this.outside} 在屏=${this.layer ? this.layer.children.length : 0}`);
     }, 5000);
+  },
+  // 订阅降级看门狗(对齐原生 DanmakuClient): 握手成功不等于订阅生效, 周期校验当前节点是否真在推流。
+  startWatchdog() {
+    this.clearWatchdog();
+    const mySeq = this.seq;
+    this.watchdog = setInterval(() => { if (this.seq === mySeq) this.evalSubscription(); }, 15000);
+  },
+  evalSubscription() {
+    if (!this.ws) return;
+    // 鉴权被拒(code 非 0)直接视为订阅失败, 换节点。
+    if (this.authCode !== -1 && this.authCode !== 0) {
+      reportFeDiag('dm-watchdog', 'auth-reject code=' + this.authCode + ' dm=' + this.received + ' online=' + this.lastOnline);
+      this.rotateReconnect(); return;
+    }
+    const elapsed = Date.now() - this.connectedAt;
+    const silent = Date.now() - this.lastRcvAt;
+    // 高人气房连上后长期零弹幕, 判定当前节点只推轻量在线人数流, 轮换节点; 冷清房本来就没弹幕, 不参与换节点, 避免把正常冷清房连断。
+    if (this.lastOnline >= 500 && elapsed >= 25000 && this.received === 0) {
+      const node = (this.hosts[this.hostIndex % this.hosts.length] || {}).host || 'fallback';
+      reportFeDiag('dm-watchdog', 'degrade online=' + this.lastOnline + ' elapsed=' + elapsed + ' node=' + node);
+      this.rotateReconnect(); return;
+    }
+    // 高人气房长时间收不到任何包(静默被踢/NAT 断连, 浏览器不触发 onclose), 判死重连。
+    if (this.lastOnline >= 500 && silent >= 60000) {
+      reportFeDiag('dm-watchdog', 'silent online=' + this.lastOnline + ' silent=' + silent);
+      this.rotateReconnect(); return;
+    }
+  },
+  // 关闭当前连接并轮换到下一节点重连; 一圈轮完不再自动换, 保持现状等断线重连。
+  rotateReconnect() {
+    if (this.connecting) return;
+    this.clearHeartbeat(); this.clearWatchdog(); this.clearReconnect();
+    this.closeWs();
+    this.rotateCount++;
+    const n = Math.max(1, this.hosts.length);
+    this.hostIndex = (this.hostIndex + 1) % n;
+    if (this.rotateCount > n) { this.rotateCount = 0; this.hostIndex = 0; }
+    const mySeq = this.seq;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.seq !== mySeq || !this.enabled) return;
+      this.connect();
+    }, 2000);
   },
   // 断线/报错 5s 后重连, 对齐原生端重连口径; 换房/ detach/关闭弹幕时 seq 翻转或 enabled=false, 重连自动放弃。
   scheduleReconnect() {
@@ -2977,6 +3035,14 @@ const Danmaku = {
       const op = dv.getUint32(off + 8);
       const body = bytes.slice(off + 16, off + len);
       if (op === 5) this.parseDanmu(body, ver);
+      else if (op === 8) {
+        // 鉴权回包: body JSON 的 code 非 0 即订阅被拒, 交给看门狗换节点。
+        try { const c = JSON.parse(dmBytesStr(body)).code; this.authCode = Number.isFinite(+c) ? +c : -1; } catch (e) { this.authCode = -1; }
+      }
+      else if (op === 3) {
+        // 心跳回包: body 前 4 字节大端 int = 当前在线人数, 作为看门狗判断冷清/高人气房的依据。
+        if (body.length >= 4) this.lastOnline = new DataView(body.buffer, body.byteOffset, 4).getUint32(0, false);
+      }
       off += len;
     }
   },
