@@ -560,7 +560,7 @@ private fun freeTrack(freeAt: LongArray, now: Long, releaseAt: Long, trackCount:
     }
     val best = if (idle >= 0) idle else busy
     freeAt[best] = releaseAt
-    if (slots == 2) freeAt[best + 1] = releaseAt
+    if (slots == 2 && best + 1 < trackCount) freeAt[best + 1] = releaseAt
     val reused = idle >= 0
     DiagLog.i("弹幕轨分配: ${if (reused) "空轨复用" else "满轨退回"}=$best slots=$slots 各轨ms=[${freeAt.joinToString(",") { (it / 1_000_000).toString() }}] nowMs=${now / 1_000_000}")
     return best

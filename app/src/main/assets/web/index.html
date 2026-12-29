@@ -3250,7 +3250,7 @@ const Danmaku = {
     }
     const best = idle >= 0 ? idle : busy;
     free[best] = releaseAt;
-    if (slots === 2) free[best + 1] = releaseAt;
+    if (slots === 2 && best + 1 < n) free[best + 1] = releaseAt;
     // 轨位打点: 看各轨相对 now 的剩余占用秒数, 判定同轨复用是否生效(短窗回填后旧轨应已归 0/过去)。
     const rel = free.map(x => x ? Math.round(((x - now) / 1000) * 10) / 10 + 's' : '0');
     reportFeDiag('dm-track', `mode=${mode} n=${n} slots=${slots} best=${best} reused=${idle >= 0} free=[${rel.join(',')}]`);
