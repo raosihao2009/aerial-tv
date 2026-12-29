@@ -634,11 +634,13 @@ fun DanmakuSendDialog(
                             val prevReq = if (i > 0) emoteReqs[i - 1] else switchReq
                             val nextReq = if (i < orderedEmotes.lastIndex) emoteReqs[i + 1] else FocusRequester.Cancel
                             // 系统黄脸保持正方小格; 通用/房间大表情多为长条, 格宽按位图宽高比自适应, 高度统一 40dp。
+                            // 接口常缺宽高, 先兜底正方, 位图解码后由 EmoteThumb 回写真实比再放宽。
                             // 焦点缩放会让首格左缘超出滚动边界被裁, 这里关掉缩放避免高亮左端截断。
                             val isSys = e.category == "system"
-                            val ratio = if (e.width > 0 && e.height > 0) e.width.toFloat() / e.height else 1f
+                            val apiRatio = if (e.width > 0 && e.height > 0) e.width.toFloat() / e.height else 1f
+                            var thumbRatio by remember(e.url) { mutableStateOf(apiRatio) }
                             val cellH = 40.dp
-                            val cellW = if (isSys) 40.dp else (40.dp * ratio).coerceIn(40.dp, 64.dp)
+                            val cellW = if (isSys) 40.dp else (40.dp * thumbRatio).coerceIn(40.dp, 64.dp)
                             // 与普通按钮同一套 Pressable: 同一套可聚焦节点/焦点树保留/持焦高亮/选中音效,
                             // 避免裸 Box 在部分固件上拿不到焦点、高亮不亮。
                             Pressable(
@@ -680,7 +682,7 @@ fun DanmakuSendDialog(
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(if (state.focused) Palette.Focus else Palette.Fill),
                                     contentAlignment = Alignment.Center,
-                                ) { EmoteThumb(e, roomId, 28.dp) }
+                                ) { EmoteThumb(e, roomId, 28.dp, onRatio = { thumbRatio = it }) }
                             }
                         }
                     }
@@ -911,10 +913,12 @@ private suspend fun loadThumb(emote: Emote, roomId: Long?, targetPx: Int): Image
 }
 
 @Composable
-private fun EmoteThumb(emote: Emote, roomId: Long?, sizeDp: androidx.compose.ui.unit.Dp = 30.dp) {
+private fun EmoteThumb(emote: Emote, roomId: Long?, sizeDp: androidx.compose.ui.unit.Dp = 30.dp, onRatio: (Float) -> Unit = {}) {
     var bmp by remember(emote.url, roomId) { mutableStateOf(cachedBmp(emote, roomId)) }
     LaunchedEffect(emote.url, roomId) {
         if (bmp == null) bmp = loadThumb(emote, roomId, 64)
+        // 接口常不带宽高: 位图解码后把真实宽高比回写给外层格宽, 长条大表情不再被兜底成正方。
+        bmp?.let { onRatio(it.width.toFloat() / it.height.coerceAtLeast(1)) }
     }
     val ratio = if (emote.width > 0 && emote.height > 0) emote.width.toFloat() / emote.height else 1f
     val wDp = if (ratio > 0) sizeDp * ratio else sizeDp

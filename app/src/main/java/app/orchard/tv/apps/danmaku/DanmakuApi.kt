@@ -140,11 +140,17 @@ object DanmakuApi {
         }
     }
 
+    /** 表情列表按房间号缓存: 同房间重开弹窗不再重复拉接口; system/official 全站固定, room 表情随房隔离不串。 */
+    private val emoticonCache = mutableMapOf<Long, List<Emote>>()
+
     /**
      * 拉取当前直播间可用表情列表(官方 + 房间表情), 扁平化供面板选择。
      * 未登录/风控失败返回空列表, 面板退化为纯文字输入。IO 调用, 勿在主线程跑。
      */
-    fun emoticons(roomId: Long): List<Emote> = runCatching {
+    fun emoticons(roomId: Long): List<Emote> =
+        emoticonCache[roomId] ?: fetchEmoticons(roomId).also { if (it.isNotEmpty()) emoticonCache[roomId] = it }
+
+    private fun fetchEmoticons(roomId: Long): List<Emote> = runCatching {
         val api = "https://api.live.bilibili.com/xlive/web-ucenter/v2/emoticon/GetEmoticons?platform=pc&room_id=$roomId"
         val c = getConnection(api, referer = "https://live.bilibili.com/$roomId")
         c.connectTimeout = 8_000; c.readTimeout = 8_000
@@ -173,8 +179,8 @@ object DanmakuApi {
                 DiagLog.i("表情raw: unique=[$unique] emotion_unique=[$emoUnique] emoji=[$emojiField] descript=[$descript]")
                 out += Emote(
                     url = httpsUrl(rawUrl),
-                    width = e.optInt("width", 60),
-                    height = e.optInt("height", 60),
+                    width = e.optInt("width", 0),
+                    height = e.optInt("height", 0),
                     unique = unique,
                     label = label,
                     category = emoticonCategory(unique),

@@ -67,6 +67,8 @@ private data class DmEntry(
     val bornAt: Long,
     val ttlMs: Long,
     val emotes: Map<String, Emote> = emptyMap(),
+    /** 第二类大表情(通用/房间): 占两轨避让, 选轨占连续双槽。 */
+    val bigEmote: Boolean = false,
 )
 
 /** 弹幕图文混排片段: 纯文本段 / 表情段。 */
@@ -166,17 +168,19 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                 seen[fp] = nowNano
             }
             if (isBlocked(msg.mode, msg.color, msg.text)) { blockedCount.longValue++; return@remember }
+            // 第二类大表情(通用/房间)占两轨: 滚动选轨按连续双槽避让; 固定条仍一条一轨。
+            val bigEmote = msg.emotes.values.any { it.category == "official" || it.category == "room" }
             val now = System.nanoTime()
             val track: Int
             val ttl: Long
             when {
-                msg.mode == 5 -> { track = freeTrack(topFreeAt, now, now + 5_000_000_000L, TOP_TRACKS); ttl = 5_000 }
-                msg.mode == 4 -> { track = freeTrack(bottomFreeAt, now, now + 5_000_000_000L, BOTTOM_TRACKS); ttl = 5_000 }
+                msg.mode == 5 -> { track = freeTrack(topFreeAt, now, now + 5_000_000_000L, TOP_TRACKS, 1); ttl = 5_000 }
+                msg.mode == 4 -> { track = freeTrack(bottomFreeAt, now, now + 5_000_000_000L, BOTTOM_TRACKS, 1); ttl = 5_000 }
                 // 滚动弹幕: 动画时长按横穿距离(容器宽+字宽)自适应; 兜底 ttl 留足长文字与卡顿余量,
                 // 不能比动画短, 否则滚到一半被定时清理掐掉。
                 else -> {
                     val dur = speedDuration(AerialSettings.danmakuSpeed)
-                    track = freeTrack(rollFreeAt, now, now + dur * 1_000_000L, rollTrackCountRef.intValue)
+                    track = freeTrack(rollFreeAt, now, now + dur * 1_000_000L, rollTrackCountRef.intValue, if (bigEmote) 2 else 1)
                     ttl = (dur * 2 + 2_000).toLong()
                 }
             }
@@ -184,7 +188,7 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                 DmEntry(
                     id = nextId.longValue++,
                     text = msg.text, color = msg.color, mode = msg.mode, fontSize = msg.fontSize,
-                    track = track, bornAt = now, ttlMs = ttl, emotes = msg.emotes,
+                    track = track, bornAt = now, ttlMs = ttl, emotes = msg.emotes, bigEmote = bigEmote,
                 )
             )
             addedCount.longValue++
@@ -348,7 +352,10 @@ private fun RollingDm(
         // 同轨错峰复用: 车头走过(字宽 + 安全间距)对应距离后即让出同轨, 短弹幕很快放回; 长字占整轨自然占满。
         val gapPx = 40f
         val lead = dur * (textW + gapPx) / (containerW + textW)
-        onTrackFree(track, System.nanoTime() + (lead * 1_000_000).toLong())
+        val freeAt = System.nanoTime() + (lead * 1_000_000).toLong()
+        onTrackFree(track, freeAt)
+        // 大表情占两轨: 邻轨一并锁到同一释放时刻, 避免小弹幕插进腾出的邻轨。
+        if (entry.bigEmote && track + 1 < rollTracks) onTrackFree(track + 1, freeAt)
         // 单次横穿: 从右屏外滚到左屏外, 结束即由条目清理移除; 不再循环重复(循环会被看成同一条刷两遍)。
         // 滚动弹幕统一右→左, 对齐 BT 主观感(不再按 mode=4 做反向)。
         anim.animateTo(1f, tween(dur, easing = LinearEasing))
@@ -537,20 +544,25 @@ private fun isBlocked(mode: Int, color: Long, text: String): Boolean {
  * 挑一条空闲轨道; 都忙就退回最早释放的那条。
  * 轨道占用到 [releaseAt](该轨最后一条出屏时刻) 才释放, 不再固定锁 9s:
  * 快档早释放避免误占, 慢档晚释放避免同轨两条叠压。
+ * [slots]=2 给大表情条目: 要连续两条都空闲, 选中后相邻轨一并锁到同一释放时刻。
  */
-private fun freeTrack(freeAt: LongArray, now: Long, releaseAt: Long, trackCount: Int): Int {
-    // 优先挑已释放的空闲轨(复用), 不在仍在屏的轨上叠压; 全部忙时才退回最早释放轨兜底。
-    var idle = -1; var idleFree = Long.MAX_VALUE
+private fun freeTrack(freeAt: LongArray, now: Long, releaseAt: Long, trackCount: Int, slots: Int = 1): Int {
+    // 空闲轨优先挑最靠上(轨号最小)的, 新弹幕从顶部往下贴顶铺满; 全部忙时才退回最早释放忙轨兜底。
+    var idle = -1
     var busy = 0; var busyFree = Long.MAX_VALUE
     for (i in 0 until trackCount) {
         val f = freeAt[i]
-        if (f <= now) { if (f < idleFree) { idleFree = f; idle = i } }
-        else if (f < busyFree) { busyFree = f; busy = i }
+        if (f <= now) {
+            if (slots == 2) {
+                if (idle < 0 && i + 1 < trackCount && freeAt[i + 1] <= now) idle = i
+            } else if (idle < 0) idle = i
+        } else if (f < busyFree) { busyFree = f; busy = i }
     }
     val best = if (idle >= 0) idle else busy
     freeAt[best] = releaseAt
+    if (slots == 2) freeAt[best + 1] = releaseAt
     val reused = idle >= 0
-    DiagLog.i("弹幕轨分配: ${if (reused) "空轨复用" else "满轨退回"}=$best 各轨ms=[${freeAt.joinToString(",") { (it / 1_000_000).toString() }}] nowMs=${now / 1_000_000}")
+    DiagLog.i("弹幕轨分配: ${if (reused) "空轨复用" else "满轨退回"}=$best slots=$slots 各轨ms=[${freeAt.joinToString(",") { (it / 1_000_000).toString() }}] nowMs=${now / 1_000_000}")
     return best
 }
 

@@ -1102,7 +1102,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1667;
+const PAGE_VER = 1668;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3176,16 +3176,20 @@ const Danmaku = {
     const baseFsPx = dmFontPx(25);
     const baseLineH = Math.max(baseFsPx, Math.round(baseFsPx * 1.3));
     const rollCount = Math.max(1, Math.min(10, Math.floor(availH / baseLineH)));
+    // 第二类大表情(通用/房间)占两轨: 选轨按连续双槽避让, 不与相邻轨小弹幕叠压。
+    const big = dmBigEmote(m);
+    const slots = big ? 2 : 1;
     // 固定弹幕(顶5/底4)每条占独立轨, 预留 4 槽; 不受分区影响。
     const n = m.mode === 5 || m.mode === 4 ? 4 : rollCount;
-    const track = this.freeTrack(m.mode, n);
+    const track = this.freeTrack(m.mode, n, slots);
     const rowH = baseLineH;
     const trackH = layer.clientHeight;
     const top = m.mode === 5 ? 10 + track * rowH
       : m.mode === 4 ? trackH - (track + 1) * rowH
       : track * rowH;
-    // 滚动槽位跨可用区底边(落在可用/不可用分区之间)整条不上屏; 固定弹幕不受分区限制。
-    if (m.mode !== 5 && m.mode !== 4 && top + rowH > availH + 0.5) { this.outside++; return; }
+    // 滚动槽位跨可用区底边(落在可用/不可用分区之间)整条不上屏; 大表情按两行高过滤; 固定弹幕不受分区限制。
+    const occupiedH = big ? rowH * 2 : rowH;
+    if (m.mode !== 5 && m.mode !== 4 && top + occupiedH > availH + 0.5) { this.outside++; return; }
     item.style.top = top + 'px';
     // 几何诊断: 固定弹幕每条都打(顶/底定位是否贴边), 滚动前 6 条对照轨号/行高/可用高, 区分"固定误归滚动轨"还是"定位偏移"。
     if (m.mode === 5 || m.mode === 4 || this.added <= 6) {
@@ -3212,6 +3216,8 @@ const Danmaku = {
       const gapPx = 40;
       const lead = dmDuration() * (w + gapPx) / (W + w);
       this.trackFree['roll'][track] = Date.now() + lead;
+      // 大表情占两轨: 相邻槽一并锁到同一释放时刻, 避免小弹幕插进腾出的邻轨。
+      if (big && track + 1 < n) this.trackFree['roll'][track + 1] = Date.now() + lead;
       // 滚动弹幕统一右→左, 对齐 BT 主观感(不再按 mode=4 做反向)。
       const kf = [{ transform: 'translateX(' + W + 'px)' }, { transform: 'translateX(' + (-w) + 'px)' }];
       const anim = item.animate(kf, { duration: dmDuration(), easing: 'linear' });
@@ -3220,7 +3226,7 @@ const Danmaku = {
       setTimeout(function () { item.remove(); }, 5000);
     }
   },
-  freeTrack(mode, count) {
+  freeTrack(mode, count, slots) {
     // 顶(5)/底(4)/滚动三条占用链各自独立分桶: 原先顶底都按 n=2 共用同一桶, 轨号互相串用,
     // 多条固定弹幕会叠到同一行或方向错位。对齐原生 topFree/bottomFree/rollFree 三套数组。
     const key = mode === 5 ? 'top' : mode === 4 ? 'bottom' : 'roll';
@@ -3231,18 +3237,23 @@ const Danmaku = {
     const fixed = mode === 5 || mode === 4;
     // 固定条停留 5s 出屏; 滚动先按整条横穿占位, measure 字宽后按领先窗回填(见 addDanmaku)。
     const releaseAt = now + (fixed ? 5000 : dmDuration());
-    // 优先挑已释放的空闲轨复用, 不在仍在屏的轨上叠压; 全部忙时才退回最早释放轨兜底。
-    let idle = -1, idleFree = Infinity, busy = 0, busyFree = Infinity;
+    // 空闲轨优先挑最靠上(轨号最小)的: 新弹幕从顶部往下贴顶铺满, 不优先回最早出屏的旧轨。
+    // 双槽(大表情)要连续两条都空闲; 全部忙时才退回最早释放的忙轨兜底。
+    let idle = -1, busy = 0, busyFree = Infinity;
     for (let i = 0; i < n; i++) {
       const f = free[i] || 0;
-      if (f <= now) { if (f < idleFree) { idleFree = f; idle = i; } }
-      else if (f < busyFree) { busyFree = f; busy = i; }
+      if (f <= now) {
+        if (slots === 2) {
+          if (idle < 0 && i + 1 < n && (free[i + 1] || 0) <= now) idle = i;
+        } else if (idle < 0) idle = i;
+      } else if (f < busyFree) { busyFree = f; busy = i; }
     }
     const best = idle >= 0 ? idle : busy;
     free[best] = releaseAt;
+    if (slots === 2) free[best + 1] = releaseAt;
     // 轨位打点: 看各轨相对 now 的剩余占用秒数, 判定同轨复用是否生效(短窗回填后旧轨应已归 0/过去)。
     const rel = free.map(x => x ? Math.round(((x - now) / 1000) * 10) / 10 + 's' : '0');
-    reportFeDiag('dm-track', `mode=${mode} n=${n} best=${best} reused=${idle >= 0} free=[${rel.join(',')}]`);
+    reportFeDiag('dm-track', `mode=${mode} n=${n} slots=${slots} best=${best} reused=${idle >= 0} free=[${rel.join(',')}]`);
     return best;
   },
   blocked(m) {
@@ -3282,6 +3293,15 @@ function dmFontPx(biliSize) {
 function dmOpacity() {
   const pct = dmPrefInt('danmakuOpacity', 80);
   return Math.max(0.2, Math.min(1, pct / 100));
+}
+// 本条是否第二类大表情(official 通用 / room 房间): 选轨按占两轨避让; 系统小黄脸(emoji_)不算。
+function dmBigEmote(m) {
+  const em = m.emotes || {};
+  for (const k in em) {
+    const u = em[k].unique || '';
+    if (u.indexOf('official_') === 0 || u.indexOf('room_') === 0) return true;
+  }
+  return false;
 }
 // 图文混排: 把弹幕文本按表情触发词切成文本节点 + 表情 img; 触发词按长度降序匹配, 避免短词先切吃掉长词。
 function appendDmSegments(item, m, fsPx) {
