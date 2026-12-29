@@ -659,9 +659,9 @@
   .live-stage .dm-emote-scroll.at-start { --mask-l: 0px; }
   .live-stage .dm-emote-scroll.at-end { --mask-r: 0px; }
   .live-stage .dm-emote-scroll::-webkit-scrollbar { display: none; }
-  .live-stage .dm-emote-scroll button { flex: none; height: 36px; border: 0; background: var(--fill-solid);
+  .live-stage .dm-emote-scroll button { flex: none; height: 36px; min-width: 36px; border: 0; background: var(--fill-solid);
     border-radius: 10px; display: flex; align-items: center; justify-content: center; padding: 4px; }
-  /* 系统黄脸保持正方小格; 通用/房间大表情多为长条, 气泡宽按位图宽高比自适应, 高度统一。 */
+  /* 系统黄脸保持正方小格; 通用/房间大表情多为长条, 气泡宽按位图宽高比自适应, 高度统一; 未加载前 min-width 兜住, 不留窄空气泡。 */
   .live-stage .dm-emote-scroll button.sq { width: 36px; }
   .live-stage .dm-emote-scroll button.wide { width: auto; padding: 4px 8px; }
   /* hover 仅给鼠标等可悬停设备: 触屏点击后浏览器会残留 hover 高亮, 不隔离会一直停在按下态。 */
@@ -1102,7 +1102,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1666;
+const PAGE_VER = 1667;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3240,6 +3240,9 @@ const Danmaku = {
     }
     const best = idle >= 0 ? idle : busy;
     free[best] = releaseAt;
+    // 轨位打点: 看各轨相对 now 的剩余占用秒数, 判定同轨复用是否生效(短窗回填后旧轨应已归 0/过去)。
+    const rel = free.map(x => x ? Math.round(((x - now) / 1000) * 10) / 10 + 's' : '0');
+    reportFeDiag('dm-track', `mode=${mode} n=${n} best=${best} reused=${idle >= 0} free=[${rel.join(',')}]`);
     return best;
   },
   blocked(m) {

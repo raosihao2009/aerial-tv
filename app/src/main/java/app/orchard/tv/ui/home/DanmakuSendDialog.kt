@@ -633,9 +633,12 @@ fun DanmakuSendDialog(
                             val req = emoteReqs.getOrNull(i) ?: FocusRequester()
                             val prevReq = if (i > 0) emoteReqs[i - 1] else switchReq
                             val nextReq = if (i < orderedEmotes.lastIndex) emoteReqs[i + 1] else FocusRequester.Cancel
-                            // 三类表情格统一尺寸(对齐系统小表情), 不再给二三类放大; 格子在横滑容器内,
+                            // 系统黄脸保持正方小格; 通用/房间大表情多为长条, 格宽按位图宽高比自适应, 高度统一 40dp。
                             // 焦点缩放会让首格左缘超出滚动边界被裁, 这里关掉缩放避免高亮左端截断。
-                            val cellSize = 40.dp
+                            val isSys = e.category == "system"
+                            val ratio = if (e.width > 0 && e.height > 0) e.width.toFloat() / e.height else 1f
+                            val cellH = 40.dp
+                            val cellW = if (isSys) 40.dp else (40.dp * ratio).coerceIn(40.dp, 64.dp)
                             // 与普通按钮同一套 Pressable: 同一套可聚焦节点/焦点树保留/持焦高亮/选中音效,
                             // 避免裸 Box 在部分固件上拿不到焦点、高亮不亮。
                             Pressable(
@@ -654,7 +657,7 @@ fun DanmakuSendDialog(
                                     }
                                 },
                                 modifier = Modifier
-                                    .size(cellSize)
+                                    .size(cellW, cellH)
                                     .focusProperties {
                                         left = prevReq
                                         right = nextReq
@@ -673,7 +676,7 @@ fun DanmakuSendDialog(
                             ) { state ->
                                 Box(
                                     Modifier
-                                        .size(cellSize)
+                                        .size(cellW, cellH)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(if (state.focused) Palette.Focus else Palette.Fill),
                                     contentAlignment = Alignment.Center,
