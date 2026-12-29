@@ -6,6 +6,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.app.UiModeManager
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
@@ -258,12 +260,24 @@ class MainActivity : ComponentActivity() {
         }
         super.onCreate(savedInstanceState)
         DiagLog.i("启动调试: super.onCreate 完成, savedInstanceState==null=${savedInstanceState == null}")
+        // TV 盒子保持横屏; 手机端(非 TV uiMode)锁竖屏, 不随重力旋转横屏。
+        applyOrientation()
         if (savedInstanceState == null && reopenAsHome()) {
             DiagLog.i("启动调试: reopenAsHome 返回 true, 提前结束")
             return
         }
         WhaleyBoot.turnOffPowerLight(this)
         startReal(savedInstanceState)
+    }
+
+    /** TV 盒子按 uiMode 判定保持横屏; 手机端锁竖屏, 不随重力旋转到横屏。 */
+    private fun applyOrientation() {
+        val uiMode = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+        val isTv = uiMode?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+        setRequestedOrientation(
+            if (isTv) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        )
     }
 
     /**

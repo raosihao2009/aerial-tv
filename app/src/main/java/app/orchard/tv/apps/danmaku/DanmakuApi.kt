@@ -195,13 +195,6 @@ object DanmakuApi {
         emptyList()
     }
 
-    /** 按 emoticon_unique 前缀归类: emoji_=系统小黄脸可混排; room_=房间专属; 其余=通用大表情, 两类大表情均直发。 */
-    private fun emoticonCategory(unique: String): String = when {
-        unique.startsWith("emoji_") -> "system"
-        unique.startsWith("room_") -> "room"
-        else -> "official"
-    }
-
     private fun getConnection(api: String, method: String = "GET", referer: String = "https://live.bilibili.com/"): HttpURLConnection {
         val c = URL(api).openConnection() as HttpURLConnection
         c.requestMethod = method

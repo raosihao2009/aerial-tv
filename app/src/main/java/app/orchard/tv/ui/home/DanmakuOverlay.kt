@@ -296,16 +296,17 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                 }
             }
         }
-        // 底部固定: 贴容器底, 独立轨不叠压, 从下至上排。
+        // 底部固定: 贴容器底, 独立轨不叠压; 槽位倒序映射(track0 落最底槽), 不被空槽顶到中部。
         Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
             for (t in 0 until BOTTOM_TRACKS) {
+                val slotTrack = BOTTOM_TRACKS - 1 - t
                 Box(
                     Modifier.fillMaxWidth().height(fixedRowDp).onGloballyPositioned { c ->
-                        DiagLog.i("弹幕底槽: track=$t 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height}")
+                        DiagLog.i("弹幕底槽: track=$slotTrack 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height}")
                     },
                     contentAlignment = Alignment.Center,
                 ) {
-                    bottomEntries.filter { it.track == t }.forEach { e ->
+                    bottomEntries.filter { it.track == slotTrack }.forEach { e ->
                         key(e.id) { FixedDm(e, trackTop = false, containerH = containerH) }
                     }
                 }
@@ -418,8 +419,9 @@ private suspend fun loadEmoteBitmap(url: String): ImageBitmap? = withContext(Dis
 
 @Composable
 private fun EmoteImage(emote: Emote, heightPx: Float, density: androidx.compose.ui.unit.Density) {
-    // 房间专属大表情: 高度取弹幕行高两倍; 系统/通用跟随行高。
-    val hPx = if (emote.category == "room") heightPx * 2f else heightPx
+    // 通用(official)/房间(room)大表情: 高度取弹幕行高两倍; 系统小黄脸(system)跟随行高。
+    val bigEmote = emote.category == "official" || emote.category == "room"
+    val hPx = if (bigEmote) heightPx * 2f else heightPx
     val sizeDp = with(density) { hPx.toDp() }
     val ratio = if (emote.width > 0 && emote.height > 0) emote.height.toFloat() / emote.width else 1f
     val wDp = if (emote.width > 0) sizeDp / ratio else sizeDp

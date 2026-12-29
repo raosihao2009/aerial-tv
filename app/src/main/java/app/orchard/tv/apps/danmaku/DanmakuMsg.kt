@@ -37,6 +37,14 @@ data class DanmakuMsg(
     val emotes: Map<String, Emote> = emptyMap(),
 )
 
+/** 按 emoticon_unique 前缀归类: emoji_=系统小黄脸可混排; room_=房间专属; 其余=通用大表情, 两类大表情均直发。 */
+fun emoticonCategory(unique: String?): String = when {
+    unique == null -> "official"
+    unique.startsWith("emoji_") -> "system"
+    unique.startsWith("room_") -> "room"
+    else -> "official"
+}
+
 /** 表情/封面图 URL 归一到 https: B 站 CDN 部分回包明文 http:// 或协议相对 //, 避免明文图被拦/裂图。 */
 fun httpsUrl(u: String?): String {
     if (u.isNullOrBlank()) return ""

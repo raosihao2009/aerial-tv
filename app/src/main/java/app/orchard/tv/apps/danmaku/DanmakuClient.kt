@@ -372,7 +372,7 @@ class DanmakuClient(
                         val eu = eo.optString("url", "")
                         if (eu.isBlank()) continue
                         val uniq = eo.optString("emotion_unique", eo.optString("emoticon_unique", ""))
-                        val em = Emote(httpsUrl(eu), eo.optInt("width", 60), eo.optInt("height", 60), uniq, k)
+                        val em = Emote(httpsUrl(eu), eo.optInt("width", 60), eo.optInt("height", 60), uniq, k, category = emoticonCategory(uniq))
                         emotes[k] = em
                         // 双索引: 回推文本是 unique(official_/room_) 时, 按触发词查不到, 补一条 unique 键兜底。
                         if (uniq.isNotBlank()) emotes[uniq] = em
@@ -384,7 +384,7 @@ class DanmakuClient(
                     if (u.isNotBlank()) {
                         val uniq = emoticonObj.optString("emoticon_unique", emoticonObj.optString("emotion_unique", ""))
                         val trig = emoticonObj.optString("text", "")
-                        val em = Emote(httpsUrl(u), emoticonObj.optInt("width", 60), emoticonObj.optInt("height", 60), uniq, trig.ifBlank { uniq })
+                        val em = Emote(httpsUrl(u), emoticonObj.optInt("width", 60), emoticonObj.optInt("height", 60), uniq, trig.ifBlank { uniq }, category = emoticonCategory(uniq))
                         if (uniq.isNotBlank()) emotes[uniq] = em
                         if (trig.isNotBlank()) emotes[trig] = em
                     }
@@ -394,7 +394,7 @@ class DanmakuClient(
                 val u = holder.optString("url", "")
                 if (u.isNotBlank()) {
                     val uniq = holder.optString("emoticon_unique", holder.optString("emotion_unique", ""))
-                    val em = Emote(httpsUrl(u), holder.optInt("width", 60), holder.optInt("height", 60), uniq, text.ifBlank { uniq })
+                    val em = Emote(httpsUrl(u), holder.optInt("width", 60), holder.optInt("height", 60), uniq, text.ifBlank { uniq }, category = emoticonCategory(uniq))
                     if (uniq.isNotBlank()) emotes[uniq] = em
                     if (text.isNotBlank()) emotes[text] = em
                 }
