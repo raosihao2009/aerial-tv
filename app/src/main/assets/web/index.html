@@ -667,10 +667,10 @@
   }
   .live-stage .dm-emote-scroll button:active { background: var(--sep); }
   .live-stage .dm-emote-scroll button img { max-width: 30px; max-height: 30px; object-fit: contain; }
-  /* 切换钮: 排最左, 纯文字分类名(黄脸/通用/房间表情), 蓝底白字, 宽度按文字自适应。 */
+  /* 切换钮: 排最左, 纯文字分类名(黄脸/通用/房间表情), 灰底中性灰字(与表情格同口径), 宽度按文字自适应。 */
   .live-stage .dm-emote-switch { flex: none; width: auto; min-width: 86px; height: 40px; padding: 0 14px; border: 0; border-radius: 10px;
-    background: var(--tint); color: #fff; display: flex; align-items: center; justify-content: center; }
-  .live-stage .dm-emote-switch:active { background: var(--tint); filter: brightness(.92); }
+    background: var(--fill-solid); color: var(--secondary); display: flex; align-items: center; justify-content: center; }
+  .live-stage .dm-emote-switch:active { background: var(--sep); }
   .live-stage .dm-emote-switch span { font-size: 13px; line-height: 1; white-space: nowrap; }
   /* 弹幕设置弹层: 每项一张气泡卡, 标题在上、滑块在下(左图标/中滑块/右参数); 静态弹幕用个性化分段按钮。 */
   /* 弹窗高度/卡缝/标题留白对齐儿童长辈弹窗: 矮一档(24vh), 卡片间 margin-top 10px, 标题 head 上留白 8px。 */
@@ -1098,7 +1098,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1663;
+const PAGE_VER = 1664;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2872,12 +2872,15 @@ const Danmaku = {
     this.attachedUrl = url;
     this.seq++;
     this.seen.clear();
+    this.trackFree = [];
     this.restart();
   },
   detach() {
     this.seq++;
     this.closeWs(); this.clearHeartbeat(); this.clearWatchdog(); this.clearReconnect(); this.clearSummary();
     this.seen.clear();
+    // 轨位占用表随旧房一并复位: 残留旧房未来释放时间会让新房首条被判到后部忙轨, 纵向漂到中间。
+    this.trackFree = [];
     this.hosts = []; this.hostIndex = 0; this.rotateCount = 0;
     this.authCode = -1; this.lastOnline = 0; this.connectedAt = 0; this.lastRcvAt = 0;
     if (this.layer) this.layer.innerHTML = '';
@@ -3192,6 +3195,12 @@ const Danmaku = {
       reportFeDiag('dm-geo', `mode=${m.mode} area=${areaPct} track=${track} n=${n} baseFs=${baseFsPx.toFixed(1)} rowH=${rowH.toFixed(1)} availH=${availH.toFixed(1)} top=${top.toFixed(1)} W=${W} H=${layer.clientHeight}${geom} | ${String(m.text).slice(0, 12)}`);
     }
     layer.appendChild(item);
+    // 条目级矩形取证: 对照期望 top 与实际盒顶/盒高, 区分"top 算错/基准祖先错位/条目在轨内被垂直居中"。
+    if (m.mode === 5 || m.mode === 4 || this.added <= 6) {
+      const ir = item.getBoundingClientRect();
+      const lr = layer.getBoundingClientRect();
+      reportFeDiag('dm-rect', `track=${track} expectTop=${top.toFixed(1)} itemTop=${ir.top.toFixed(1)} itemH=${ir.height.toFixed(1)} layerTop=${lr.top.toFixed(1)} layerH=${layer.clientHeight} | ${String(m.text).slice(0, 12)}`);
+    }
     if (m.mode !== 5 && m.mode !== 4) {
       const w = item.offsetWidth;
       // 同轨错峰复用: 前车车头走过(前车字宽 + 安全间距)对应的距离后, 后车即可同轨跟进,
