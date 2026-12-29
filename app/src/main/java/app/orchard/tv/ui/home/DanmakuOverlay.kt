@@ -394,7 +394,7 @@ private fun RollingDm(
                 splitDmText(entry.text, entry.emotes).forEach { seg ->
                     when (seg) {
                         is DmSegment.TextSeg -> BasicText(seg.text, style = textStyle, softWrap = false)
-                        is DmSegment.EmoteSeg -> EmoteImage(seg.emote, trackHpx, density)
+                        is DmSegment.EmoteSeg -> EmoteImage(seg.emote, fontSize, trackHpx, density)
                     }
                 }
             }
@@ -418,10 +418,10 @@ private suspend fun loadEmoteBitmap(url: String): ImageBitmap? = withContext(Dis
 }
 
 @Composable
-private fun EmoteImage(emote: Emote, heightPx: Float, density: androidx.compose.ui.unit.Density) {
-    // 通用(official)/房间(room)大表情: 高度取弹幕行高两倍; 系统小黄脸(system)跟随行高。
+private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: androidx.compose.ui.unit.Density) {
+    // 通用(official)/房间(room)大表情: 高度取字号两倍(对齐 H5); 系统小黄脸(system)跟随行盒(1.3 字号)。
     val bigEmote = emote.category == "official" || emote.category == "room"
-    val hPx = if (bigEmote) heightPx * 2f else heightPx
+    val hPx = if (bigEmote) fontPx * 2f else lineHpx
     val sizeDp = with(density) { hPx.toDp() }
     val ratio = if (emote.width > 0 && emote.height > 0) emote.height.toFloat() / emote.width else 1f
     val wDp = if (emote.width > 0) sizeDp / ratio else sizeDp
@@ -474,7 +474,7 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, containerH: Float) {
             splitDmText(entry.text, entry.emotes).forEach { seg ->
                 when (seg) {
                     is DmSegment.TextSeg -> BasicText(seg.text, style = textStyle, softWrap = false)
-                    is DmSegment.EmoteSeg -> EmoteImage(seg.emote, rowH, density)
+                    is DmSegment.EmoteSeg -> EmoteImage(seg.emote, fontSize, rowH, density)
                 }
             }
         }
