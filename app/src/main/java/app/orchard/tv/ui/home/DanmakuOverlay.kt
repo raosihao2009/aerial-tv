@@ -194,6 +194,8 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
     DisposableEffect(roomId, AerialSettings.danmakuOn, active) {
         clientRef.value?.stop(); clientRef.value = null
         entries.clear()
+        // 轨位占用表随旧房一并复位: 残留旧房未来释放时间会让新房首条被判到后部忙轨, 纵向漂到中部。
+        rollFreeAt.fill(0); topFreeAt.fill(0); bottomFreeAt.fill(0)
         var client: DanmakuClient? = null
         if (AerialSettings.danmakuOn && roomId != null && active) {
             val rid = roomId
