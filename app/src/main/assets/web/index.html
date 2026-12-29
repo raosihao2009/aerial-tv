@@ -659,19 +659,23 @@
   .live-stage .dm-emote-scroll.at-start { --mask-l: 0px; }
   .live-stage .dm-emote-scroll.at-end { --mask-r: 0px; }
   .live-stage .dm-emote-scroll::-webkit-scrollbar { display: none; }
-  .live-stage .dm-emote-scroll button { flex: none; width: 40px; height: 40px; border: 0; background: var(--fill-solid);
+  .live-stage .dm-emote-scroll button { flex: none; height: 36px; border: 0; background: var(--fill-solid);
     border-radius: 10px; display: flex; align-items: center; justify-content: center; padding: 4px; }
+  /* 系统黄脸保持正方小格; 通用/房间大表情多为长条, 气泡宽按位图宽高比自适应, 高度统一。 */
+  .live-stage .dm-emote-scroll button.sq { width: 36px; }
+  .live-stage .dm-emote-scroll button.wide { width: auto; padding: 4px 8px; }
   /* hover 仅给鼠标等可悬停设备: 触屏点击后浏览器会残留 hover 高亮, 不隔离会一直停在按下态。 */
   @media (hover: hover) {
     .live-stage .dm-emote-scroll button:hover { background: var(--sep); }
   }
   .live-stage .dm-emote-scroll button:active { background: var(--sep); }
-  .live-stage .dm-emote-scroll button img { max-width: 30px; max-height: 30px; object-fit: contain; }
-  /* 切换钮: 排最左, 纯文字分类名(黄脸/通用/房间表情), 灰底中性灰字(与表情格同口径), 宽度按文字自适应。 */
-  .live-stage .dm-emote-switch { flex: none; width: auto; min-width: 86px; height: 40px; padding: 0 14px; border: 0; border-radius: 10px;
-    background: var(--fill-solid); color: var(--secondary); display: flex; align-items: center; justify-content: center; }
-  .live-stage .dm-emote-switch:active { background: var(--sep); }
-  .live-stage .dm-emote-switch span { font-size: 13px; line-height: 1; white-space: nowrap; }
+  .live-stage .dm-emote-scroll button img { max-width: 26px; max-height: 26px; object-fit: contain; }
+  .live-stage .dm-emote-scroll button.wide img { height: 26px; width: auto; max-width: 56px; }
+  /* 切换钮: 排最左, 分类入口用卡片底 + 主题色字 + 细描边, 与灰底表情格区分; 宽度按文字自适应尽量收窄, 给右侧横滑表情腾出一整格。 */
+  .live-stage .dm-emote-switch { flex: none; width: auto; height: 36px; padding: 0 9px; border: 1px solid var(--sep); border-radius: 10px;
+    background: var(--card); color: var(--tint); display: flex; align-items: center; justify-content: center; }
+  .live-stage .dm-emote-switch:active { background: var(--fill); }
+  .live-stage .dm-emote-switch span { font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; }
   /* 弹幕设置弹层: 每项一张气泡卡, 标题在上、滑块在下(左图标/中滑块/右参数); 静态弹幕用个性化分段按钮。 */
   /* 弹窗高度/卡缝/标题留白对齐儿童长辈弹窗: 矮一档(24vh), 卡片间 margin-top 10px, 标题 head 上留白 8px。 */
   .sheet.dm-sheet { max-height: calc(100% - 24vh); padding-top: 0; }
@@ -1098,7 +1102,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1665;
+const PAGE_VER = 1666;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -4908,7 +4912,9 @@ function renderLive() {
     const renderEmoteGrid = () => {
       dmEmoteScroll.innerHTML = '';
       emoteList.filter(e => (e.category || 'official') === activeTab).forEach(e => {
+        const sys = (e.category || 'official') === 'system';
         const b = el('button'); b.type = 'button'; b.title = e.label || '';
+        b.className = sys ? 'sq' : 'wide';
         // mousedown 不转移焦点: 弹着输入法时点表情, 焦点留在输入框, 不收起键盘。
         b.addEventListener('mousedown', ev => ev.preventDefault());
         const im = document.createElement('img'); im.src = emoteImgUrl(e.url); im.alt = e.label || ''; im.draggable = false;
@@ -4916,7 +4922,7 @@ function renderLive() {
         b.appendChild(im);
         b.onclick = () => {
           b.blur();
-          if ((e.category || 'official') === 'system') insertEmote(e); else sendEmote(e);
+          if (sys) insertEmote(e); else sendEmote(e);
         };
         dmEmoteScroll.appendChild(b);
       });
