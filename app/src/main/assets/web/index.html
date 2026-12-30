@@ -1077,11 +1077,6 @@
         <button class="pact" id="diagBtn" data-i18n="diag_show"></button>
         <button class="pact" id="logBtn" data-i18n="diag_export"></button>
       </div>
-      <pre class="diag" id="diag" hidden></pre>
-      <div class="row" id="diagActions" hidden>
-        <button class="pact" id="diagCopy" data-i18n="diag_copy"></button>
-        <button class="pact" id="diagDownload" data-i18n="diag_github"></button>
-      </div>
     </div>
   </div>
 </section>
@@ -1533,10 +1528,10 @@ const TEXTS = {
   "添加照片",
   "反馈问题",
   "有问题或想让 Aerial 适配这台电视：把下面的诊断信息贴上或下载即可。只含机型、系统版本与最近 24 小时日志。",
-  "显示诊断信息",
+  "下载诊断信息",
   "复制",
   "下载",
-  "显示日志文件",
+  "下载日志文件",
   "播放 Apple TV 航拍影片，画面会标出所在的地点。",
   "轮播每日精选和你的照片。",
   "大号时钟，配合当前壁纸。",
@@ -1690,10 +1685,10 @@ const TEXTS = {
   "Add Photos",
   "Report a Problem",
   "Something is wrong with Aerial on this TV, or you want it supported: attach the diagnostics below to your report. They hold the model, the system version and the last 24 hours of the log — no accounts, Wi-Fi names or photos.",
-  "Show Diagnostics",
+  "Download Diagnostics",
   "Copy",
   "Download",
-  "Show log file",
+  "Download log file",
   "Plays Apple TV’s aerial films, with the place named on screen.",
   "Cycles through the daily photos and yours.",
   "A big clock over the current wallpaper.",
@@ -3924,8 +3919,10 @@ function restoreDiag() {
 /* 弹窗打开/动画期间隐藏十几 MB 的日志大文本, 避免改 body overflow 时整页重排重绘导致弹窗迟出。 */
 function hideDiagWhileOpen() {
   const diagEl = $('#diag'), actEl = $('#diagActions');
-  if (!dlSheet.hid) { dlSheet.diagWas = diagEl.hidden; dlSheet.actWas = actEl.hidden; }
-  diagEl.hidden = true; actEl.hidden = true;
+  if (!diagEl && !actEl) return;
+  if (!dlSheet.hid) { dlSheet.diagWas = diagEl && diagEl.hidden; dlSheet.actWas = actEl && actEl.hidden; }
+  if (diagEl) diagEl.hidden = true;
+  if (actEl) actEl.hidden = true;
   dlSheet.hid = true;
 }
 
@@ -7486,26 +7483,9 @@ $('#iconFile').onchange = async e => {
   } catch (err) { toast(t('toast_send_fail')); }
 };
 
-/* More tab: diagnostics. */
-// 显示日志文件: 只把最近 24 小时的日志拉到页面里显示, 不弹下载框 —— 想存到手机上走下面的「下载」。
-$('#logBtn').onclick = async () => {
-  const b = $('#logBtn');
-  const baseLabel = t('diag_export');
-  b.disabled = true; b.textContent = t('diag_collecting');
-  try {
-    const r = await fetch(base + 'api/log', { cache: 'no-store' });
-    if (!r.ok) throw new Error(r.status);
-    const text = await r.text();
-    diagFullText = text;
-    $('#diag').textContent = diagPreview(text);
-    $('#diag').hidden = false; $('#diagActions').hidden = false;
-    shown = 'api/log';
-    const bytes = new TextEncoder().encode(text).length;
-    b.textContent = baseLabel + ' · ' + formatBytes(bytes);
-  } catch (e) {
-    b.textContent = baseLabel;
-    toast(t('toast_diag_fail'));
-  } finally { b.disabled = false; }
+/* More tab: 日志文件 —— 直接走附件下载, 不在页面内拉全文预览(几十 MB 解码会卡住低端机)。 */
+$('#logBtn').onclick = () => {
+  triggerDownload(base + 'api/log?download=1', 'aerial-log.txt');
 };
 /* More tab: backup. 浏览器要等电视那头把 zip 打完、回了响应头, 才肯弹下载框; 这段十几秒里
    下载框会先冒出来再干等, 看着就像卡死。所以先在这一页把打包跑起来, 全程显示用时, 打完之后
@@ -7640,58 +7620,27 @@ $('#restoreFile').onchange = async e => {
   b.disabled = false; b.textContent = t('backup_import');
 };
 $('#diagBtn').onclick = async () => {
-  const b = $('#diagBtn'); b.disabled = true; b.textContent = t('diag_collecting');
+  // 先把壳链路快照回传后端, 诊断报告才带壳状态; 随后直接附件下载, 不在页面内拉全文预览。
   try {
-    const r = await fetch(base + 'api/diagnostics');
-    if (!r.ok) throw new Error(r.status);
-    let diagText = await r.text();
     let hookText = '';
-    try {
-      const feHead = '--- diag hook ---\nFE diag-hook=ok PAGE_VER=' + PAGE_VER;
-      const androidType = typeof window.Android;
-      const barType = (window.Android && typeof Android.barDiag === 'function') ? 'function' : 'undefined';
-      let shell = 'n/a';
-      try { if (window.Android && typeof Android.shellVer === 'function') shell = Android.shellVer(); } catch (e2) { shell = 'err:' + e2; }
-      hookText = feHead + '\nAndroid=' + androidType + ' barDiag=' + barType + ' shellVer=' + shell + '\n';
-      if (window.Android && typeof Android.barDiag === 'function') hookText += Android.barDiag();
-      if (touchTrace.length) hookText += '--- touch trace ---\n' + touchTrace.join('\n') + '\n';
-      if (sheetTrace.length) hookText += '--- sheet trace ---\n' + sheetTrace.join('\n') + '\n';
-      if (navTrace.length) hookText += '--- nav trace ---\n' + navTrace.join('\n') + '\n';
-      if (liveTrace.length) hookText += '--- live trace ---\n' + liveTrace.join('\n') + '\n';
-      diagText += '\n' + hookText;
-      // 回传落后端快照, 下载/后端汇总的 diagnostics 报告也能带上壳链路状态。
-      fetch(base + 'api/diag-hook', { method: 'POST', body: hookText }).catch(() => {});
-    } catch (e) {}
-    diagFullText = diagText;
-    $('#diag').textContent = diagPreview(diagText);
-    $('#diag').hidden = false; $('#diagActions').hidden = false;
-    shown = 'api/diagnostics';
-    // 两个按钮始终显示: 只展开诊断区, 不隐藏诊断按钮本身(导出按钮也在同一卡片里)。
-    b.textContent = t('diag_show');
-    // Bring the Copy button out from under the tab bar.
-    // (Safari ignores scroll-margin in scrollIntoView, so measured by hand.)
-    const over = $('#diagActions').getBoundingClientRect().bottom - (innerHeight - $('nav').offsetHeight - 16);
-    if (over > 0) setScrollY(scrollY() + over);
-  } catch (e) { toast(t('toast_diag_fail')); b.textContent = t('diag_show'); }
-  b.disabled = false;
+    const feHead = '--- diag hook ---\nFE diag-hook=ok PAGE_VER=' + PAGE_VER;
+    const androidType = typeof window.Android;
+    const barType = (window.Android && typeof Android.barDiag === 'function') ? 'function' : 'undefined';
+    let shell = 'n/a';
+    try { if (window.Android && typeof Android.shellVer === 'function') shell = Android.shellVer(); } catch (e2) { shell = 'err:' + e2; }
+    hookText = feHead + '\nAndroid=' + androidType + ' barDiag=' + barType + ' shellVer=' + shell + '\n';
+    if (window.Android && typeof Android.barDiag === 'function') hookText += Android.barDiag();
+    if (touchTrace.length) hookText += '--- touch trace ---\n' + touchTrace.join('\n') + '\n';
+    if (sheetTrace.length) hookText += '--- sheet trace ---\n' + sheetTrace.join('\n') + '\n';
+    if (navTrace.length) hookText += '--- nav trace ---\n' + navTrace.join('\n') + '\n';
+    if (liveTrace.length) hookText += '--- live trace ---\n' + liveTrace.join('\n') + '\n';
+    fetch(base + 'api/diag-hook', { method: 'POST', body: hookText }).catch(() => {});
+  } catch (e) {}
+  triggerDownload(base + 'api/diagnostics?download=1', 'aerial-diag.txt');
 };
 // The page is plain HTTP on the LAN, where browsers offer no navigator.clipboard. So the text is
 // copied from a field off screen: 16px so iOS does not zoom, and the scroll put back after, since
 // focusing it can still move the page.
-$('#diagCopy').onclick = () => toast(t(copyDiag() ? 'toast_copied' : 'toast_copy_manual'));
-// 下载: 只下刚才那份 —— 先点了「显示日志文件」就下日志, 先点了「显示诊断信息」就下诊断。
-// 这份状态由两个"显示"按钮各自记下(shown), download=1 让电视那头回成附件。
-let shown = 'api/diagnostics';
-// 完整诊断文本留在 JS 变量供复制/下载; <pre> 预览只挂截断片段, 避免几十 MB 文本一次性挂载排版卡住主线程滑动。
-let diagFullText = '';
-function diagPreview(text) {
-  const MAX = 32000;
-  return text.length > MAX ? text.slice(0, MAX) + '\n\n……（日志过长，已截断预览；完整内容以复制/下载为准，共 ' + text.length + ' 字符）' : text;
-}
-$('#diagDownload').onclick = () => {
-  const url = base + shown + (shown.indexOf('?') < 0 ? '?' : '&') + 'download=1';
-  triggerDownload(url, shown === 'api/log' ? 'aerial-log.txt' : 'aerial-diag.txt');
-};
 /* 把一段文字塞进剪贴板: 页面在局域网 http 上, navigator.clipboard 用不了, 只能靠一个屏幕外的输入框。 */
 function copyText(text) {
   const y = scrollY();
@@ -7708,26 +7657,6 @@ function copyText(text) {
   return ok;
 }
 
-function copyDiag() {
-  // 完整文本留在 diagFullText(预览已截断); 变量为空(旧路径)时再回退 DOM 文本。
-  const text = diagFullText || $('#diag').textContent, y = scrollY();
-  const tmp = document.createElement('textarea');
-  tmp.value = text; tmp.setAttribute('aria-hidden', 'true');
-  tmp.style.cssText = 'position:fixed;top:0;left:-9999px;width:1px;height:1px;opacity:0;font-size:16px';
-  document.body.appendChild(tmp);
-  let ok = false;
-  try {
-    tmp.focus({ preventScroll: true }); tmp.select(); tmp.setSelectionRange(0, text.length);
-    ok = document.execCommand('copy');
-  } catch (e) {}
-  tmp.remove(); setScrollY(y);
-  if (!ok) {
-    // Select the text in the box so the system's Copy is one tap away.
-    const sel = window.getSelection(); sel.removeAllRanges();
-    const range = document.createRange(); range.selectNodeContents($('#diag')); sel.addRange(range);
-  }
-  return ok;
-}
 
 /*
  * The Home Screen tab: the TV's tiles in a grid as on the TV, dragged into place. A tap on a tile
