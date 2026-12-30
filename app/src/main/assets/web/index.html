@@ -631,7 +631,7 @@
   /* 封面/垫图占位态不叠弹幕: 只有首帧就绪(video.ready)后弹幕层才可见。 */
   .live-stage .stage-video.ready ~ .dm-layer { visibility: visible; }
   .live-stage .dm-item { position: absolute; left: 0; white-space: nowrap; font-weight: 500; line-height: 1.3;
-    text-shadow: 0.5px 0 0 #000, -0.5px 0 0 #000, 0 0.5px 0 #000, 0 -0.5px 0 #000; will-change: transform; }
+    text-shadow: 1px 1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, -1px -1px 0 #000, 1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000; will-change: transform; }
   .live-stage .dm-item.dm-top, .live-stage .dm-item.dm-bottom { left: 0; right: 0; width: 100%; text-align: center; }
   .live-stage .dm-item .dm-emote { display: inline-block; vertical-align: middle; margin: 0 1px;
     object-fit: contain; pointer-events: none; user-select: none; -webkit-user-drag: none; }
@@ -1104,7 +1104,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1678;
+const PAGE_VER = 1679;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -1464,6 +1464,9 @@ function triggerDownload(url, name) {
   sheetLog('dl-click', url);
   // 同壳 uptime 时钟打一条点击时刻, 与 onDownloadStart enter 对齐, 量 WebView 等响应头段。
   try { if (window.Android && typeof Android.dlMark === 'function') Android.dlMark('h5-click'); } catch (_) {}
+  // 点下载后先在本地立刻弹"准备中"等待窗, 盖住 WebView 等附件响应头的 1-2 秒空窗期;
+  // onDownloadStart 回到 __aerialConfirmDownload 后, 再把这张等待窗换成正式确认窗。
+  openPendingSheet(name);
   const a = document.createElement('a');
   a.href = url; if (name) a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
@@ -3754,7 +3757,7 @@ function applyBarDim(on) {
 function openSheet(build, cls) {
   const body = $('#sheetBody');
   // 仅在确有上层弹层显示时才压栈; 刚关闭旧层紧接着开新层(串行切换)不压, 否则旧层会被误存后又弹回来。
-  if (!sheet.hidden && !sheet.closing) { sheetStack.push({ nodes: [...body.childNodes], cls: sheet.querySelector('.sheet').className }); sheetLog('open-push', 'stack=' + sheetStack.length); }
+  if (!sheet.hidden && !sheet.closing && !dlSheet.pending) { sheetStack.push({ nodes: [...body.childNodes], cls: sheet.querySelector('.sheet').className }); sheetLog('open-push', 'stack=' + sheetStack.length); }
   sheet.closing = false;
   body.replaceChildren();
   try { build(body); } catch (err) { console.error('sheet build failed:', err); sheetLog('open-error', String(err && err.message || err).slice(0, 40)); toast(t('toast_set_fail')); }
@@ -3872,7 +3875,7 @@ function confirmSheet(message, okLabel, danger) {
 }
 
 /* 下载确认弹窗: 确认后不关闭, 下载按钮进入下载中态; 进度由壳 __aerialDownloadProgress 回推, 结束 __aerialDownloadDone 关闭。 */
-const dlSheet = { okB: null, pathB: null, sub: null, busy: false, got: false, timer: 0, diagWas: false, actWas: false, hid: false };
+const dlSheet = { okB: null, pathB: null, sub: null, busy: false, got: false, timer: 0, diagWas: false, actWas: false, hid: false, pending: false, pendingName: '' };
 /* 本次会话已选的自定义下载目录: uri/label, 由壳 __aerialDownloadDirPicked 回填; 空表示用系统下载目录。 */
 const lastDir = { uri: "", label: "" };
 
@@ -3891,6 +3894,38 @@ function restoreDiag() {
   const d = $('#diag'), a = $('#diagActions');
   if (d) d.hidden = dlSheet.diagWas;
   if (a) a.hidden = dlSheet.actWas;
+}
+
+/* 弹窗打开/动画期间隐藏十几 MB 的日志大文本, 避免改 body overflow 时整页重排重绘导致弹窗迟出。 */
+function hideDiagWhileOpen() {
+  const diagEl = $('#diag'), actEl = $('#diagActions');
+  if (!dlSheet.hid) { dlSheet.diagWas = diagEl.hidden; dlSheet.actWas = actEl.hidden; }
+  diagEl.hidden = true; actEl.hidden = true;
+  dlSheet.hid = true;
+}
+
+/* 点下载后立刻弹出的本地等待窗: 盖住 WebView 等附件响应头的 1-2 秒空窗期, 不再让用户干等;
+   正式确认窗由 onDownloadStart 回到 __aerialConfirmDownload 时复用同一张弹窗替换。 */
+function openPendingSheet(name) {
+  dlSheet.pending = true; dlSheet.busy = false; dlSheet.got = false;
+  dlSheet.okB = null; dlSheet.pathB = null; dlSheet.cancel = null;
+  clearTimeout(dlSheet.timer);
+  hideDiagWhileOpen();
+  dlSheet.pendingName = name || '';
+  openSheet(body => {
+    const icon = el('div', 'dl-icon');
+    icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>';
+    body.appendChild(icon);
+    body.appendChild(el('div', 'dl-title', '正在准备下载'));
+    body.appendChild(el('div', 'dl-sub', '正在等待文件就绪，请稍候'));
+    body.appendChild(el('div', 'dl-name', name || ''));
+    const actions = el('div', 'dl-actions');
+    const waitB = el('button', 'pact', '正在准备…'); waitB.disabled = true;
+    actions.appendChild(waitB);
+    body.appendChild(actions);
+    dlSheet.okB = waitB;
+    dlSheet.cancel = () => { try { Android.onDownloadConfirm(false, ""); } catch (_) {} };
+  }, 'dl-sheet');
 }
 
 /* 字节数自适应单位: B/KB/MB/GB, 保留 1 位小数。 */
@@ -3913,12 +3948,8 @@ window.__aerialConfirmDownload = (name) => {
   const sinceClick = dlClickAt ? Math.round(t0 - dlClickAt) : -1;
   dlSheet.busy = false; dlSheet.okB = null; dlSheet.cancel = null; dlSheet.got = false;
   clearTimeout(dlSheet.timer);
-  const diagEl = $('#diag'), actEl = $('#diagActions');
-  // 只记第一次隐藏前的真实可见性: 连续打开时不把"已隐藏"误记成页面原状。
-  if (!dlSheet.hid) { dlSheet.diagWas = diagEl.hidden; dlSheet.actWas = actEl.hidden; }
-  // 弹窗打开/动画期间隐藏十几 MB 的日志大文本, 避免改 body overflow 时整页重排重绘导致弹窗迟出。
-  diagEl.hidden = true; actEl.hidden = true;
-  dlSheet.hid = true;
+  // 前置等待窗还在: 复用同一张弹窗换成正式确认窗(openSheet 期间 pending 保持 true 不压历史栈)。
+  hideDiagWhileOpen();
   openSheet(body => {
     const isLog = name.startsWith('aerial-log');
     const isDiag = name.startsWith('aerial-diag');
@@ -3971,6 +4002,7 @@ window.__aerialConfirmDownload = (name) => {
     dlSheet.okB = okB; dlSheet.pathB = pathB; dlSheet.sub = sub; dlSheet.cancel = cancel;
     sheetLog('dl-open', 'build=+' + Math.round(performance.now() - t0) + 'ms click→entry=+' + sinceClick + 'ms');
   }, 'dl-sheet');
+  dlSheet.pending = false;
 };
 
 /* 壳回推下载进度: 更新下载按钮文本, 弹窗保持打开。 */
@@ -7387,7 +7419,8 @@ $('#logBtn').onclick = async () => {
     const r = await fetch(base + 'api/log', { cache: 'no-store' });
     if (!r.ok) throw new Error(r.status);
     const text = await r.text();
-    $('#diag').textContent = text;
+    diagFullText = text;
+    $('#diag').textContent = diagPreview(text);
     $('#diag').hidden = false; $('#diagActions').hidden = false;
     shown = 'api/log';
     const bytes = new TextEncoder().encode(text).length;
@@ -7552,7 +7585,8 @@ $('#diagBtn').onclick = async () => {
       // 回传落后端快照, 下载/后端汇总的 diagnostics 报告也能带上壳链路状态。
       fetch(base + 'api/diag-hook', { method: 'POST', body: hookText }).catch(() => {});
     } catch (e) {}
-    $('#diag').textContent = diagText;
+    diagFullText = diagText;
+    $('#diag').textContent = diagPreview(diagText);
     $('#diag').hidden = false; $('#diagActions').hidden = false;
     shown = 'api/diagnostics';
     // 两个按钮始终显示: 只展开诊断区, 不隐藏诊断按钮本身(导出按钮也在同一卡片里)。
@@ -7571,6 +7605,12 @@ $('#diagCopy').onclick = () => toast(t(copyDiag() ? 'toast_copied' : 'toast_copy
 // 下载: 只下刚才那份 —— 先点了「显示日志文件」就下日志, 先点了「显示诊断信息」就下诊断。
 // 这份状态由两个"显示"按钮各自记下(shown), download=1 让电视那头回成附件。
 let shown = 'api/diagnostics';
+// 完整诊断文本留在 JS 变量供复制/下载; <pre> 预览只挂截断片段, 避免几十 MB 文本一次性挂载排版卡住主线程滑动。
+let diagFullText = '';
+function diagPreview(text) {
+  const MAX = 32000;
+  return text.length > MAX ? text.slice(0, MAX) + '\n\n……（日志过长，已截断预览；完整内容以复制/下载为准，共 ' + text.length + ' 字符）' : text;
+}
 $('#diagDownload').onclick = () => {
   const url = base + shown + (shown.indexOf('?') < 0 ? '?' : '&') + 'download=1';
   triggerDownload(url, shown === 'api/log' ? 'aerial-log.txt' : 'aerial-diag.txt');
@@ -7592,7 +7632,8 @@ function copyText(text) {
 }
 
 function copyDiag() {
-  const text = $('#diag').textContent, y = scrollY();
+  // 完整文本留在 diagFullText(预览已截断); 变量为空(旧路径)时再回退 DOM 文本。
+  const text = diagFullText || $('#diag').textContent, y = scrollY();
   const tmp = document.createElement('textarea');
   tmp.value = text; tmp.setAttribute('aria-hidden', 'true');
   tmp.style.cssText = 'position:fixed;top:0;left:-9999px;width:1px;height:1px;opacity:0;font-size:16px';

@@ -249,15 +249,16 @@ object Updates {
         var last: Exception? = null
         for ((name, url) in VERSION_SOURCES) {
             for (attempt in 0..1) {
+                val t0 = SystemClock.uptimeMillis()
                 try {
                     val text = read(url, fast = attempt == 0)
                     if (text.isNotEmpty()) {
-                        if (attempt > 0) DiagLog.i("更新检查: $name 第 ${attempt + 1} 次成功")
+                        DiagLog.i("更新检查: $name 第 ${attempt + 1} 次成功 version=$text 耗时=${SystemClock.uptimeMillis() - t0}ms")
                         return text
                     }
                 } catch (e: IOException) {
                     last = e
-                    DiagLog.i("更新检查: $name 第 ${attempt + 1} 次失败 ${e.javaClass.simpleName}" +
+                    DiagLog.i("更新检查: $name 第 ${attempt + 1} 次失败 ${e.javaClass.simpleName} 耗时=${SystemClock.uptimeMillis() - t0}ms" +
                         (e.cause?.let { "/${it.javaClass.simpleName}" } ?: ""))
                 }
             }

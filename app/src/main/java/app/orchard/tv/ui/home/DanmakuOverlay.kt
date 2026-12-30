@@ -3,6 +3,7 @@ package app.orchard.tv.ui.home
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,8 +14,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -38,7 +40,12 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.orchard.tv.apps.danmaku.DanmakuClient
@@ -397,14 +404,6 @@ private fun RollingDm(
         contentAlignment = Alignment.CenterStart,
     ) {
         if (inBounds) {
-            val textStyle = TextStyle(
-                color = dmColor(entry.color),
-                fontSize = with(density) { (fontSize / density.density).sp },
-                fontWeight = FontWeight.Medium,
-                // 行盒必须高于字号: 中文 descent 占约 0.2em, 行高压到 1.0 倍字号会把下半截裁掉。
-                lineHeight = with(density) { (dmLineHeightPx(fontSize) / density.density).sp },
-                shadow = dmShadow(),
-            )
             // 图文混排: 文本片段 + 表情片段; 整行宽度由 Row 布局测量, 驱动横穿终点与错峰占用。
             Row(
                 Modifier.onGloballyPositioned { textW = it.size.width.toFloat() },
@@ -412,7 +411,12 @@ private fun RollingDm(
             ) {
                 splitDmText(entry.text, entry.emotes).forEach { seg ->
                     when (seg) {
-                        is DmSegment.TextSeg -> BasicText(seg.text, style = textStyle, softWrap = false,
+                        is DmSegment.TextSeg -> DmText(
+                            text = seg.text,
+                            color = dmColor(entry.color),
+                            fontSizePx = fontSize,
+                            lineHeightPx = dmLineHeightPx(fontSize),
+                            density = density,
                             modifier = Modifier.onGloballyPositioned { c ->
                                 if (!loggedText && sample) {
                                     loggedText = true
@@ -458,9 +462,16 @@ private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: and
     val cached = bmp
     val sampleEmote = entryId <= 10 || entryId % 10L == 0L
     var loggedEmote by remember(entryId) { mutableStateOf(false) }
+    // 槽位盒固定单行盒高, 普通 .height 会被 incoming maxHeight 压回行盒; room 大表情要 2× 字号,
+    // 用 required 尺寸绕过约束按 2× 测量绘制, 在已占的双槽范围内垂直居中溢出(父级未 clip)。
+    val sizeModifier = if (bigEmote) {
+        Modifier.requiredWidth(wDp).requiredHeight(sizeDp)
+    } else {
+        Modifier.width(wDp).height(sizeDp)
+    }
     if (cached != null) {
         Image(cached, contentDescription = null, contentScale = ContentScale.Fit,
-            modifier = Modifier.width(wDp).height(sizeDp)
+            modifier = sizeModifier
                 .onGloballyPositioned { c ->
                     if (!loggedEmote && sampleEmote) {
                         loggedEmote = true
@@ -470,7 +481,7 @@ private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: and
                     }
                 })
     } else {
-        Spacer(Modifier.width(wDp).height(sizeDp))
+        Spacer(sizeModifier)
     }
 }
 
@@ -504,17 +515,15 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, containerH: Float) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        val textStyle = TextStyle(
-            color = dmColor(entry.color),
-            fontSize = with(density) { (fontSize / density.density).sp },
-            fontWeight = FontWeight.Medium,
-            lineHeight = with(density) { (dmLineHeightPx(fontSize) / density.density).sp },
-            shadow = dmShadow(),
-        )
         Row(verticalAlignment = Alignment.CenterVertically) {
             splitDmText(entry.text, entry.emotes).forEach { seg ->
                 when (seg) {
-                    is DmSegment.TextSeg -> BasicText(seg.text, style = textStyle, softWrap = false,
+                    is DmSegment.TextSeg -> DmText(
+                        text = seg.text,
+                        color = dmColor(entry.color),
+                        fontSizePx = fontSize,
+                        lineHeightPx = dmLineHeightPx(fontSize),
+                        density = density,
                         modifier = Modifier.onGloballyPositioned { c ->
                             if (!loggedText) {
                                 loggedText = true
@@ -544,6 +553,41 @@ private fun fontSizePx(biliSize: Int, pct: Int, containerH: Float): Float {
 /** 行高(px): 字号 1.3 倍, 给中文 descent 留余量, 避免行盒把下半截裁掉。 */
 private fun dmLineHeightPx(fontPx: Float): Float = fontPx * 1.3f
 
+/** 自绘弹幕文本: 先描一圈实心黑边再填字色, 对齐 B 站弹幕轮廓; BasicText 的 Shadow 只有模糊投影, 画不出实心边。 */
+@Composable
+private fun DmText(
+    text: String,
+    color: Color,
+    fontSizePx: Float,
+    lineHeightPx: Float,
+    density: androidx.compose.ui.unit.Density,
+    modifier: Modifier = Modifier,
+) {
+    val measurer = rememberTextMeasurer()
+    val style = TextStyle(
+        color = color,
+        fontSize = with(density) { (fontSizePx / density.density).sp },
+        fontWeight = FontWeight.Medium,
+        lineHeight = with(density) { (lineHeightPx / density.density).sp },
+    )
+    val layout = remember(measurer, text, fontSizePx, lineHeightPx) {
+        measurer.measure(text, style = style, softWrap = false)
+    }
+    // 描边宽约 0.07em: 黑边先画, 字色后画盖住内圈。
+    val strokePx = fontSizePx * 0.07f
+    val boxW = with(density) { layout.size.width.toDp() }
+    val boxH = with(density) { layout.size.height.toDp() }
+    Canvas(modifier = modifier.then(Modifier.width(boxW).height(boxH))) {
+        drawText(
+            textLayoutResult = layout,
+            color = Color.Black,
+            drawStyle = Stroke(width = strokePx),
+            topLeft = Offset.Zero,
+        )
+        drawText(textLayoutResult = layout, color = color)
+    }
+}
+
 /** 显示区域档位 → 累计分区数: 10→1, 25→2, 50→3, 75→4, 100→5。 */
 private fun areaPartitions(area: Int): Int = when (area) {
     10 -> 1
@@ -559,14 +603,6 @@ private fun availBottomPx(containerH: Float, area: Int): Float =
 
 /** 不透明度百分比 20~100 → alpha。 */
 private fun opacityAlpha(pct: Int): Float = (pct / 100f).coerceIn(0.2f, 1f)
-
-/** 黑色描边光晕: 四周紧贴字形的深色轮廓(对齐 BT 官方客户端实心黑边), 亮画面上保证白/浅色字可读;
- *  模糊半径收窄到 1.5 使边缘更实, 不再用单方向偏移阴影, 避免右下拖影、左上露白边。 */
-private fun dmShadow() = androidx.compose.ui.graphics.Shadow(
-    color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 1f),
-    offset = androidx.compose.ui.geometry.Offset(0f, 0f),
-    blurRadius = 1.5f,
-)
 
 /** 速度 1~5: 极慢 16s → 极快 5s, 线性插值。 */
 private fun speedDuration(level: Int): Int {
