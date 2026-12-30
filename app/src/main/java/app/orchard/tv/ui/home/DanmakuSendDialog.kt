@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -77,6 +78,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
@@ -84,6 +86,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.IntOffset
 import app.orchard.tv.apps.BiliAccount
 import app.orchard.tv.apps.danmaku.DanmakuApi
 import app.orchard.tv.apps.danmaku.Emote
@@ -485,6 +488,27 @@ fun DanmakuSendDialog(
                                 children = { EmoteThumb(emote, null, 22.dp) },
                             )
                         }.toMap()
+                        // 自绘光标定位: 前缀普通文字按字体实测宽 + 光标前已插入表情位图宽累加, 不走透明层占位符排版宽。
+                        val measurer = rememberTextMeasurer()
+                        val measureStyle = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                        fun emoteWidthPx(em: Emote?): Float {
+                            val ratio = if (em != null && em.width > 0 && em.height > 0) em.width.toFloat() / em.height else 1f
+                            return with(localDensity) { (22.dp * ratio).toPx() }
+                        }
+                        var measureBuf = StringBuilder()
+                        var cursorContentPx = 0f
+                        var mi = 0
+                        for (i in 0 until field.selection.start) {
+                            val ch = field.text[i]
+                            if (ch == emotePlaceholder) {
+                                if (measureBuf.isNotEmpty()) {
+                                    cursorContentPx += measurer.measure(measureBuf.toString(), measureStyle).size.width
+                                    measureBuf.clear()
+                                }
+                                cursorContentPx += emoteWidthPx(inlineEmotes.getOrNull(mi)); mi++
+                            } else measureBuf.append(ch)
+                        }
+                        if (measureBuf.isNotEmpty()) cursorContentPx += measurer.measure(measureBuf.toString(), measureStyle).size.width
                         BasicText(
                             text = annotated,
                             inlineContent = inlineContentMap,
@@ -543,11 +567,22 @@ fun DanmakuSendDialog(
                                         else -> false
                                     }
                                 },
-                            // 文字层透明: 仅留光标, 文字/表情由上层 BasicText 绘制。
+                            // 文字层透明: 文字/表情由上层 BasicText 绘制; 系统光标一并隐藏, 改用下方自绘竖线定位。
                             textStyle = TextStyle(color = Color.Transparent, fontSize = 17.sp, fontWeight = FontWeight.Medium),
-                            cursorBrush = SolidColor(Color.White),
+                            cursorBrush = SolidColor(Color.Transparent),
                             singleLine = true,
                         )
+                        // 自绘光标: 按实测前缀宽定位竖线, 与可见层位图对齐; 随输入框横滑同步偏移。
+                        if (inputFocused) {
+                            Box(
+                                Modifier
+                                    .offset { IntOffset((cursorContentPx - textScroll.value).toInt(), 0) }
+                                    .align(Alignment.CenterStart)
+                                    .width(1.dp)
+                                    .height(22.dp)
+                                    .background(Color.White),
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))

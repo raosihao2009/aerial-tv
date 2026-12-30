@@ -393,8 +393,12 @@ private fun RollingDm(
             ) {
                 splitDmText(entry.text, entry.emotes).forEach { seg ->
                     when (seg) {
-                        is DmSegment.TextSeg -> BasicText(seg.text, style = textStyle, softWrap = false)
-                        is DmSegment.EmoteSeg -> EmoteImage(seg.emote, fontSize, trackHpx, density)
+                        is DmSegment.TextSeg -> BasicText(seg.text, style = textStyle, softWrap = false,
+                            modifier = Modifier.onGloballyPositioned { c ->
+                                val b = c.boundsInRoot()
+                                DiagLog.i("弹幕图文对齐: id=${entry.id} seg=text rootTop=${b.top.toInt()} h=${c.size.height} center=${(b.top + c.size.height / 2).toInt()}")
+                            })
+                        is DmSegment.EmoteSeg -> EmoteImage(seg.emote, fontSize, trackHpx, density, entry.id)
                     }
                 }
             }
@@ -418,7 +422,7 @@ private suspend fun loadEmoteBitmap(url: String): ImageBitmap? = withContext(Dis
 }
 
 @Composable
-private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: androidx.compose.ui.unit.Density) {
+private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: androidx.compose.ui.unit.Density, entryId: Long) {
     // 房间(room)大表情: 高度取字号两倍; 系统小黄脸(system)/通用(official)跟随行盒(1.3 字号)。
     val bigEmote = emote.category == "room"
     val hPx = if (bigEmote) fontPx * 2f else lineHpx
@@ -432,7 +436,11 @@ private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: and
     val cached = bmp
     if (cached != null) {
         Image(cached, contentDescription = null, contentScale = ContentScale.Fit,
-            modifier = Modifier.width(wDp).height(sizeDp))
+            modifier = Modifier.width(wDp).height(sizeDp)
+                .onGloballyPositioned { c ->
+                    val b = c.boundsInRoot()
+                    DiagLog.i("弹幕图文对齐: id=$entryId seg=emote cat=${emote.category} rootTop=${b.top.toInt()} h=${c.size.height} center=${(b.top + c.size.height / 2).toInt()}")
+                })
     } else {
         Spacer(Modifier.width(wDp).height(sizeDp))
     }
@@ -473,8 +481,12 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, containerH: Float) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             splitDmText(entry.text, entry.emotes).forEach { seg ->
                 when (seg) {
-                    is DmSegment.TextSeg -> BasicText(seg.text, style = textStyle, softWrap = false)
-                    is DmSegment.EmoteSeg -> EmoteImage(seg.emote, fontSize, rowH, density)
+                    is DmSegment.TextSeg -> BasicText(seg.text, style = textStyle, softWrap = false,
+                        modifier = Modifier.onGloballyPositioned { c ->
+                            val b = c.boundsInRoot()
+                            DiagLog.i("弹幕图文对齐: id=${entry.id} seg=text rootTop=${b.top.toInt()} h=${c.size.height} center=${(b.top + c.size.height / 2).toInt()}")
+                        })
+                    is DmSegment.EmoteSeg -> EmoteImage(seg.emote, fontSize, rowH, density, entry.id)
                 }
             }
         }
