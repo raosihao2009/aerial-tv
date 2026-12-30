@@ -481,7 +481,7 @@ private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: and
                         loggedEmote = true
                         val b = c.boundsInRoot()
                         // 全量打点: 类别/触发词/分支/声明与位图实际宽高/盒高, 真机对照是否有 room 被误判 official、位图比例是否失真。
-                        DiagLog.i("弹幕图文对齐: id=$entryId seg=emote cat=${emote.category} uniq=${emote.unique} big=$bigEmote hPx=${hPx.toInt()} fs=${fontPx.toInt()} lineH=${lineHpx.toInt()} decl=${emote.width}x${emote.height} bmp=${cached.width}x${cached.height} rootTop=${b.top.toInt()} h=${c.size.height} center=${(b.top + c.size.height / 2).toInt()}")
+                        DiagLog.i("弹幕图文对齐: id=$entryId seg=emote cat=${emote.category} uniq=${emote.unique} big=$bigEmote hPx=${hPx.toInt()} fs=${fontPx.toInt()} lineH=${lineHpx.toInt()} decl=${emote.width}x${emote.height} bmp=${cached.width}x${cached.height} rootTop=${b.top.toInt()} w=${c.size.width} h=${c.size.height} center=${(b.top + c.size.height / 2).toInt()}")
                     }
                 })
     } else {

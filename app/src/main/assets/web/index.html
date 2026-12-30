@@ -645,8 +645,9 @@
     border: 1px solid var(--sep); background: var(--fill); color: var(--label); font-size: 14px; line-height: 22px;
     white-space: nowrap; overflow-x: auto; overflow-y: hidden; word-break: break-all; -webkit-overflow-scrolling: touch;
     touch-action: pan-x; scrollbar-width: none; }
+  .live-stage .dm-send .dm-input .dm-input-inner { display: inline-block; min-width: 100%; }
   .live-stage .dm-send .dm-input::-webkit-scrollbar { display: none; }
-  .live-stage .dm-send .dm-input:empty::before { content: attr(data-placeholder); color: var(--secondary); }
+  .live-stage .dm-send .dm-input .dm-input-inner:empty::before { content: attr(data-placeholder); color: var(--secondary); }
   .live-stage .dm-send .dm-input:disabled { opacity: .45; cursor: not-allowed; }
   .live-stage .dm-send .dm-input:focus { outline: none; border-color: var(--tint); }
   .live-stage .dm-inline-emote { display: inline-block; height: 20px; max-width: 28px; vertical-align: middle; margin: 0 1px; }
@@ -1109,7 +1110,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1683;
+const PAGE_VER = 1684;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3931,7 +3932,7 @@ function hideDiagWhileOpen() {
 /* 点下载后立刻弹出的本地等待窗: 盖住 WebView 等附件响应头的 1-2 秒空窗期。
    外观与正式确认窗完全一致(标题按类型/副标题目录/文件名/双按钮), 仅响应头回来前按钮置灰,
    不再单独套一套"正在准备下载"的假文案; onDownloadStart 回到 __aerialConfirmDownload 时复用同窗替换。 */
-/* 下载文件名补当前日期时间戳: 等待窗(假窗)响应头还没回, 文件名先按点击时刻展示 YYYYMMDD-HHMM;
+/* 下载文件名补当前日期时间戳: 等待窗(假窗)响应头还没回, 文件名先按点击时刻展示 MMDD-HHMM(不带年份);
    真窗以壳 onDownloadStart 回传的 disposition 名为准覆盖。扩展名前插入时间戳, 无扩展名则直接后缀。 */
 function stampFileName(name, stamp) {
   if (!name) return name;
@@ -3946,7 +3947,7 @@ function openPendingSheet(name) {
   hideDiagWhileOpen();
   const now = new Date();
   const pad = n => String(n).padStart(2, '0');
-  const stamp = now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate())
+  const stamp = pad(now.getMonth() + 1) + pad(now.getDate())
     + '-' + pad(now.getHours()) + pad(now.getMinutes());
   dlSheet.pendingName = stampFileName(name || '', stamp);
   // 正式确认窗同款目录回填, 保证副标题一致; 壳钩子未注入时静默用系统下载目录兜底。
@@ -4962,6 +4963,10 @@ function renderLive() {
     const dmInput = el('div', 'dm-input');
     dmInput.contentEditable = 'true';
     dmInput.spellcheck = false;
+    // 内部包裹层 inline-block 撑宽滚动容器: 块级 contenteditable 内超长 nowrap 内容默认不撑宽块的 scrollWidth,
+    // 内层 inline-block 强制按内容铺开, 外层 overflow-x:auto 才能横向拖动; 文本与表情图都挂到 inner。
+    const dmInner = el('span', 'dm-input-inner');
+    dmInput.appendChild(dmInner);
     // 软键盘回车键面显示「发送」, 配合下方 beforeinput/keydown 拦截, 换行即发送而非插入换行。
     dmInput.setAttribute('enterkeyhint', 'send');
     const dmSendBtn = el('button', 'dm-send-btn'); dmSendBtn.type = 'button'; dmSendBtn.textContent = t('send') || '发送';
@@ -5008,7 +5013,7 @@ function renderLive() {
       for (const ch of text) w += ch.charCodeAt(0) < 128 ? 1 : 2;
       return w;
     };
-    const clearInput = () => { dmInput.textContent = ''; };
+    const clearInput = () => { dmInner.textContent = ''; };
     // 系统小表情: 插入输入框光标处成内嵌图; 不主动拉起输入法。
     const insertEmote = e => {
       if (!e || !e.label) return;
@@ -5023,7 +5028,7 @@ function renderLive() {
       if (document.activeElement === dmInput && document.queryCommandSupported('insertHTML')) {
         document.execCommand('insertHTML', false, html);
       } else {
-        dmInput.appendChild(img);
+        dmInner.appendChild(img);
       }
     };
     // 通用/房间大表情: 单独成条直发, 不进输入框。
@@ -5108,11 +5113,13 @@ function renderLive() {
       dmInput.contentEditable = 'false';
       dmSendBtn.disabled = true;
       dmEmoteSwitch.disabled = true;
-      dmInput.dataset.placeholder = dmLoggedIn
+      const ph = dmLoggedIn
         ? (t('danmaku_offline') || '当前直播间未开播，无法发送弹幕')
         : (t('danmaku_login') || '请先登录 B 站账号');
+      dmInput.dataset.placeholder = ph; dmInner.dataset.placeholder = ph;
     } else {
-      dmInput.dataset.placeholder = t('danmaku_placeholder') || '发一条弹幕…';
+      const ph = t('danmaku_placeholder') || '发一条弹幕…';
+      dmInput.dataset.placeholder = ph; dmInner.dataset.placeholder = ph;
     }
     // 发送失败文案两端统一口径: 未登录/无房号/网络错误给固定中文, 其余优先 B 站 message 并附错误码。
     const dmFailText = res => {
