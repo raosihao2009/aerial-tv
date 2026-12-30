@@ -1104,7 +1104,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1677;
+const PAGE_VER = 1678;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3241,7 +3241,8 @@ const Danmaku = {
       const anim = item.animate(kf, { duration: dmDuration(), easing: 'linear' });
       anim.onfinish = function () { item.remove(); };
     } else {
-      setTimeout(function () { item.remove(); }, 5000);
+      // 顶/底固定弹幕对齐 B 站停留 10 秒出屏。
+      setTimeout(function () { item.remove(); }, 10000);
     }
   },
   freeTrack(mode, count, slots) {
@@ -3253,8 +3254,8 @@ const Danmaku = {
     const free = this.trackFree[key];
     const now = Date.now();
     const fixed = mode === 5 || mode === 4;
-    // 固定条停留 5s 出屏; 滚动先按整条横穿占位, measure 字宽后按领先窗回填(见 addDanmaku)。
-    const releaseAt = now + (fixed ? 5000 : dmDuration());
+    // 固定条停留 10s 出屏(对齐 B 站); 滚动先按整条横穿占位, measure 字宽后按领先窗回填(见 addDanmaku)。
+    const releaseAt = now + (fixed ? 10000 : dmDuration());
     // 空闲轨优先挑最靠上(轨号最小)的: 新弹幕从顶部往下贴顶铺满, 不优先回最早出屏的旧轨。
     // 双槽(大表情)要连续两条都空闲; 全部忙时才退回最早释放的忙轨兜底。
     let idle = -1, busy = 0, busyFree = Infinity;

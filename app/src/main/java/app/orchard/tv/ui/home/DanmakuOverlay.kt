@@ -175,8 +175,9 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
             val track: Int
             val ttl: Long
             when {
-                msg.mode == 5 -> { track = freeTrack(topFreeAt, now, now + 5_000_000_000L, TOP_TRACKS, if (bigEmote) 2 else 1); ttl = 5_000 }
-                msg.mode == 4 -> { track = freeTrack(bottomFreeAt, now, now + 5_000_000_000L, BOTTOM_TRACKS, if (bigEmote) 2 else 1); ttl = 5_000 }
+                // 顶/底固定弹幕对齐 B 站停留 10 秒(纳秒占用窗 + ttl ms)。
+                msg.mode == 5 -> { track = freeTrack(topFreeAt, now, now + 10_000_000_000L, TOP_TRACKS, if (bigEmote) 2 else 1); ttl = 10_000 }
+                msg.mode == 4 -> { track = freeTrack(bottomFreeAt, now, now + 10_000_000_000L, BOTTOM_TRACKS, if (bigEmote) 2 else 1); ttl = 10_000 }
                 // 滚动弹幕: 动画时长按横穿距离(容器宽+字宽)自适应; 兜底 ttl 留足长文字与卡顿余量,
                 // 不能比动画短, 否则滚到一半被定时清理掐掉。
                 else -> {
@@ -464,7 +465,8 @@ private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: and
                     if (!loggedEmote && sampleEmote) {
                         loggedEmote = true
                         val b = c.boundsInRoot()
-                        DiagLog.i("弹幕图文对齐: id=$entryId seg=emote cat=${emote.category} rootTop=${b.top.toInt()} h=${c.size.height} center=${(b.top + c.size.height / 2).toInt()}")
+                        // 打点带分支判定/计算高/字号/行盒/unique, 真机对照 room 表情是否进了 2× 分支、高度是否被槽位盒压回行盒。
+                        DiagLog.i("弹幕图文对齐: id=$entryId seg=emote cat=${emote.category} uniq=${emote.unique} big=$bigEmote hPx=${hPx.toInt()} fs=${fontPx.toInt()} lineH=${lineHpx.toInt()} rootTop=${b.top.toInt()} h=${c.size.height} center=${(b.top + c.size.height / 2).toInt()}")
                     }
                 })
     } else {

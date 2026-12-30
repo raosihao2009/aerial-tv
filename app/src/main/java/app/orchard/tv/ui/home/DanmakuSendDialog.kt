@@ -497,12 +497,12 @@ fun DanmakuSendDialog(
                                 children = { EmoteThumb(emote, null, 22.dp) },
                             )
                         }.toMap()
-                        // 自绘光标: 533ms 周期线性相位硬切换(前半亮后半灭), 贴近系统光标 blink 节奏;
+                        // 自绘光标: 1000ms 周期线性相位硬切换(前半亮后半灭), 对齐手机端系统光标 blink 节奏;
                         // 不能用默认 tween 缓动: 相位非线性会让亮/灭两段时长不对称, 闪烁一快一慢显得别扭。
                         val cursorTransition = rememberInfiniteTransition(label = "cursor")
                         val cursorPhase by cursorTransition.animateFloat(
                             initialValue = 0f, targetValue = 1f,
-                            animationSpec = infiniteRepeatable(tween(533, easing = LinearEasing)),
+                            animationSpec = infiniteRepeatable(tween(1000, easing = LinearEasing)),
                             label = "cursor-phase",
                         )
                         val cursorOn = cursorPhase < 0.5f
