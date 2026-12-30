@@ -640,7 +640,9 @@
   /* 输入框: contenteditable 节点, 可内嵌小表情图; 行高贴字号, 内嵌图垂直居中。 */
   .live-stage .dm-send .dm-input { flex: 1; min-width: 0; min-height: 38px; padding: 8px 12px; border-radius: 10px;
     border: 1px solid var(--sep); background: var(--fill); color: var(--label); font-size: 14px; line-height: 22px;
-    white-space: nowrap; overflow-x: hidden; overflow-y: hidden; word-break: break-all; }
+    white-space: nowrap; overflow-x: auto; overflow-y: hidden; word-break: break-all; -webkit-overflow-scrolling: touch;
+    scrollbar-width: none; }
+  .live-stage .dm-send .dm-input::-webkit-scrollbar { display: none; }
   .live-stage .dm-send .dm-input:empty::before { content: attr(data-placeholder); color: var(--secondary); }
   .live-stage .dm-send .dm-input:disabled { opacity: .45; cursor: not-allowed; }
   .live-stage .dm-send .dm-input:focus { outline: none; border-color: var(--tint); }
