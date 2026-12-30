@@ -67,7 +67,7 @@ private data class DmEntry(
     val bornAt: Long,
     val ttlMs: Long,
     val emotes: Map<String, Emote> = emptyMap(),
-    /** 第二类大表情(通用/房间): 占两轨避让, 选轨占连续双槽。 */
+    /** 房间(room)大表情: 占两轨避让, 选轨占连续双槽。 */
     val bigEmote: Boolean = false,
 )
 
@@ -168,8 +168,9 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                 seen[fp] = nowNano
             }
             if (isBlocked(msg.mode, msg.color, msg.text)) { blockedCount.longValue++; return@remember }
-            // 大表情(通用 official/房间 room): 固定顶/底轨双槽避让; 滚动轨只占上轨, 下轨放开给普通弹幕按 40px 安全距错峰复用。
-            val bigEmote = msg.emotes.values.any { it.category == "official" || it.category == "room" }
+            // 房间(room)大表情: 固定顶/底轨双槽避让; 滚动轨只占上轨, 下轨放开给普通弹幕按 40px 安全距错峰复用。
+            // 通用(official)已降为一类行盒高度, 按普通弹幕一轨避让。
+            val bigEmote = msg.emotes.values.any { it.category == "room" }
             val now = System.nanoTime()
             val track: Int
             val ttl: Long
@@ -418,8 +419,8 @@ private suspend fun loadEmoteBitmap(url: String): ImageBitmap? = withContext(Dis
 
 @Composable
 private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: androidx.compose.ui.unit.Density) {
-    // 通用(official)/房间(room)大表情: 高度取字号两倍(对齐 H5); 系统小黄脸(system)跟随行盒(1.3 字号)。
-    val bigEmote = emote.category == "official" || emote.category == "room"
+    // 房间(room)大表情: 高度取字号两倍; 系统小黄脸(system)/通用(official)跟随行盒(1.3 字号)。
+    val bigEmote = emote.category == "room"
     val hPx = if (bigEmote) fontPx * 2f else lineHpx
     val sizeDp = with(density) { hPx.toDp() }
     val ratio = if (emote.width > 0 && emote.height > 0) emote.height.toFloat() / emote.width else 1f
