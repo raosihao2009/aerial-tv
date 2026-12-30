@@ -1102,7 +1102,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1674;
+const PAGE_VER = 1675;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -4851,6 +4851,8 @@ function renderLive() {
     const dmInput = el('div', 'dm-input');
     dmInput.contentEditable = 'true';
     dmInput.spellcheck = false;
+    // 软键盘回车键面显示「发送」, 配合下方 beforeinput/keydown 拦截, 换行即发送而非插入换行。
+    dmInput.setAttribute('enterkeyhint', 'send');
     const dmSendBtn = el('button', 'dm-send-btn'); dmSendBtn.type = 'button'; dmSendBtn.textContent = t('send') || '发送';
     // 表情常驻排: 输入框下方; 最左独立分类切换钮(不包进气泡), 右侧表情格横滑单独包一层气泡。
     const dmEmoteBar = el('div', 'dm-emote-bar');
@@ -4950,6 +4952,8 @@ function renderLive() {
         dmEmoteScroll.appendChild(b);
       });
       renderSwitch();
+      // 切换/重建后表情排回到开头, 避免上一分类滚到中段、新分类首格被挡。
+      dmEmoteScroll.scrollLeft = 0;
       requestAnimationFrame(syncEmoteMask);
     };
     const scheduleEmoteRetry = () => {
@@ -5019,7 +5023,11 @@ function renderLive() {
       });
     };
     dmSendBtn.onclick = doSend;
+    // 回车/软键盘换行直接发送: 物理键走 keydown, 移动端 IME 段落/换行插入走 beforeinput, 都拦截不写换行。
     dmInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSend(); } });
+    dmInput.addEventListener('beforeinput', e => {
+      if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') { e.preventDefault(); doSend(); }
+    });
     dmSend.append(dmInput, dmSendBtn);
     stage.appendChild(rowTop);
     stage.appendChild(stageBox);

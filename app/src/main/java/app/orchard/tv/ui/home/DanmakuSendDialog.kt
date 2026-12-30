@@ -284,6 +284,11 @@ fun DanmakuSendDialog(
         }
     }
 
+    // 切换分类后表情排回到开头, 避免上一分类滚到中段、新分类首格被挡。
+    LaunchedEffect(activeCategory) {
+        emoteScroll.scrollTo(0)
+    }
+
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(200, easing = Motion.EaseOut)) + scaleIn(tween(300, easing = Motion.Drawer), initialScale = 0.94f),
