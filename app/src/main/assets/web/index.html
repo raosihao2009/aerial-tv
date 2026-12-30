@@ -645,9 +645,8 @@
     border: 1px solid var(--sep); background: var(--fill); color: var(--label); font-size: 14px; line-height: 22px;
     white-space: nowrap; overflow-x: auto; overflow-y: hidden; word-break: break-all; -webkit-overflow-scrolling: touch;
     touch-action: pan-x; scrollbar-width: none; }
-  .live-stage .dm-send .dm-input .dm-input-inner { display: inline-block; min-width: 100%; }
   .live-stage .dm-send .dm-input::-webkit-scrollbar { display: none; }
-  .live-stage .dm-send .dm-input .dm-input-inner:empty::before { content: attr(data-placeholder); color: var(--secondary); }
+  .live-stage .dm-send .dm-input:empty::before { content: attr(data-placeholder); color: var(--secondary); }
   .live-stage .dm-send .dm-input:disabled { opacity: .45; cursor: not-allowed; }
   .live-stage .dm-send .dm-input:focus { outline: none; border-color: var(--tint); }
   .live-stage .dm-inline-emote { display: inline-block; height: 20px; max-width: 28px; vertical-align: middle; margin: 0 1px; }
@@ -1110,7 +1109,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1684;
+const PAGE_VER = 1685;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -4963,10 +4962,6 @@ function renderLive() {
     const dmInput = el('div', 'dm-input');
     dmInput.contentEditable = 'true';
     dmInput.spellcheck = false;
-    // 内部包裹层 inline-block 撑宽滚动容器: 块级 contenteditable 内超长 nowrap 内容默认不撑宽块的 scrollWidth,
-    // 内层 inline-block 强制按内容铺开, 外层 overflow-x:auto 才能横向拖动; 文本与表情图都挂到 inner。
-    const dmInner = el('span', 'dm-input-inner');
-    dmInput.appendChild(dmInner);
     // 软键盘回车键面显示「发送」, 配合下方 beforeinput/keydown 拦截, 换行即发送而非插入换行。
     dmInput.setAttribute('enterkeyhint', 'send');
     const dmSendBtn = el('button', 'dm-send-btn'); dmSendBtn.type = 'button'; dmSendBtn.textContent = t('send') || '发送';
@@ -5013,7 +5008,7 @@ function renderLive() {
       for (const ch of text) w += ch.charCodeAt(0) < 128 ? 1 : 2;
       return w;
     };
-    const clearInput = () => { dmInner.textContent = ''; };
+    const clearInput = () => { dmInput.textContent = ''; };
     // 系统小表情: 插入输入框光标处成内嵌图; 不主动拉起输入法。
     const insertEmote = e => {
       if (!e || !e.label) return;
@@ -5028,7 +5023,7 @@ function renderLive() {
       if (document.activeElement === dmInput && document.queryCommandSupported('insertHTML')) {
         document.execCommand('insertHTML', false, html);
       } else {
-        dmInner.appendChild(img);
+        dmInput.appendChild(img);
       }
     };
     // 通用/房间大表情: 单独成条直发, 不进输入框。
@@ -5116,10 +5111,10 @@ function renderLive() {
       const ph = dmLoggedIn
         ? (t('danmaku_offline') || '当前直播间未开播，无法发送弹幕')
         : (t('danmaku_login') || '请先登录 B 站账号');
-      dmInput.dataset.placeholder = ph; dmInner.dataset.placeholder = ph;
+      dmInput.dataset.placeholder = ph;
     } else {
       const ph = t('danmaku_placeholder') || '发一条弹幕…';
-      dmInput.dataset.placeholder = ph; dmInner.dataset.placeholder = ph;
+      dmInput.dataset.placeholder = ph;
     }
     // 发送失败文案两端统一口径: 未登录/无房号/网络错误给固定中文, 其余优先 B 站 message 并附错误码。
     const dmFailText = res => {
@@ -5146,6 +5141,22 @@ function renderLive() {
     dmInput.addEventListener('beforeinput', e => {
       if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') { e.preventDefault(); doSend(); }
     });
+    // 横滑兜底: 内嵌输入框超长 nowrap 内容在部分 WebView 里手指拖动被当作光标/文本选择, 容器不滚;
+    // 横向位移超阈值时主动回写 scrollLeft, 不 preventDefault 以免干扰光标移动与选择。
+    (() => {
+      let sx = 0, sl = 0, armed = false;
+      dmInput.addEventListener('touchstart', e => {
+        const t = e.changedTouches[0]; if (!t) return;
+        sx = t.clientX; sl = dmInput.scrollLeft; armed = false;
+      }, { passive: true });
+      dmInput.addEventListener('touchmove', e => {
+        const t = e.changedTouches[0]; if (!t) return;
+        const dx = t.clientX - sx;
+        if (!armed && Math.abs(dx) < 8) return;
+        armed = true;
+        dmInput.scrollLeft = sl - dx;
+      }, { passive: true });
+    })();
     dmSend.append(dmInput, dmSendBtn);
     stage.appendChild(rowTop);
     stage.appendChild(stageBox);
