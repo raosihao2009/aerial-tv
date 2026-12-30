@@ -821,12 +821,14 @@
     width: min(84vw, 320px); max-width: 320px; max-height: none;
     border-radius: 22px; padding: 28px 26px; justify-content: center; gap: 18px;
     transform: translate(-50%, -46%); opacity: 0;
+    /* 居中小窗不走底部抽屉: 短淡入+微移, 不继承 .38s drawer 曲线, 确认弹窗即点即出。 */
+    transition: opacity .16s ease, transform .18s var(--ease-out);
     box-shadow: 0 24px 60px rgba(0,0,0,.3);
   }
   /* 居中小窗不要底部抽屉那条把手横条; 内容在滚动容器内垂直居中。 */
   .sheet.dl-sheet .grab { display: none; }
   .sheet.dl-sheet .sheet-scroll { display: flex; flex-direction: column; justify-content: center; }
-  .sheet-wrap.open .sheet.dl-sheet { transform: translate(-50%, -50%); opacity: 1; }
+  .sheet-wrap.open .sheet.dl-sheet { transform: translate(-50%, -50%); opacity: 1; transition: opacity .18s ease, transform .18s var(--ease-out); }
   .dl-icon {
     width: 58px; height: 58px; border-radius: 18px; margin: 0 auto;
     background: var(--fill); color: var(--tint);
@@ -1102,7 +1104,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1676;
+const PAGE_VER = 1677;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -1454,7 +1456,14 @@ function formatBytes(n) {
   return (n / 1048576).toFixed(1) + ' MB';
 }
 /* 用临时锚点触发浏览器/WebView 下载; 不经过按钮自身的 onclick 拦截。 */
+/* 下载确认弹窗分段打点: dlClickAt 记点击下载按钮时刻, 供算 click→弹窗入口间隔,
+   配合壳 DL 打点(h5-click/enter/ui-thread/hook)把 1-2 秒延迟切到具体段。 */
+let dlClickAt = 0, dlClickUrl = '';
 function triggerDownload(url, name) {
+  dlClickAt = performance.now(); dlClickUrl = url;
+  sheetLog('dl-click', url);
+  // 同壳 uptime 时钟打一条点击时刻, 与 onDownloadStart enter 对齐, 量 WebView 等响应头段。
+  try { if (window.Android && typeof Android.dlMark === 'function') Android.dlMark('h5-click'); } catch (_) {}
   const a = document.createElement('a');
   a.href = url; if (name) a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
@@ -3763,11 +3772,18 @@ function openSheet(build, cls) {
   muteHomePreview();
   // 元素 hidden(display:none) 时写 scrollTop 不被采纳, 必须在显示、布局完成后的帧里再置顶一次,
   // 否则上一个详情滑到底后, 打开别的卡片详情仍会落在底部。
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    scroller.scrollTop = 0; sheet.classList.add('open');
-    // 与灰罩同一帧起压暗壳原生栏位, 避免壳比网页遮罩快半拍。
-    applyBarDim(true);
-  }));
+  // 下载确认窗内容不滚动、无需置顶, 单帧挂 open 即可, 比长抽屉少等一帧。
+  const quick = cls === 'dl-sheet';
+  requestAnimationFrame(() => {
+    if (quick) {
+      scroller.scrollTop = 0; sheet.classList.add('open');
+      applyBarDim(true);
+    } else requestAnimationFrame(() => {
+      scroller.scrollTop = 0; sheet.classList.add('open');
+      // 与灰罩同一帧起压暗壳原生栏位, 避免壳比网页遮罩快半拍。
+      applyBarDim(true);
+    });
+  });
   // 抽屉滑入过渡结束、图片/字体排版稳定后再兜底置顶一次: 部分内嵌 WebView 在内层内容刚撑高时
   // 不会采纳首次写入的 scrollTop, 会把长弹窗留在底部, 看上去标题和细则卡整条不见了。
   clearTimeout(openSheet.timer);
@@ -3893,6 +3909,7 @@ function dlProgressText(done, total) {
 
 window.__aerialConfirmDownload = (name) => {
   const t0 = performance.now();
+  const sinceClick = dlClickAt ? Math.round(t0 - dlClickAt) : -1;
   dlSheet.busy = false; dlSheet.okB = null; dlSheet.cancel = null; dlSheet.got = false;
   clearTimeout(dlSheet.timer);
   const diagEl = $('#diag'), actEl = $('#diagActions');
@@ -3951,7 +3968,7 @@ window.__aerialConfirmDownload = (name) => {
     actions.appendChild(okB);
     body.appendChild(actions);
     dlSheet.okB = okB; dlSheet.pathB = pathB; dlSheet.sub = sub; dlSheet.cancel = cancel;
-    sheetLog('dl-open', '+' + Math.round(performance.now() - t0) + 'ms');
+    sheetLog('dl-open', 'build=+' + Math.round(performance.now() - t0) + 'ms click→entry=+' + sinceClick + 'ms');
   }, 'dl-sheet');
 };
 

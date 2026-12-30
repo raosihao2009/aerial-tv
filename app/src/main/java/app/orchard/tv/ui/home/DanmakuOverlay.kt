@@ -265,9 +265,13 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
         // 区域底部留白, 不随 area 拉大而整体居中。
         Column(Modifier.fillMaxWidth().align(Alignment.TopStart)) {
             for (t in 0 until rollTracks) {
+                var loggedSlot by remember(t) { mutableStateOf(false) }
                 Box(
                     Modifier.fillMaxWidth().height(rollRowDp).onGloballyPositioned { c ->
-                        DiagLog.i("弹幕槽位: track=$t 轨数=$rollTracks 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height}")
+                        if (!loggedSlot) {
+                            loggedSlot = true
+                            DiagLog.i("弹幕槽位: track=$t 轨数=$rollTracks 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height}")
+                        }
                     },
                     contentAlignment = Alignment.CenterStart,
                 ) {
@@ -285,9 +289,13 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
         // 顶部固定: 贴容器顶(留 TOP_ROW 前导, 对齐 H5), 独立轨不叠压, 从上至下排。
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(top = TOP_ROW.dp)) {
             for (t in 0 until TOP_TRACKS) {
+                var loggedTop by remember(t) { mutableStateOf(false) }
                 Box(
                     Modifier.fillMaxWidth().height(fixedRowDp).onGloballyPositioned { c ->
-                        DiagLog.i("弹幕顶槽: track=$t 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height}")
+                        if (!loggedTop) {
+                            loggedTop = true
+                            DiagLog.i("弹幕顶槽: track=$t 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height}")
+                        }
                     },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -301,9 +309,13 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
         Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
             for (t in 0 until BOTTOM_TRACKS) {
                 val slotTrack = BOTTOM_TRACKS - 1 - t
+                var loggedBot by remember(slotTrack) { mutableStateOf(false) }
                 Box(
                     Modifier.fillMaxWidth().height(fixedRowDp).onGloballyPositioned { c ->
-                        DiagLog.i("弹幕底槽: track=$slotTrack 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height}")
+                        if (!loggedBot) {
+                            loggedBot = true
+                            DiagLog.i("弹幕底槽: track=$slotTrack 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height}")
+                        }
                     },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -340,8 +352,11 @@ private fun RollingDm(
     val inBounds = trackYPx + trackHpx <= availH + 0.5f
     var textW by remember { mutableStateOf(0f) }
     val anim = remember(entry.id) { Animatable(0f) }
-    // 几何诊断: 前 10 条 + 每 10 条打一次轨道号/轨高/纵向偏移/容器与可用高/密度, 对照"只显一行"是轨高压扁、位移失效还是满轨叠压。
-    if (entry.id <= 10 || entry.id % 10L == 0L) {
+    // 诊断采样: 前 10 条 + 每 10 条; 盒坐标/图文对齐打点只在条目首帧定位时打一次, 不随滚动每帧重复取 bounds、拼串、写日志。
+    val sample = entry.id <= 10 || entry.id % 10L == 0L
+    var loggedBox by remember(entry.id) { mutableStateOf(false) }
+    var loggedText by remember(entry.id) { mutableStateOf(false) }
+    if (sample) {
         DiagLog.i("弹幕滚动几何: id=${entry.id} track=$track 轨高=${trackHpx.toInt()}px Y=${trackYPx.toInt()}px 可用H=${availH.toInt()} density=${"%.2f".format(density.density)} fsPx=${fontSize.toInt()}")
     }
     // 字宽 measure 出来后再启动横穿: 否则终点按 0 宽度算, 文字会贴在边缘停住。
@@ -372,8 +387,11 @@ private fun RollingDm(
                 translationX = lerp(containerW, -textW, anim.value)
             }
             .onGloballyPositioned { c ->
-                val b = c.boundsInRoot()
-                DiagLog.i("弹幕盒坐标: id=${entry.id} track=$track 期望Y=${trackYPx.toInt()} 盒rootTop=${b.top.toInt()} 盒h=${c.size.height} 盒w=${c.size.width}")
+                if (!loggedBox && sample) {
+                    loggedBox = true
+                    val b = c.boundsInRoot()
+                    DiagLog.i("弹幕盒坐标: id=${entry.id} track=$track 期望Y=${trackYPx.toInt()} 盒rootTop=${b.top.toInt()} 盒h=${c.size.height} 盒w=${c.size.width}")
+                }
             },
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -395,8 +413,11 @@ private fun RollingDm(
                     when (seg) {
                         is DmSegment.TextSeg -> BasicText(seg.text, style = textStyle, softWrap = false,
                             modifier = Modifier.onGloballyPositioned { c ->
-                                val b = c.boundsInRoot()
-                                DiagLog.i("弹幕图文对齐: id=${entry.id} seg=text rootTop=${b.top.toInt()} h=${c.size.height} center=${(b.top + c.size.height / 2).toInt()}")
+                                if (!loggedText && sample) {
+                                    loggedText = true
+                                    val b = c.boundsInRoot()
+                                    DiagLog.i("弹幕图文对齐: id=${entry.id} seg=text rootTop=${b.top.toInt()} h=${c.size.height} center=${(b.top + c.size.height / 2).toInt()}")
+                                }
                             })
                         is DmSegment.EmoteSeg -> EmoteImage(seg.emote, fontSize, trackHpx, density, entry.id)
                     }
@@ -434,12 +455,17 @@ private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: and
         if (bmp == null) bmp = loadEmoteBitmap(emote.url)?.also { emoteBitmapCache[emote.url] = it }
     }
     val cached = bmp
+    val sampleEmote = entryId <= 10 || entryId % 10L == 0L
+    var loggedEmote by remember(entryId) { mutableStateOf(false) }
     if (cached != null) {
         Image(cached, contentDescription = null, contentScale = ContentScale.Fit,
             modifier = Modifier.width(wDp).height(sizeDp)
                 .onGloballyPositioned { c ->
-                    val b = c.boundsInRoot()
-                    DiagLog.i("弹幕图文对齐: id=$entryId seg=emote cat=${emote.category} rootTop=${b.top.toInt()} h=${c.size.height} center=${(b.top + c.size.height / 2).toInt()}")
+                    if (!loggedEmote && sampleEmote) {
+                        loggedEmote = true
+                        val b = c.boundsInRoot()
+                        DiagLog.i("弹幕图文对齐: id=$entryId seg=emote cat=${emote.category} rootTop=${b.top.toInt()} h=${c.size.height} center=${(b.top + c.size.height / 2).toInt()}")
+                    }
                 })
     } else {
         Spacer(Modifier.width(wDp).height(sizeDp))
@@ -459,15 +485,20 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, containerH: Float) {
         if (trackTop) top + entry.track * rowH
         else containerH - (entry.track + 1) * rowH
     }
+    var loggedBox by remember(entry.id) { mutableStateOf(false) }
+    var loggedText by remember(entry.id) { mutableStateOf(false) }
     Box(
         Modifier
             .fillMaxSize()
             .alpha(alpha)
             .padding(horizontal = 8.dp)
             .onGloballyPositioned { c ->
-                // 固定弹幕总量小(顶2/底2), 每条都打盒坐标, 便于真机对照底轨条目盒 root top 是否贴底。
-                val b = c.boundsInRoot()
-                DiagLog.i("固定弹幕盒坐标: id=${entry.id} mode=${entry.mode} track=${entry.track} 期望Y=${trackYPx.toInt()} 盒rootTop=${b.top.toInt()} 盒h=${c.size.height} 盒w=${c.size.width}")
+                // 固定弹幕总量小(顶2/底2), 首帧定位打一次盒坐标, 便于真机对照底轨条目盒 root top 是否贴底。
+                if (!loggedBox) {
+                    loggedBox = true
+                    val b = c.boundsInRoot()
+                    DiagLog.i("固定弹幕盒坐标: id=${entry.id} mode=${entry.mode} track=${entry.track} 期望Y=${trackYPx.toInt()} 盒rootTop=${b.top.toInt()} 盒h=${c.size.height} 盒w=${c.size.width}")
+                }
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -483,8 +514,11 @@ private fun FixedDm(entry: DmEntry, trackTop: Boolean, containerH: Float) {
                 when (seg) {
                     is DmSegment.TextSeg -> BasicText(seg.text, style = textStyle, softWrap = false,
                         modifier = Modifier.onGloballyPositioned { c ->
-                            val b = c.boundsInRoot()
-                            DiagLog.i("弹幕图文对齐: id=${entry.id} seg=text rootTop=${b.top.toInt()} h=${c.size.height} center=${(b.top + c.size.height / 2).toInt()}")
+                            if (!loggedText) {
+                                loggedText = true
+                                val b = c.boundsInRoot()
+                                DiagLog.i("弹幕图文对齐: id=${entry.id} seg=text rootTop=${b.top.toInt()} h=${c.size.height} center=${(b.top + c.size.height / 2).toInt()}")
+                            }
                         })
                     is DmSegment.EmoteSeg -> EmoteImage(seg.emote, fontSize, rowH, density, entry.id)
                 }

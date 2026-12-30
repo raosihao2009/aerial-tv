@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
@@ -496,11 +497,12 @@ fun DanmakuSendDialog(
                                 children = { EmoteThumb(emote, null, 22.dp) },
                             )
                         }.toMap()
-                        // 自绘光标: 1s 周期硬切换闪烁(前半亮后半灭), 相位前半段为亮。
+                        // 自绘光标: 533ms 周期线性相位硬切换(前半亮后半灭), 贴近系统光标 blink 节奏;
+                        // 不能用默认 tween 缓动: 相位非线性会让亮/灭两段时长不对称, 闪烁一快一慢显得别扭。
                         val cursorTransition = rememberInfiniteTransition(label = "cursor")
                         val cursorPhase by cursorTransition.animateFloat(
                             initialValue = 0f, targetValue = 1f,
-                            animationSpec = infiniteRepeatable(tween(1000)),
+                            animationSpec = infiniteRepeatable(tween(533, easing = LinearEasing)),
                             label = "cursor-phase",
                         )
                         val cursorOn = cursorPhase < 0.5f

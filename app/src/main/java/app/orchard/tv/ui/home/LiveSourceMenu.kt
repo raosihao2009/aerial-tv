@@ -569,6 +569,9 @@ fun LiveSourceMenu(
                 )
                 val plateW = tileW * columns + gridGap * (columns - 1) + 52.dp
                 val plateX = gridMargin - 26.dp
+                // 底板进场/换排的 Y 位移走 graphicsLayer 合成层, 不再用 Modifier.offset 每帧 relayout
+                // 整块底板(含下面 4 层圆角与渐变); 静态位置由 offset 锁定, 动画只刷合成层。
+                val plateDrift = with(density) { (plateY - plateTop).toPx() }
                 // 和一级菜单的 bakeLivePlate 完全同一套参数, 只把"壁纸那层的颜色"换成中性灰;
                 // 但这里用矢量方式画(不烘焙成图), 首排/双排高度变化时 32dp 圆角永远不变形。
                 //   磨砂: 灰 55% (FILM_FROST)
@@ -579,10 +582,13 @@ fun LiveSourceMenu(
                 val greyLevel = remember(Wallpapers.backdrop) { frostGreyLevel() }
                 Box(
                     Modifier
-                        .offset(x = plateX, y = plateY)
+                        .offset(x = plateX, y = plateTop)
                         .width(plateW)
                         .height(plateHeight)
-                        .graphicsLayer { this.alpha = alpha }
+                        .graphicsLayer {
+                            this.alpha = alpha
+                            translationY = plateDrift
+                        }
                         .drawBehind {
                             val corner = 32.dp.toPx()
                             val rim = 1.2.dp.toPx()
