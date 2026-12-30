@@ -1102,7 +1102,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1675;
+const PAGE_VER = 1676;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3176,10 +3176,11 @@ const Danmaku = {
     const baseFsPx = dmFontPx(25);
     const baseLineH = Math.max(baseFsPx, Math.round(baseFsPx * 1.3));
     const rollCount = Math.max(1, Math.min(10, Math.floor(availH / baseLineH)));
-    // 大表情(通用/房间): 固定顶/底轨双槽避让; 滚动轨只占上轨, 下轨放开给普通弹幕按安全距错峰复用。
+    // 大表情(房间): 选轨占连续双槽。固定顶/底轨邻槽锁到停留结束; 滚动轨邻轨先占位, measure 字宽后按领先窗提前释放,
+    // 让邻轨普通弹幕晚一个"字宽+安全距"的水平相位差再进, 避免上下轨同进度横穿把大表情压到邻轨文字上。
     const big = dmBigEmote(m);
     const fixedDm = m.mode === 5 || m.mode === 4;
-    const slots = (big && fixedDm) ? 2 : 1;
+    const slots = big ? 2 : 1;
     // 固定弹幕(顶5/底4)每条占独立轨, 预留 4 槽; 不受分区影响。
     const n = fixedDm ? 4 : rollCount;
     const track = this.freeTrack(m.mode, n, slots);
@@ -3217,7 +3218,15 @@ const Danmaku = {
       const gapPx = 40;
       const lead = dmDuration() * (w + gapPx) / (W + w);
       this.trackFree['roll'][track] = Date.now() + lead;
-      // 滚动大表情只占上轨: 下轨不锁邻槽, 放开给普通弹幕错峰复用(水平安全距沿用同轨 40px 领先窗)。
+      // 大表情邻轨延迟一个领先窗再进: 与大表情保持"字宽+安全距"的水平相位差, 避免上下轨同进度横穿压字;
+      // 窗长按本条宽度折算(长弹幕窗长、短弹幕窗短), 窗过后邻轨照常错峰复用, 不锁死整条横穿。
+      if (big) {
+        const neighFree = Date.now() + lead;
+        [track - 1, track + 1].forEach(i => {
+          if (i >= 0 && i < n && (this.trackFree['roll'][i] || 0) < neighFree) this.trackFree['roll'][i] = neighFree;
+        });
+      }
+      // 滚动大表情邻轨只错峰一个领先窗, 窗后放开复用(水平安全距沿用同轨 40px 领先窗)。
       // 滚动弹幕统一右→左, 对齐 BT 主观感(不再按 mode=4 做反向)。
       const kf = [{ transform: 'translateX(' + W + 'px)' }, { transform: 'translateX(' + (-w) + 'px)' }];
       const anim = item.animate(kf, { duration: dmDuration(), easing: 'linear' });

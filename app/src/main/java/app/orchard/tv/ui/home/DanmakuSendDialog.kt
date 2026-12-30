@@ -5,6 +5,9 @@ import android.content.Context
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
@@ -493,6 +496,14 @@ fun DanmakuSendDialog(
                                 children = { EmoteThumb(emote, null, 22.dp) },
                             )
                         }.toMap()
+                        // 自绘光标: 1s 周期硬切换闪烁(前半亮后半灭), 相位前半段为亮。
+                        val cursorTransition = rememberInfiniteTransition(label = "cursor")
+                        val cursorPhase by cursorTransition.animateFloat(
+                            initialValue = 0f, targetValue = 1f,
+                            animationSpec = infiniteRepeatable(tween(1000)),
+                            label = "cursor-phase",
+                        )
+                        val cursorOn = cursorPhase < 0.5f
                         // 自绘光标定位: 前缀普通文字按字体实测宽 + 光标前已插入表情位图宽累加, 不走透明层占位符排版宽。
                         val measurer = rememberTextMeasurer()
                         val measureStyle = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium)
@@ -577,13 +588,13 @@ fun DanmakuSendDialog(
                             cursorBrush = SolidColor(Color.Transparent),
                             singleLine = true,
                         )
-                        // 自绘光标: 按实测前缀宽定位竖线, 与可见层位图对齐; 随输入框横滑同步偏移。
-                        if (inputFocused) {
+                        // 自绘光标: 按实测前缀宽定位竖线, 与可见层位图对齐; 随输入框横滑同步偏移; 按相位闪烁。
+                        if (inputFocused && cursorOn) {
                             Box(
                                 Modifier
                                     .offset { IntOffset((cursorContentPx - textScroll.value).toInt(), 0) }
                                     .align(Alignment.CenterStart)
-                                    .width(1.dp)
+                                    .width(2.dp)
                                     .height(22.dp)
                                     .background(Color.White),
                             )
