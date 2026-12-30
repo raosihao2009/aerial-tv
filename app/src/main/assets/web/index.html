@@ -634,14 +634,16 @@
     text-shadow: 1px 1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, -1px -1px 0 #000, 1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000; will-change: transform; }
   .live-stage .dm-item.dm-top, .live-stage .dm-item.dm-bottom { left: 0; right: 0; width: 100%; text-align: center; }
   .live-stage .dm-item .dm-emote { display: inline-block; vertical-align: middle; margin: 0 1px;
-    object-fit: contain; pointer-events: none; user-select: none; -webkit-user-drag: none; }
+    object-fit: contain; pointer-events: none; user-select: none; -webkit-user-drag: none;
+    /* 表情位图不叠文字黑边/投影: 显式清掉父级继承的 text-shadow, 兜底个别 WebView 把阴影画到 img 外框。 */
+    text-shadow: none; filter: none; }
   /* 弹幕发送条: 输入框 + 发送钮, 第三排(播放器下方)。 */
   .live-stage .dm-send { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
   /* 输入框: contenteditable 节点, 可内嵌小表情图; 行高贴字号, 内嵌图垂直居中。 */
   .live-stage .dm-send .dm-input { flex: 1; min-width: 0; min-height: 38px; padding: 8px 12px; border-radius: 10px;
     border: 1px solid var(--sep); background: var(--fill); color: var(--label); font-size: 14px; line-height: 22px;
     white-space: nowrap; overflow-x: auto; overflow-y: hidden; word-break: break-all; -webkit-overflow-scrolling: touch;
-    scrollbar-width: none; }
+    touch-action: pan-x; scrollbar-width: none; }
   .live-stage .dm-send .dm-input::-webkit-scrollbar { display: none; }
   .live-stage .dm-send .dm-input:empty::before { content: attr(data-placeholder); color: var(--secondary); }
   .live-stage .dm-send .dm-input:disabled { opacity: .45; cursor: not-allowed; }
@@ -1106,7 +1108,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1681;
+const PAGE_VER = 1682;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3358,6 +3360,7 @@ function appendDmSegments(item, m, fsPx) {
     img.alt = e.label || hit;
     img.className = 'dm-emote';
     const bigEmote = /^room_/.test(e.unique || '');
+    const cat = /^room_/.test(e.unique || '') ? 'room' : /^emoji_/.test(e.unique || '') ? 'system' : 'official';
     const h = bigEmote ? Math.round(fsPx * 2) : Math.max(fsPx, Math.round(fsPx * 1.3));
     img.style.height = h + 'px';
     img.style.width = (e.width && e.height ? h * e.width / e.height : h) + 'px';
@@ -3366,6 +3369,8 @@ function appendDmSegments(item, m, fsPx) {
       if (img.naturalWidth > 0 && img.naturalHeight > 0) {
         img.style.width = Math.round(h * img.naturalWidth / img.naturalHeight) + 'px';
       }
+      // 与 TV 端对齐打点: 类别/是否大表情/盒高/声明与位图实际尺寸, 真机核对 room 未被误判 official、比例未失真。
+      reportFeDiag('dm-emote', `cat=${cat} uniq=${e.unique || ''} big=${bigEmote} h=${h} fs=${fsPx} decl=${e.width}x${e.height} bmp=${img.naturalWidth}x${img.naturalHeight}`);
     };
     img.draggable = false;
     item.appendChild(img);
@@ -3925,20 +3930,33 @@ function hideDiagWhileOpen() {
 /* 点下载后立刻弹出的本地等待窗: 盖住 WebView 等附件响应头的 1-2 秒空窗期。
    外观与正式确认窗完全一致(标题按类型/副标题目录/文件名/双按钮), 仅响应头回来前按钮置灰,
    不再单独套一套"正在准备下载"的假文案; onDownloadStart 回到 __aerialConfirmDownload 时复用同窗替换。 */
+/* 下载文件名补当前日期时间戳: 等待窗(假窗)响应头还没回, 文件名先按点击时刻展示 YYYYMMDD-HHMM;
+   真窗以壳 onDownloadStart 回传的 disposition 名为准覆盖。扩展名前插入时间戳, 无扩展名则直接后缀。 */
+function stampFileName(name, stamp) {
+  if (!name) return name;
+  const dot = name.lastIndexOf('.');
+  if (dot < 0) return name + '-' + stamp;
+  return name.substring(0, dot) + '-' + stamp + name.substring(dot);
+}
 function openPendingSheet(name) {
   dlSheet.pending = true; dlSheet.busy = false; dlSheet.got = false;
   dlSheet.okB = null; dlSheet.pathB = null; dlSheet.cancel = null;
   clearTimeout(dlSheet.timer);
   hideDiagWhileOpen();
-  dlSheet.pendingName = name || '';
+  const now = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const stamp = now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate())
+    + '-' + pad(now.getHours()) + pad(now.getMinutes());
+  dlSheet.pendingName = stampFileName(name || '', stamp);
   // 正式确认窗同款目录回填, 保证副标题一致; 壳钩子未注入时静默用系统下载目录兜底。
   try {
     const g = Android.getDownloadDir();
     if (g) { const p = g.split('|'); lastDir.uri = p[0] || ""; lastDir.label = p[1] || ""; }
   } catch (_) {}
-  const isLog = name.startsWith('aerial-log');
-  const isDiag = name.startsWith('aerial-diag');
-  const isBackup = name.startsWith('aerial-backup');
+  const nm = name || '';
+  const isLog = nm.startsWith('aerial-log');
+  const isDiag = nm.startsWith('aerial-diag');
+  const isBackup = nm.startsWith('aerial-backup');
   const title = isLog ? '导出诊断日志' : isDiag ? '导出诊断信息' : isBackup ? '导出备份' : '下载文件';
   openSheet(body => {
     const icon = el('div', 'dl-icon');
@@ -3947,10 +3965,12 @@ function openPendingSheet(name) {
     body.appendChild(el('div', 'dl-title', title));
     const sub = el('div', 'dl-sub', lastDir.label ? ("将保存到：" + lastDir.label) : "将保存到手机下载目录");
     body.appendChild(sub);
-    body.appendChild(el('div', 'dl-name', name || ''));
+    body.appendChild(el('div', 'dl-name', dlSheet.pendingName || ''));
     const actions = el('div', 'dl-actions');
-    const pathB = el('button', 'psolo', '自定义下载路径'); pathB.disabled = true;
-    const okB = el('button', 'pact', '立即下载'); okB.disabled = true;
+    // 等待窗: 路径选择不置灰, 可正常进系统目录挑选; 确认下载钮仍置灰(响应头未回, 不能发起下载), 文案"正在准备..."。
+    const pathB = el('button', 'psolo', '自定义下载路径');
+    pathB.onclick = () => { if (dlSheet.busy) return; try { Android.pickDownloadDir(); } catch (_) {} };
+    const okB = el('button', 'pact', '正在准备...'); okB.disabled = true;
     actions.appendChild(pathB);
     actions.appendChild(okB);
     body.appendChild(actions);
@@ -4006,8 +4026,8 @@ window.__aerialConfirmDownload = (name) => {
       dlSheet.busy = true;
       okB.disabled = true;
       pathB.disabled = true;
-      // 响应头/总量回来之前先显准备中, 不挂 0B/— 让人误以为卡死。
-      okB.textContent = '正在准备…';
+      // 响应头/总量回来之前先显下载中, 不挂 0B/— 让人误以为卡死。
+      okB.textContent = '下载中...';
       try { Android.onDownloadConfirm(true, lastDir.uri); } catch (_) {}
       // 壳没回推进度(旧壳/响应无长度)时不能一直挂在准备中: 静默 1.5s 就退成不带数字的下载中。
       clearTimeout(dlSheet.timer);
