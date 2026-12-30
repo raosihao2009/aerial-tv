@@ -1105,7 +1105,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1687;
+const PAGE_VER = 1688;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -4985,11 +4985,12 @@ function renderLive() {
     const tabLabel = k => (EMOTE_TABS.find(t => t.key === k) || {}).label || k;
     const hasEmote = k => emoteList.some(e => (e.category || 'official') === k);
     // 序列化: 文本节点取文本, 内嵌表情 img 取触发词 data-label, 拼成待发送字符串。
+    const NBSP = '\u00A0';
     const readInput = () => {
       let out = '';
       const walk = node => {
         Array.prototype.forEach.call(node.childNodes, n => {
-          if (n.nodeType === 3) out += n.textContent;
+          if (n.nodeType === 3) out += n.textContent.replace(/\u00A0/g, ' ');
           else if (n.nodeType === 1) {
             if (n.tagName === 'IMG' && n.dataset.label) out += n.dataset.label;
             else walk(n);
@@ -5008,12 +5009,17 @@ function renderLive() {
     };
     // 占位不依赖 :empty: contenteditable 清空/手动删字后浏览器常残留 <br>, :empty 判定为假会挡住占位;
     // 按实际可读文本空否切换 .ph 类, 残留 <br> 不影响占位显示。
+    // 空态在框内留一个 NBSP 锚点: 纯 <br> 空行无字形, 原生 caret 基线落到行盒底部、竖线/柄偏低;
+    // NBSP 有字形, caret 基线对齐字形垂直居中。占位 ::before 盖在 NBSP 上不可见, 读取已归一为空格并 trim。
+    const ensureAnchor = () => {
+      if (!readInput().trim()) { dmInput.innerHTML = ''; dmInput.appendChild(document.createTextNode(NBSP)); }
+    };
     const syncPlaceholder = () => { dmInput.classList.toggle('ph', !readInput().trim()); };
-    const clearInput = () => { dmInput.innerHTML = ''; syncPlaceholder(); };
+    const clearInput = () => { ensureAnchor(); syncPlaceholder(); };
     // 系统小表情: 插入输入框光标处成内嵌图; 不主动拉起输入法。
     const insertEmote = e => {
       if (!e || !e.label) return;
-      if (dmWeight(readInput()) + dmWeight(e.label) > DM_MAX) { toast('弹幕内容过长'); return; }
+      if (dmWeight(readInput().trim()) + dmWeight(e.label) > DM_MAX) { toast('弹幕内容过长'); return; }
       const img = document.createElement('img');
       img.className = 'dm-inline-emote';
       img.src = emoteImgUrl(e.url);
@@ -5138,12 +5144,29 @@ function renderLive() {
     };
     dmSendBtn.onclick = doSend;
     // 回车/软键盘换行直接发送: 物理键走 keydown, 移动端 IME 段落/换行插入走 beforeinput, 都拦截不写换行。
-    dmInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSend(); } });
-    dmInput.addEventListener('beforeinput', e => {
-      if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') { e.preventDefault(); doSend(); }
+    // 选区是否落在句首(首个可见字符之前): 起点在容器内第一个子节点上且偏移 0; 容器外/无选区视为句首。
+    const caretAtStart = () => {
+      const sel = getSelection();
+      if (!sel || sel.rangeCount === 0) return true;
+      const r = sel.getRangeAt(0);
+      if (!dmInput.contains(r.startContainer)) return true;
+      const first = dmInput.firstChild;
+      return !!first && r.startContainer === first && r.startOffset === 0;
+    };
+    // 句首不允许输入空格: 空框/纯占位或光标在句首时拦截空格; 纯空格仍按空处理(发送/占位走 trim)。
+    const isSpaceData = d => typeof d === 'string' && /^[ \u00A0]+$/.test(d);
+    dmInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); doSend(); return; }
+      if (e.key === ' ' && (!readInput().trim() || caretAtStart())) e.preventDefault();
     });
-    // IME 组词/插图/删字后按实际文本空否刷新占位, 避免残留 <br> 或表情图让占位不出现。
-    dmInput.addEventListener('input', syncPlaceholder);
+    dmInput.addEventListener('beforeinput', e => {
+      if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') { e.preventDefault(); doSend(); return; }
+      if (e.inputType === 'insertText' && isSpaceData(e.data) && (!readInput().trim() || caretAtStart())) e.preventDefault();
+    });
+    // IME 组词/插图/删字后按实际文本空否刷新占位, 避免残留 <br> 或表情图让占位不出现; 删到空则补回锚点。
+    const onInput = () => { syncPlaceholder(); if (!readInput().trim()) ensureAnchor(); };
+    dmInput.addEventListener('input', onInput);
+    ensureAnchor();
     syncPlaceholder();
     // 横滑兜底: 内嵌输入框超长 nowrap 内容在部分 WebView 里手指拖动被当作光标/文本选择, 容器不滚;
     // 横向位移超阈值时主动回写 scrollLeft, 不 preventDefault 以免干扰光标移动与选择。

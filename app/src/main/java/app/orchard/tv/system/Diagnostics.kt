@@ -327,8 +327,12 @@ object Diagnostics {
     private fun logcat(): List<String> = runCatching {
         val args = listOf("logcat", "-d", "-v", "time", "-t", "400") + LOG_TAGS.map { "$it:V" } + "*:S"
         val p = ProcessBuilder(args).redirectErrorStream(true).start()
-        val lines = p.inputStream.bufferedReader().use { it.readLines() }
-        // logcat -d ends by itself once it has printed the buffer.
+        // 读行放后台线程, 主线程 waitFor 限时 2s: 个别环境 logcat 进程不退会把 readLines 永久挂住, 超时即销毁。
+        val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val reader = Thread { p.inputStream.bufferedReader().use { r -> r.forEachLine { lines.add(it) } } }
+        reader.start()
+        if (!p.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) p.destroy()
+        reader.join(1000)
         p.destroy()
         lines.takeLast(200)
     }.getOrElse { listOf("logcat unreadable: $it") }

@@ -331,12 +331,18 @@ object DiagLog {
         return LogExport(head.toByteArray(Charsets.UTF_8), disk, tail.toByteArray(Charsets.UTF_8))
     }
 
-    /** 取磁盘文件尾部最近 n 行, 写到同目录临时文件; 导出用, 避免几十 MB 全量进内存/页面。 */
+    /** 取磁盘文件尾部最近 n 行, 写到同目录临时文件; 环形缓冲流式保留尾行, 不全量 toList 进内存。 */
     private fun tailFile(src: File, n: Int): File? = runCatching {
         val d = dir ?: return null
-        val lines = src.useLines { it.toList().takeLast(n) }
+        val ring = ArrayDeque<String>(n)
+        src.useLines { seq ->
+            seq.forEach { line ->
+                ring.addLast(line)
+                if (ring.size > n) ring.removeFirst()
+            }
+        }
         val tmp = File(d, ".export-tmp-${src.name}")
-        tmp.writeText(lines.joinToString("\n") + "\n", Charsets.UTF_8)
+        tmp.writeText(ring.joinToString("\n") + "\n", Charsets.UTF_8)
         tmp
     }.getOrNull()
 
