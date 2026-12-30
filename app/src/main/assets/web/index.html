@@ -1104,7 +1104,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1679;
+const PAGE_VER = 1680;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3217,6 +3217,12 @@ const Danmaku = {
       reportFeDiag('dm-geo', `mode=${m.mode} area=${areaPct} track=${track} n=${n} baseFs=${baseFsPx.toFixed(1)} rowH=${rowH.toFixed(1)} availH=${availH.toFixed(1)} top=${top.toFixed(1)} W=${W} H=${layer.clientHeight}${geom} | ${String(m.text).slice(0, 12)}`);
     }
     layer.appendChild(item);
+    // 条目盒高超出行盒时在槽位内垂直居中, 避免贴顶/贴底越界被 layer overflow 裁掉半截。
+    const itemH = item.offsetHeight;
+    if (itemH > 0) {
+      const vOffset = (rowH - itemH) / 2;
+      if (Math.abs(vOffset) > 0.5) item.style.top = (top + vOffset) + 'px';
+    }
     // 条目级矩形取证: 对照期望 top 与实际盒顶/盒高, 区分"top 算错/基准祖先错位/条目在轨内被垂直居中"。
     if (m.mode === 5 || m.mode === 4 || this.added <= 6) {
       const ir = item.getBoundingClientRect();
@@ -3225,10 +3231,14 @@ const Danmaku = {
     }
     if (m.mode !== 5 && m.mode !== 4) {
       const w = item.offsetWidth;
+      // 横穿距离 = 容器宽 + 字宽; 长文字按比例延长时长, 保证所有弹幕同速(对齐 TV 端等速口径),
+      // 不再用固定时长导致短弹幕偏慢、长弹幕偏快。
+      const baseDur = dmDuration();
+      const dur = Math.round(baseDur * (W + w) / W);
       // 同轨错峰复用: 前车车头走过(前车字宽 + 安全间距)对应的距离后, 后车即可同轨跟进,
-      // 不再把整条横穿锁死占满整轨。领先窗按比例由整条横穿时长折算, 短弹幕很快让出同轨。
+      // 不再把整条横穿锁死占满整轨。领先窗按补偿后时长折算, 短弹幕很快让出同轨。
       const gapPx = 40;
-      const lead = dmDuration() * (w + gapPx) / (W + w);
+      const lead = dur * (w + gapPx) / (W + w);
       this.trackFree['roll'][track] = Date.now() + lead;
       // 大表情邻轨延迟一个领先窗再进: 与大表情保持"字宽+安全距"的水平相位差, 避免上下轨同进度横穿压字;
       // 窗长按本条宽度折算(长弹幕窗长、短弹幕窗短), 窗过后邻轨照常错峰复用, 不锁死整条横穿。
@@ -3241,7 +3251,7 @@ const Danmaku = {
       // 滚动大表情邻轨只错峰一个领先窗, 窗后放开复用(水平安全距沿用同轨 40px 领先窗)。
       // 滚动弹幕统一右→左, 对齐 BT 主观感(不再按 mode=4 做反向)。
       const kf = [{ transform: 'translateX(' + W + 'px)' }, { transform: 'translateX(' + (-w) + 'px)' }];
-      const anim = item.animate(kf, { duration: dmDuration(), easing: 'linear' });
+      const anim = item.animate(kf, { duration: dur, easing: 'linear' });
       anim.onfinish = function () { item.remove(); };
     } else {
       // 顶/底固定弹幕对齐 B 站停留 10 秒出屏。
@@ -3349,6 +3359,12 @@ function appendDmSegments(item, m, fsPx) {
     const h = bigEmote ? Math.round(fsPx * 2) : Math.max(fsPx, Math.round(fsPx * 1.3));
     img.style.height = h + 'px';
     img.style.width = (e.width && e.height ? h * e.width / e.height : h) + 'px';
+    // 图片加载完成后按位图实际宽高比校正宽度, 素材声明尺寸不准时避免盒比例错、贴纸变矮留白。
+    img.onload = function () {
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+        img.style.width = Math.round(h * img.naturalWidth / img.naturalHeight) + 'px';
+      }
+    };
     img.draggable = false;
     item.appendChild(img);
     rest = rest.substring(idx + hit.length);

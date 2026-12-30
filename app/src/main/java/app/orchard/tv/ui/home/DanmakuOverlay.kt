@@ -452,15 +452,20 @@ private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: and
     // 房间(room)大表情: 高度取字号两倍; 系统小黄脸(system)/通用(official)跟随行盒(1.3 字号)。
     val bigEmote = emote.category == "room"
     val hPx = if (bigEmote) fontPx * 2f else lineHpx
-    val sizeDp = with(density) { hPx.toDp() }
-    val ratio = if (emote.width > 0 && emote.height > 0) emote.height.toFloat() / emote.width else 1f
-    val wDp = if (emote.width > 0) sizeDp / ratio else sizeDp
     var bmp by remember(emote.url) { mutableStateOf(emoteBitmapCache[emote.url]) }
     LaunchedEffect(emote.url) {
         if (bmp == null) bmp = loadEmoteBitmap(emote.url)?.also { emoteBitmapCache[emote.url] = it }
     }
     val cached = bmp
-    val sampleEmote = entryId <= 10 || entryId % 10L == 0L
+    // 宽高比优先用解码后位图实际尺寸, 素材声明 width/height 兜底; 避免声明尺寸不准导致盒比例错、
+    // Fit 居中后四周留白、贴纸看起来变矮变小。
+    val ratio = when {
+        cached != null && cached.width > 0 && cached.height > 0 -> cached.height.toFloat() / cached.width
+        emote.width > 0 && emote.height > 0 -> emote.height.toFloat() / emote.width
+        else -> 1f
+    }
+    val sizeDp = with(density) { hPx.toDp() }
+    val wDp = if (ratio > 0f) sizeDp / ratio else sizeDp
     var loggedEmote by remember(entryId) { mutableStateOf(false) }
     // 槽位盒固定单行盒高, 普通 .height 会被 incoming maxHeight 压回行盒; room 大表情要 2× 字号,
     // 用 required 尺寸绕过约束按 2× 测量绘制, 在已占的双槽范围内垂直居中溢出(父级未 clip)。
@@ -473,11 +478,11 @@ private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: and
         Image(cached, contentDescription = null, contentScale = ContentScale.Fit,
             modifier = sizeModifier
                 .onGloballyPositioned { c ->
-                    if (!loggedEmote && sampleEmote) {
+                    if (!loggedEmote) {
                         loggedEmote = true
                         val b = c.boundsInRoot()
-                        // 打点带分支判定/计算高/字号/行盒/unique, 真机对照 room 表情是否进了 2× 分支、高度是否被槽位盒压回行盒。
-                        DiagLog.i("弹幕图文对齐: id=$entryId seg=emote cat=${emote.category} uniq=${emote.unique} big=$bigEmote hPx=${hPx.toInt()} fs=${fontPx.toInt()} lineH=${lineHpx.toInt()} rootTop=${b.top.toInt()} h=${c.size.height} center=${(b.top + c.size.height / 2).toInt()}")
+                        // 全量打点: 类别/触发词/分支/声明与位图实际宽高/盒高, 真机对照是否有 room 被误判 official、位图比例是否失真。
+                        DiagLog.i("弹幕图文对齐: id=$entryId seg=emote cat=${emote.category} uniq=${emote.unique} big=$bigEmote hPx=${hPx.toInt()} fs=${fontPx.toInt()} lineH=${lineHpx.toInt()} decl=${emote.width}x${emote.height} bmp=${cached.width}x${cached.height} rootTop=${b.top.toInt()} h=${c.size.height} center=${(b.top + c.size.height / 2).toInt()}")
                     }
                 })
     } else {
@@ -573,8 +578,8 @@ private fun DmText(
     val layout = remember(measurer, text, fontSizePx, lineHeightPx) {
         measurer.measure(text, style = style, softWrap = false)
     }
-    // 描边宽约 0.07em: 黑边先画, 字色后画盖住内圈。
-    val strokePx = fontSizePx * 0.07f
+    // 描边宽约 0.09em: 黑边先画, 字色后画盖住内圈; 比 0.07em 加宽, 保证深色背景上外露黑边足够清晰、不发灰。
+    val strokePx = fontSizePx * 0.09f
     val boxW = with(density) { layout.size.width.toDp() }
     val boxH = with(density) { layout.size.height.toDp() }
     Canvas(modifier = modifier.then(Modifier.width(boxW).height(boxH))) {
