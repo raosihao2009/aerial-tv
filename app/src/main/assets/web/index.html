@@ -1105,7 +1105,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1689;
+const PAGE_VER = 1690;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3844,8 +3844,8 @@ function closeSheet(src) {
 $('#scrim').onclick = () => {
   closeSource = 'scrim';
   const panel = sheet.querySelector('.sheet');
-  // 导出诊断弹窗没有取消键: 点灰遮罩按取消处理, 通知壳清掉待下载附件。
-  if (dlSheet.cancel && panel && panel.classList.contains('dl-sheet')) dlSheet.cancel();
+  // 下载弹窗(等待窗/确认窗/下载中)点灰一律走统一取消; 其余弹窗正常关闭。
+  if (panel && panel.classList.contains('dl-sheet')) dlCancel();
   else closeSheet();
 };
 
@@ -3895,7 +3895,7 @@ function confirmSheet(message, okLabel, danger) {
 }
 
 /* 下载确认弹窗: 确认后不关闭, 下载按钮进入下载中态; 进度由壳 __aerialDownloadProgress 回推, 结束 __aerialDownloadDone 关闭。 */
-const dlSheet = { okB: null, pathB: null, sub: null, busy: false, got: false, timer: 0, diagWas: false, actWas: false, hid: false, pending: false, pendingName: '' };
+const dlSheet = { okB: null, pathB: null, sub: null, busy: false, got: false, timer: 0, diagWas: false, actWas: false, hid: false, pending: false, pendingName: '', cancelled: false };
 /* 本次会话已选的自定义下载目录: uri/label, 由壳 __aerialDownloadDirPicked 回填; 空表示用系统下载目录。 */
 const lastDir = { uri: "", label: "" };
 
@@ -3937,8 +3937,15 @@ function stampFileName(name, stamp) {
   if (dot < 0) return name + '-' + stamp;
   return name.substring(0, dot) + '-' + stamp + name.substring(dot);
 }
+// 下载弹窗统一取消: 标记已取消(拦截后续真窗回推)、通知壳终止待下载附件并关闭弹窗; 等待窗/确认窗/下载中点灰都走这里。
+const dlCancel = () => {
+  dlSheet.cancelled = true;
+  dlSheet.pending = false;
+  try { Android.onDownloadConfirm(false, ""); } catch (_) {}
+  closeSheet('scrim');
+};
 function openPendingSheet(name) {
-  dlSheet.pending = true; dlSheet.busy = false; dlSheet.got = false;
+  dlSheet.pending = true; dlSheet.busy = false; dlSheet.got = false; dlSheet.cancelled = false;
   dlSheet.okB = null; dlSheet.pathB = null; dlSheet.cancel = null;
   clearTimeout(dlSheet.timer);
   hideDiagWhileOpen();
@@ -3956,7 +3963,7 @@ function openPendingSheet(name) {
   const isLog = nm.startsWith('aerial-log');
   const isDiag = nm.startsWith('aerial-diag');
   const isBackup = nm.startsWith('aerial-backup');
-  const title = isLog ? '导出日志文件' : isDiag ? '导出诊断信息' : isBackup ? '导出备份' : '下载文件';
+  const title = isLog ? '导出日志文件' : isDiag ? '导出诊断信息' : isBackup ? '保存备份' : '下载文件';
   openSheet(body => {
     const icon = el('div', 'dl-icon');
     icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>';
@@ -3974,7 +3981,7 @@ function openPendingSheet(name) {
     actions.appendChild(okB);
     body.appendChild(actions);
     dlSheet.okB = okB; dlSheet.pathB = pathB; dlSheet.sub = sub;
-    dlSheet.cancel = () => { try { Android.onDownloadConfirm(false, ""); } catch (_) {} };
+    dlSheet.cancel = dlCancel;
   }, 'dl-sheet');
 }
 
@@ -3994,6 +4001,8 @@ function dlProgressText(done, total) {
 }
 
 window.__aerialConfirmDownload = (name) => {
+  // 等待窗已被点灰取消: 丢弃这次真窗回推, 不再把弹窗换成确认窗。
+  if (dlSheet.cancelled) return;
   const t0 = performance.now();
   const sinceClick = dlClickAt ? Math.round(t0 - dlClickAt) : -1;
   dlSheet.busy = false; dlSheet.okB = null; dlSheet.cancel = null; dlSheet.got = false;
@@ -4004,7 +4013,7 @@ window.__aerialConfirmDownload = (name) => {
     const isLog = name.startsWith('aerial-log');
     const isDiag = name.startsWith('aerial-diag');
     const isBackup = name.startsWith('aerial-backup');
-    const title = isLog ? '导出日志文件' : isDiag ? '导出诊断信息' : isBackup ? '导出备份' : '下载文件';
+    const title = isLog ? '导出日志文件' : isDiag ? '导出诊断信息' : isBackup ? '保存备份' : '下载文件';
     const icon = el('div', 'dl-icon');
     icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>';
     body.appendChild(icon);
@@ -4039,12 +4048,8 @@ window.__aerialConfirmDownload = (name) => {
       if (dlSheet.busy) return;
       try { Android.pickDownloadDir(); } catch (_) {}
     };
-    // 点灰遮罩关闭等同取消: 通知壳清掉待下载附件; 下载进行中不响应, 避免误关。
-    const cancel = () => {
-      if (dlSheet.busy) return;
-      try { Android.onDownloadConfirm(false, ""); } catch (_) {}
-      closeSheet('confirm');
-    };
+    // 点灰遮罩等同取消: 通知壳清掉待下载附件并关窗; 下载进行中也可关闭(壳流继续走完不回推已关弹窗)。
+    const cancel = dlCancel;
     okB.onclick = begin;
     actions.appendChild(pathB);
     actions.appendChild(okB);
