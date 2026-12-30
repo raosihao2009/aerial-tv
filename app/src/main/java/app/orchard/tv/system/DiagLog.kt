@@ -38,6 +38,10 @@ object DiagLog {
     /** 直播事件日志上限: 只记关键事件, 一天差得远。 */
     private const val EVENT_FILE_LIMIT = 512L * 1024
 
+    /** 导出日志只保留每个磁盘文件尾部这么多行: 直播心跳每秒一条, 24h 能攒到几十 MB,
+     *  全量流式给低端机页面解码/落盘都会卡; 诊断报告只看最近一段就够定位问题。 */
+    private const val EXPORT_TAIL_LINES = 6_000
+
     private class Entry(val at: Long, val text: String)
 
     private val lines = ArrayDeque<Entry>()
@@ -295,8 +299,9 @@ object DiagLog {
         val disk = if (fileOn) {
             val own = dirNow?.let { dayFiles(it) }.orEmpty()
             val legacy = legacyDir?.let { dayFiles(it) }.orEmpty()
-            // 旧目录里的排在前面(更早), 同名的以私有目录那份为准。
+            // 旧目录里的排在前面(更早), 同名的以私有目录那份为准; 只留尾部最近一段, 避免心跳刷屏撑爆导出。
             (legacy + own).distinctBy { it.name }.sortedBy { it.name }
+                .mapNotNull { tailFile(it, EXPORT_TAIL_LINES) }
         } else emptyList()
         val tail = buildString {
             if (disk.isEmpty()) {
@@ -325,6 +330,15 @@ object DiagLog {
         i("日志导出: 共 ${tAll - t0}ms 字符=${head.length + tail.length} 文件=${disk.size}")
         return LogExport(head.toByteArray(Charsets.UTF_8), disk, tail.toByteArray(Charsets.UTF_8))
     }
+
+    /** 取磁盘文件尾部最近 n 行, 写到同目录临时文件; 导出用, 避免几十 MB 全量进内存/页面。 */
+    private fun tailFile(src: File, n: Int): File? = runCatching {
+        val d = dir ?: return null
+        val lines = src.useLines { it.takeLast(n).toList() }
+        val tmp = File(d, ".export-tmp-${src.name}")
+        tmp.writeText(lines.joinToString("\n") + "\n", Charsets.UTF_8)
+        tmp
+    }.getOrNull()
 
     /** 今天和昨天的日志文件, 老到新。 */
     private fun dayFiles(dirNow: File): List<File> = runCatching {

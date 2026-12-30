@@ -646,7 +646,7 @@
     white-space: nowrap; overflow-x: auto; overflow-y: hidden; word-break: break-all; -webkit-overflow-scrolling: touch;
     touch-action: pan-x; scrollbar-width: none; }
   .live-stage .dm-send .dm-input::-webkit-scrollbar { display: none; }
-  .live-stage .dm-send .dm-input:empty::before { content: attr(data-placeholder); color: var(--secondary); }
+  .live-stage .dm-send .dm-input.ph::before { content: attr(data-placeholder); color: var(--secondary); }
   .live-stage .dm-send .dm-input:disabled { opacity: .45; cursor: not-allowed; }
   .live-stage .dm-send .dm-input:focus { outline: none; border-color: var(--tint); }
   .live-stage .dm-inline-emote { display: inline-block; height: 20px; max-width: 28px; vertical-align: middle; margin: 0 1px; }
@@ -1109,7 +1109,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1685;
+const PAGE_VER = 1686;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -5008,7 +5008,10 @@ function renderLive() {
       for (const ch of text) w += ch.charCodeAt(0) < 128 ? 1 : 2;
       return w;
     };
-    const clearInput = () => { dmInput.textContent = ''; };
+    // 占位不依赖 :empty: contenteditable 清空/手动删字后浏览器常残留 <br>, :empty 判定为假会挡住占位;
+    // 按实际可读文本空否切换 .ph 类, 残留 <br> 不影响占位显示。
+    const syncPlaceholder = () => { dmInput.classList.toggle('ph', !readInput().trim()); };
+    const clearInput = () => { dmInput.innerHTML = ''; syncPlaceholder(); };
     // 系统小表情: 插入输入框光标处成内嵌图; 不主动拉起输入法。
     const insertEmote = e => {
       if (!e || !e.label) return;
@@ -5141,6 +5144,9 @@ function renderLive() {
     dmInput.addEventListener('beforeinput', e => {
       if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') { e.preventDefault(); doSend(); }
     });
+    // IME 组词/插图/删字后按实际文本空否刷新占位, 避免残留 <br> 或表情图让占位不出现。
+    dmInput.addEventListener('input', syncPlaceholder);
+    syncPlaceholder();
     // 横滑兜底: 内嵌输入框超长 nowrap 内容在部分 WebView 里手指拖动被当作光标/文本选择, 容器不滚;
     // 横向位移超阈值时主动回写 scrollLeft, 不 preventDefault 以免干扰光标移动与选择。
     (() => {
