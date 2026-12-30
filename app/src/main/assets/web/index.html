@@ -1104,7 +1104,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1680;
+const PAGE_VER = 1681;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3920,26 +3920,39 @@ function hideDiagWhileOpen() {
   dlSheet.hid = true;
 }
 
-/* 点下载后立刻弹出的本地等待窗: 盖住 WebView 等附件响应头的 1-2 秒空窗期, 不再让用户干等;
-   正式确认窗由 onDownloadStart 回到 __aerialConfirmDownload 时复用同一张弹窗替换。 */
+/* 点下载后立刻弹出的本地等待窗: 盖住 WebView 等附件响应头的 1-2 秒空窗期。
+   外观与正式确认窗完全一致(标题按类型/副标题目录/文件名/双按钮), 仅响应头回来前按钮置灰,
+   不再单独套一套"正在准备下载"的假文案; onDownloadStart 回到 __aerialConfirmDownload 时复用同窗替换。 */
 function openPendingSheet(name) {
   dlSheet.pending = true; dlSheet.busy = false; dlSheet.got = false;
   dlSheet.okB = null; dlSheet.pathB = null; dlSheet.cancel = null;
   clearTimeout(dlSheet.timer);
   hideDiagWhileOpen();
   dlSheet.pendingName = name || '';
+  // 正式确认窗同款目录回填, 保证副标题一致; 壳钩子未注入时静默用系统下载目录兜底。
+  try {
+    const g = Android.getDownloadDir();
+    if (g) { const p = g.split('|'); lastDir.uri = p[0] || ""; lastDir.label = p[1] || ""; }
+  } catch (_) {}
+  const isLog = name.startsWith('aerial-log');
+  const isDiag = name.startsWith('aerial-diag');
+  const isBackup = name.startsWith('aerial-backup');
+  const title = isLog ? '导出诊断日志' : isDiag ? '导出诊断信息' : isBackup ? '导出备份' : '下载文件';
   openSheet(body => {
     const icon = el('div', 'dl-icon');
     icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>';
     body.appendChild(icon);
-    body.appendChild(el('div', 'dl-title', '正在准备下载'));
-    body.appendChild(el('div', 'dl-sub', '正在等待文件就绪，请稍候'));
+    body.appendChild(el('div', 'dl-title', title));
+    const sub = el('div', 'dl-sub', lastDir.label ? ("将保存到：" + lastDir.label) : "将保存到手机下载目录");
+    body.appendChild(sub);
     body.appendChild(el('div', 'dl-name', name || ''));
     const actions = el('div', 'dl-actions');
-    const waitB = el('button', 'pact', '正在准备…'); waitB.disabled = true;
-    actions.appendChild(waitB);
+    const pathB = el('button', 'psolo', '自定义下载路径'); pathB.disabled = true;
+    const okB = el('button', 'pact', '立即下载'); okB.disabled = true;
+    actions.appendChild(pathB);
+    actions.appendChild(okB);
     body.appendChild(actions);
-    dlSheet.okB = waitB;
+    dlSheet.okB = okB; dlSheet.pathB = pathB; dlSheet.sub = sub;
     dlSheet.cancel = () => { try { Android.onDownloadConfirm(false, ""); } catch (_) {} };
   }, 'dl-sheet');
 }

@@ -45,7 +45,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.orchard.tv.apps.danmaku.DanmakuClient
@@ -558,7 +557,8 @@ private fun fontSizePx(biliSize: Int, pct: Int, containerH: Float): Float {
 /** 行高(px): 字号 1.3 倍, 给中文 descent 留余量, 避免行盒把下半截裁掉。 */
 private fun dmLineHeightPx(fontPx: Float): Float = fontPx * 1.3f
 
-/** 自绘弹幕文本: 先描一圈实心黑边再填字色, 对齐 B 站弹幕轮廓; BasicText 的 Shadow 只有模糊投影, 画不出实心边。 */
+/** 自绘弹幕文本: 八方向偏移叠实心黑边再填字色, 对齐 H5/B 站弹幕轮廓; 不走 Paint.STROKE 轮廓,
+ *  规避部分固件硬件加速下文字描边不渲染的问题; BasicText 的 Shadow 只有模糊投影, 画不出实心边。 */
 @Composable
 private fun DmText(
     text: String,
@@ -578,17 +578,17 @@ private fun DmText(
     val layout = remember(measurer, text, fontSizePx, lineHeightPx) {
         measurer.measure(text, style = style, softWrap = false)
     }
-    // 描边宽约 0.09em: 黑边先画, 字色后画盖住内圈; 比 0.07em 加宽, 保证深色背景上外露黑边足够清晰、不发灰。
-    val strokePx = fontSizePx * 0.09f
+    // 黑边偏移量 ≈0.045em: 八方向各叠一层黑色填充, 再原位填字色; 与 H5 八方向 1px 实心边同口径。
+    val o = fontSizePx * 0.045f
     val boxW = with(density) { layout.size.width.toDp() }
     val boxH = with(density) { layout.size.height.toDp() }
     Canvas(modifier = modifier.then(Modifier.width(boxW).height(boxH))) {
-        drawText(
-            textLayoutResult = layout,
-            color = Color.Black,
-            drawStyle = Stroke(width = strokePx),
-            topLeft = Offset.Zero,
+        val dirs = listOf(
+            Offset(-o, -o), Offset(-o, 0f), Offset(-o, o),
+            Offset(0f, -o),                 Offset(0f, o),
+            Offset(o, -o),  Offset(o, 0f), Offset(o, o),
         )
+        for (d in dirs) drawText(textLayoutResult = layout, color = Color.Black, topLeft = d)
         drawText(textLayoutResult = layout, color = color)
     }
 }
