@@ -578,8 +578,8 @@ private fun DmText(
     val layout = remember(measurer, text, fontSizePx, lineHeightPx) {
         measurer.measure(text, style = style, softWrap = false)
     }
-    // 黑边偏移量 ≈0.045em: 八方向各叠一层黑色填充, 再原位填字色; 与 H5 八方向 1px 实心边同口径。
-    val o = fontSizePx * 0.045f
+    // 黑边偏移量 ≈0.0225em: 八方向各叠一层黑色填充, 再原位填字色; 与 H5 八方向 0.0225em 实心边同口径(减半后)。
+    val o = fontSizePx * 0.0225f
     val boxW = with(density) { layout.size.width.toDp() }
     val boxH = with(density) { layout.size.height.toDp() }
     Canvas(modifier = modifier.then(Modifier.width(boxW).height(boxH))) {

@@ -630,8 +630,9 @@
   .live-stage .dm-layer { position: absolute; inset: 0; overflow: hidden; z-index: 4; pointer-events: none; visibility: hidden; }
   /* 封面/垫图占位态不叠弹幕: 只有首帧就绪(video.ready)后弹幕层才可见。 */
   .live-stage .stage-video.ready ~ .dm-layer { visibility: visible; }
+  /* 描边偏移对齐 TV 比例规则 o=字号×0.0225(八方向实心黑边, 减半后口径); text-shadow 用 em 随字号伸缩, 双端同一比例。 */
   .live-stage .dm-item { position: absolute; left: 0; white-space: nowrap; font-weight: 500; line-height: 1.3;
-    text-shadow: 1px 1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, -1px -1px 0 #000, 1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000; will-change: transform; }
+    text-shadow: 0.0225em 0.0225em 0 #000, 0.0225em -0.0225em 0 #000, -0.0225em 0.0225em 0 #000, -0.0225em -0.0225em 0 #000, 0.0225em 0 0 #000, -0.0225em 0 0 #000, 0 0.0225em 0 #000, 0 -0.0225em 0 #000; will-change: transform; }
   .live-stage .dm-item.dm-top, .live-stage .dm-item.dm-bottom { left: 0; right: 0; width: 100%; text-align: center; }
   .live-stage .dm-item .dm-emote { display: inline-block; vertical-align: middle; margin: 0 1px;
     object-fit: contain; pointer-events: none; user-select: none; -webkit-user-drag: none;
@@ -1108,7 +1109,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1682;
+const PAGE_VER = 1683;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
