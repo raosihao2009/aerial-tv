@@ -168,14 +168,14 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                 seen[fp] = nowNano
             }
             if (isBlocked(msg.mode, msg.color, msg.text)) { blockedCount.longValue++; return@remember }
-            // 第二类大表情(通用/房间)占两轨: 滚动选轨按连续双槽避让; 固定条仍一条一轨。
+            // 大表情(通用 official/房间 room)占两轨: 滚动与固定选轨都按连续双槽避让, 邻轨同步锁释放, 对齐 H5。
             val bigEmote = msg.emotes.values.any { it.category == "official" || it.category == "room" }
             val now = System.nanoTime()
             val track: Int
             val ttl: Long
             when {
-                msg.mode == 5 -> { track = freeTrack(topFreeAt, now, now + 5_000_000_000L, TOP_TRACKS, 1); ttl = 5_000 }
-                msg.mode == 4 -> { track = freeTrack(bottomFreeAt, now, now + 5_000_000_000L, BOTTOM_TRACKS, 1); ttl = 5_000 }
+                msg.mode == 5 -> { track = freeTrack(topFreeAt, now, now + 5_000_000_000L, TOP_TRACKS, if (bigEmote) 2 else 1); ttl = 5_000 }
+                msg.mode == 4 -> { track = freeTrack(bottomFreeAt, now, now + 5_000_000_000L, BOTTOM_TRACKS, if (bigEmote) 2 else 1); ttl = 5_000 }
                 // 滚动弹幕: 动画时长按横穿距离(容器宽+字宽)自适应; 兜底 ttl 留足长文字与卡顿余量,
                 // 不能比动画短, 否则滚到一半被定时清理掐掉。
                 else -> {
