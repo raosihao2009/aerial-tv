@@ -1528,10 +1528,10 @@ const TEXTS = {
   "添加照片",
   "反馈问题",
   "有问题或想让 Aerial 适配这台电视：把下面的诊断信息贴上或下载即可。只含机型、系统版本与最近 24 小时日志。",
-  "下载诊断信息",
+  "导出诊断信息",
   "复制",
   "下载",
-  "下载日志文件",
+  "导出日志文件",
   "播放 Apple TV 航拍影片，画面会标出所在的地点。",
   "轮播每日精选和你的照片。",
   "大号时钟，配合当前壁纸。",
@@ -3956,7 +3956,7 @@ function openPendingSheet(name) {
   const isLog = nm.startsWith('aerial-log');
   const isDiag = nm.startsWith('aerial-diag');
   const isBackup = nm.startsWith('aerial-backup');
-  const title = isLog ? '导出诊断日志' : isDiag ? '导出诊断信息' : isBackup ? '导出备份' : '下载文件';
+  const title = isLog ? '导出日志文件' : isDiag ? '导出诊断信息' : isBackup ? '导出备份' : '下载文件';
   openSheet(body => {
     const icon = el('div', 'dl-icon');
     icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>';
@@ -4004,7 +4004,7 @@ window.__aerialConfirmDownload = (name) => {
     const isLog = name.startsWith('aerial-log');
     const isDiag = name.startsWith('aerial-diag');
     const isBackup = name.startsWith('aerial-backup');
-    const title = isLog ? '导出诊断日志' : isDiag ? '导出诊断信息' : isBackup ? '导出备份' : '下载文件';
+    const title = isLog ? '导出日志文件' : isDiag ? '导出诊断信息' : isBackup ? '导出备份' : '下载文件';
     const icon = el('div', 'dl-icon');
     icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>';
     body.appendChild(icon);
