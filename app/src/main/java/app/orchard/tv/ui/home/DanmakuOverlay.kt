@@ -168,7 +168,7 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                 seen[fp] = nowNano
             }
             if (isBlocked(msg.mode, msg.color, msg.text)) { blockedCount.longValue++; return@remember }
-            // 大表情(通用 official/房间 room)占两轨: 滚动与固定选轨都按连续双槽避让, 邻轨同步锁释放, 对齐 H5。
+            // 大表情(通用 official/房间 room): 固定顶/底轨双槽避让; 滚动轨只占上轨, 下轨放开给普通弹幕按 40px 安全距错峰复用。
             val bigEmote = msg.emotes.values.any { it.category == "official" || it.category == "room" }
             val now = System.nanoTime()
             val track: Int
@@ -180,7 +180,7 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                 // 不能比动画短, 否则滚到一半被定时清理掐掉。
                 else -> {
                     val dur = speedDuration(AerialSettings.danmakuSpeed)
-                    track = freeTrack(rollFreeAt, now, now + dur * 1_000_000L, rollTrackCountRef.intValue, if (bigEmote) 2 else 1)
+                    track = freeTrack(rollFreeAt, now, now + dur * 1_000_000L, rollTrackCountRef.intValue, 1)
                     ttl = (dur * 2 + 2_000).toLong()
                 }
             }
@@ -355,8 +355,7 @@ private fun RollingDm(
         val lead = dur * (textW + gapPx) / (containerW + textW)
         val freeAt = System.nanoTime() + (lead * 1_000_000).toLong()
         onTrackFree(track, freeAt)
-        // 大表情占两轨: 邻轨一并锁到同一释放时刻, 避免小弹幕插进腾出的邻轨。
-        if (entry.bigEmote && track + 1 < rollTracks) onTrackFree(track + 1, freeAt)
+        // 滚动大表情只占上轨: 下轨不锁邻槽, 放开给普通弹幕错峰复用(水平安全距沿用同轨 40px 领先窗)。
         // 单次横穿: 从右屏外滚到左屏外, 结束即由条目清理移除; 不再循环重复(循环会被看成同一条刷两遍)。
         // 滚动弹幕统一右→左, 对齐 BT 主观感(不再按 mode=4 做反向)。
         anim.animateTo(1f, tween(dur, easing = LinearEasing))
