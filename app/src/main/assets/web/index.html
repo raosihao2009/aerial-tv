@@ -1105,7 +1105,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1690;
+const PAGE_VER = 1691;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -3937,7 +3937,8 @@ function stampFileName(name, stamp) {
   if (dot < 0) return name + '-' + stamp;
   return name.substring(0, dot) + '-' + stamp + name.substring(dot);
 }
-// 下载弹窗统一取消: 标记已取消(拦截后续真窗回推)、通知壳终止待下载附件并关闭弹窗; 等待窗/确认窗/下载中点灰都走这里。
+// 下载弹窗统一取消: 标记取消、通知壳清掉待下载附件并关闭弹窗; 等待窗/确认窗/下载中点灰都走这里。
+// cancelled 仅作一次性标记, 下一轮 confirm 回推入口(__aerialConfirmDownload)与下载结束(Done)都会复位。
 const dlCancel = () => {
   dlSheet.cancelled = true;
   dlSheet.pending = false;
@@ -4001,8 +4002,8 @@ function dlProgressText(done, total) {
 }
 
 window.__aerialConfirmDownload = (name) => {
-  // 等待窗已被点灰取消: 丢弃这次真窗回推, 不再把弹窗换成确认窗。
-  if (dlSheet.cancelled) return;
+  // 新一轮壳回推即新流程: 复位上一次取消标记(备份等直链不走等待窗, 不在这里复位会被永久拦死)。
+  dlSheet.cancelled = false;
   const t0 = performance.now();
   const sinceClick = dlClickAt ? Math.round(t0 - dlClickAt) : -1;
   dlSheet.busy = false; dlSheet.okB = null; dlSheet.cancel = null; dlSheet.got = false;
@@ -4071,7 +4072,7 @@ window.__aerialDownloadProgress = (done, total) => {
 /* 壳通知下载结束(成功/失败): 关闭弹窗, 结果 Toast 由壳发出。 */
 window.__aerialDownloadDone = () => {
   clearTimeout(dlSheet.timer);
-  dlSheet.busy = false; dlSheet.got = false; dlSheet.okB = null; dlSheet.cancel = null;
+  dlSheet.busy = false; dlSheet.got = false; dlSheet.cancelled = false; dlSheet.okB = null; dlSheet.cancel = null;
   if (!sheet.hidden) closeSheet('confirm');
 };
 
