@@ -334,7 +334,7 @@ object DiagLog {
     /** 取磁盘文件尾部最近 n 行, 写到同目录临时文件; 导出用, 避免几十 MB 全量进内存/页面。 */
     private fun tailFile(src: File, n: Int): File? = runCatching {
         val d = dir ?: return null
-        val lines = src.useLines { it.takeLast(n).toList() }
+        val lines = src.useLines { it.toList().takeLast(n) }
         val tmp = File(d, ".export-tmp-${src.name}")
         tmp.writeText(lines.joinToString("\n") + "\n", Charsets.UTF_8)
         tmp
