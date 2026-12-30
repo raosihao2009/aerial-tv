@@ -641,12 +641,13 @@
   /* 弹幕发送条: 输入框 + 发送钮, 第三排(播放器下方)。 */
   .live-stage .dm-send { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
   /* 输入框: contenteditable 节点, 可内嵌小表情图; 行高贴字号, 内嵌图垂直居中。 */
-  .live-stage .dm-send .dm-input { flex: 1; min-width: 0; min-height: 38px; padding: 8px 12px; border-radius: 10px;
+  .live-stage .dm-send .dm-input { position: relative; flex: 1; min-width: 0; min-height: 38px; padding: 8px 12px; border-radius: 10px;
     border: 1px solid var(--sep); background: var(--fill); color: var(--label); font-size: 14px; line-height: 22px;
     white-space: nowrap; overflow-x: auto; overflow-y: hidden; word-break: break-all; -webkit-overflow-scrolling: touch;
     touch-action: pan-x; scrollbar-width: none; }
   .live-stage .dm-send .dm-input::-webkit-scrollbar { display: none; }
-  .live-stage .dm-send .dm-input.ph::before { content: attr(data-placeholder); color: var(--secondary); }
+  /* 占位用绝对定位悬浮, 不占真实编辑行盒: 否则空态伪元素在前、真实空行被挤到第二行, 原生光标掉到盒子底部。 */
+  .live-stage .dm-send .dm-input.ph::before { content: attr(data-placeholder); position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--secondary); pointer-events: none; }
   .live-stage .dm-send .dm-input:disabled { opacity: .45; cursor: not-allowed; }
   .live-stage .dm-send .dm-input:focus { outline: none; border-color: var(--tint); }
   .live-stage .dm-inline-emote { display: inline-block; height: 20px; max-width: 28px; vertical-align: middle; margin: 0 1px; }
@@ -1109,7 +1110,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1686;
+const PAGE_VER = 1687;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
