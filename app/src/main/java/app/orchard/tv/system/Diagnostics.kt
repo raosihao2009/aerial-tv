@@ -327,13 +327,14 @@ object Diagnostics {
     private fun logcat(): List<String> = runCatching {
         val args = listOf("logcat", "-d", "-v", "time", "-t", "400") + LOG_TAGS.map { "$it:V" } + "*:S"
         val p = ProcessBuilder(args).redirectErrorStream(true).start()
-        // 读行放后台线程, 主线程 waitFor 限时 2s: 个别环境 logcat 进程不退会把 readLines 永久挂住, 超时即销毁。
+        // 读行放后台线程, 主线程 join 限时 2s: 个别环境 logcat 进程不退会把读流永久挂住, 超时即销毁进程(流随之关闭)。
+        // 用 Thread.join 而非 waitFor(long, TimeUnit), 后者需 API 26, 本应用 minSdk 21。
         val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
         val reader = Thread { p.inputStream.bufferedReader().use { r -> r.forEachLine { lines.add(it) } } }
         reader.start()
-        if (!p.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) p.destroy()
-        reader.join(1000)
+        reader.join(2000)
         p.destroy()
+        reader.join(500)
         lines.takeLast(200)
     }.getOrElse { listOf("logcat unreadable: $it") }
 
