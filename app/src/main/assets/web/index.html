@@ -642,10 +642,10 @@
   .live-stage .dm-send { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
   /* 输入框: contenteditable 节点, 可内嵌小表情图; 块级行盒走标准基线定位, 不用 flex 居中
      (部分 WebView 把匿名编辑行盒当 flex item 居中后原生光标基线不随行盒走, 会偏上)。
-     原生 caret 高度跟随光标所在 inline 盒子: 黄脸图 20px 高, 14px 汉字字面仅约 15px, 光标贴表情时偏长。
-     按表情档统一: 字号抬到 18px(中文字面≈20px)、行高 20, 文字段与表情段盒子等高, caret 全程同高。 */
-  .live-stage .dm-send .dm-input { position: relative; flex: 1; min-width: 0; min-height: 38px; padding: 9px 12px; border-radius: 10px;
-    border: 1px solid var(--sep); background: var(--fill); color: var(--label); font-size: 18px; line-height: 20px;
+     原生 caret 高度跟行盒(line-height), 不跟字面大小: 表情图 20px 高, 行高设 20 即与表情段等高,
+     字号保持 14px 不放大(抬字号会让文字整体变大, 用户不要)。line-height 不要撑到盒高, 否则 caret 贯穿整框。 */
+  .live-stage .dm-send .dm-input { position: relative; flex: 1; min-width: 0; min-height: 38px; padding: 8px 12px; border-radius: 10px;
+    border: 1px solid var(--sep); background: var(--fill); color: var(--label); font-size: 14px; line-height: 20px;
     white-space: nowrap; overflow-x: auto; overflow-y: hidden; word-break: break-all; -webkit-overflow-scrolling: touch;
     touch-action: pan-x; scrollbar-width: none; }
   .live-stage .dm-send .dm-input::-webkit-scrollbar { display: none; }
