@@ -386,12 +386,15 @@ private fun RollingDm(
     }
     // 纵向位置由外层槽位流决定, 这里只留横向横穿动画(graphicsLayer 只刷绘制层)。
     // 此前纵向 Y 也放在 offset/translationY, 部分 TV 固件上层位移未合入布局盒, 多轨叠在同一行看着像只显一行。
+    // 根盒只锁横向满宽、纵向随 Row 撑高: room 大表情 2×fs 溢出 67px 行盒, 若根盒 fillMaxSize 把层 bounds 压成 67px,
+    // 滚动轨合成层会把表情上下溢出部分裁掉; 纵向 wrap + 层 clip=false 让大表情在层内完整绘制。
     Box(
         Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .alpha(alpha)
             .graphicsLayer {
                 translationX = lerp(containerW, -textW, anim.value)
+                clip = false
             }
             .onGloballyPositioned { c ->
                 if (!loggedBox && sample) {
