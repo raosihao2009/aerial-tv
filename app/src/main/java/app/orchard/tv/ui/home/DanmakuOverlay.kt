@@ -363,6 +363,7 @@ private fun RollingDm(
     val sample = entry.id <= 10 || entry.id % 10L == 0L
     var loggedBox by remember(entry.id) { mutableStateOf(false) }
     var loggedText by remember(entry.id) { mutableStateOf(false) }
+    var loggedRow by remember(entry.id) { mutableStateOf(false) }
     if (sample) {
         DiagLog.i("弹幕滚动几何: id=${entry.id} track=$track 轨高=${trackHpx.toInt()}px Y=${trackYPx.toInt()}px 可用H=${availH.toInt()} density=${"%.2f".format(density.density)} fsPx=${fontSize.toInt()}")
     }
@@ -410,8 +411,18 @@ private fun RollingDm(
     ) {
         if (inBounds) {
             // 图文混排: 文本片段 + 表情片段; 整行宽度由 Row 布局测量, 驱动横穿终点与错峰占用。
+            // Row 显式按 contentHpx 撑高: 否则大表情(2×fs)被文本行盒 67 拉住, 在单轨行盒内垂直居中,
+            // 上边向上探出槽位/合成层 bounds 被裁(显扁); 撑到双槽高度后表情在完整高度内居中, 不再上溢。
             Row(
-                Modifier.onGloballyPositioned { textW = it.size.width.toFloat() },
+                Modifier
+                    .requiredHeight(contentHDp)
+                    .onGloballyPositioned {
+                        textW = it.size.width.toFloat()
+                        if (!loggedRow && sample) {
+                            loggedRow = true
+                            DiagLog.i("弹幕Row: id=${entry.id} big=${entry.bigEmote} rowH=${it.size.height} rowW=${it.size.width} contentH=${contentHpx.toInt()}")
+                        }
+                    },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 splitDmText(entry.text, entry.emotes).forEach { seg ->
