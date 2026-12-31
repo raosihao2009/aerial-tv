@@ -272,17 +272,22 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
         // 区域底部留白, 不随 area 拉大而整体居中。
         Column(Modifier.fillMaxWidth().align(Alignment.TopStart)) {
             for (t in 0 until rollTracks) {
+                val slotEntries = rollEntries.filter { it.track == t }
+                // 槽位盒固定行盒高 67; room 大表情 2×fs(≈104) 在槽内 CenterStart 垂直居中会按 67 行盒
+                // 上下各溢出约 18px(实测 rootTop=-18, 中心 34 对齐 67 行盒中心), 上半截探出 bounds 被裁。
+                // 含 big 条目的槽位改 TopStart 顶对齐槽位顶(根盒/Row 内部已是 Top), 不再按 67 行盒居中。
+                val slotHasBig = slotEntries.any { it.bigEmote }
                 var loggedSlot by remember(t) { mutableStateOf(false) }
                 Box(
                     Modifier.fillMaxWidth().height(rollRowDp).onGloballyPositioned { c ->
                         if (!loggedSlot) {
                             loggedSlot = true
-                            DiagLog.i("弹幕槽位: track=$t 轨数=$rollTracks 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height}")
+                            DiagLog.i("弹幕槽位: track=$t 轨数=$rollTracks 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height} big=$slotHasBig")
                         }
                     },
-                    contentAlignment = Alignment.CenterStart,
+                    contentAlignment = if (slotHasBig) Alignment.TopStart else Alignment.CenterStart,
                 ) {
-                    rollEntries.filter { it.track == t }.forEach { e ->
+                    slotEntries.forEach { e ->
                         key(e.id) {
                             RollingDm(e, containerW, containerH, availH, linePx, rollTracks,
                                 onDone = { id -> entries.removeAll { it.id == id } },
@@ -421,7 +426,7 @@ private fun RollingDm(
                         textW = it.size.width.toFloat()
                         if (!loggedRow && sample) {
                             loggedRow = true
-                            DiagLog.i("弹幕Row: id=${entry.id} big=${entry.bigEmote} rowH=${it.size.height} rowW=${it.size.width} contentH=${contentHpx.toInt()}")
+                            DiagLog.i("弹幕Row: id=${entry.id} big=${entry.bigEmote} rowH=${it.size.height} rowW=${it.size.width} rowTop=${it.boundsInRoot().top.toInt()} contentH=${contentHpx.toInt()}")
                         }
                     },
                 verticalAlignment = if (entry.bigEmote) Alignment.Top else Alignment.CenterVertically,
@@ -501,7 +506,7 @@ private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: and
                 loggedEmote = true
                 val b = c.boundsInRoot()
                 // 全量打点: 类别/触发词/分支/声明与位图实际宽高/盒高, 真机对照是否有 room 被误判 official、位图比例是否失真。
-                DiagLog.i("弹幕图文对齐: id=$entryId seg=emote cat=${emote.category} uniq=${emote.unique} big=$bigEmote cached=ok hPx=${hPx.toInt()} fs=${fontPx.toInt()} lineH=${lineHpx.toInt()} decl=${emote.width}x${emote.height} bmp=${cached.width}x${cached.height} ratio=${"%.2f".format(cached.width.toFloat() / cached.height.coerceAtLeast(1))} rootTop=${b.top.toInt()} box=${c.size.width}x${c.size.height} center=${(b.top + c.size.height / 2).toInt()} url=${emote.url}")
+                DiagLog.i("弹幕图文对齐: id=$entryId seg=emote cat=${emote.category} uniq=${emote.unique} big=$bigEmote cached=ok hPx=${hPx.toInt()} fs=${fontPx.toInt()} lineH=${lineHpx.toInt()} decl=${emote.width}x${emote.height} bmp=${cached.width}x${cached.height} ratio=${"%.2f".format(cached.width.toFloat() / cached.height.coerceAtLeast(1))} rootTop=${b.top.toInt()} parentTop=${c.boundsInParent().top.toInt()} box=${c.size.width}x${c.size.height} center=${(b.top + c.size.height / 2).toInt()} url=${emote.url}")
             }
         }) {
             Image(cached, contentDescription = null, contentScale = ContentScale.Fit,
