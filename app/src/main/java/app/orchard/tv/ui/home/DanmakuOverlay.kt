@@ -493,16 +493,20 @@ private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: and
         Modifier.width(wDp).height(sizeDp)
     }
     if (cached != null) {
-        Image(cached, contentDescription = null, contentScale = ContentScale.Fit,
-            modifier = sizeModifier
-                .onGloballyPositioned { c ->
-                    if (!loggedEmote) {
-                        loggedEmote = true
-                        val b = c.boundsInRoot()
-                        // 全量打点: 类别/触发词/分支/声明与位图实际宽高/盒高, 真机对照是否有 room 被误判 official、位图比例是否失真。
-                        DiagLog.i("弹幕图文对齐: id=$entryId seg=emote cat=${emote.category} uniq=${emote.unique} big=$bigEmote cached=ok hPx=${hPx.toInt()} fs=${fontPx.toInt()} lineH=${lineHpx.toInt()} decl=${emote.width}x${emote.height} bmp=${cached.width}x${cached.height} ratio=${"%.2f".format(cached.width.toFloat() / cached.height.coerceAtLeast(1))} rootTop=${b.top.toInt()} box=${c.size.width}x${c.size.height} center=${(b.top + c.size.height / 2).toInt()} url=${emote.url}")
-                    }
-                })
+        // 盒由外层 sizeModifier 锁死尺寸与摆放(占位 Spacer 同 modifier 实测 rootTop=0); Image 只在盒内
+        // fillMaxSize 绘制, 不参与外层测量。直接把 required 尺寸挂在 Image 上时, 其 intrinsic 测量会把
+        // 盒位置带到单轨行盒(67)内居中(实测 rootTop=-18), 包一层固定盒后沿用占位阶段的摆放位置。
+        Box(sizeModifier.onGloballyPositioned { c ->
+            if (!loggedEmote) {
+                loggedEmote = true
+                val b = c.boundsInRoot()
+                // 全量打点: 类别/触发词/分支/声明与位图实际宽高/盒高, 真机对照是否有 room 被误判 official、位图比例是否失真。
+                DiagLog.i("弹幕图文对齐: id=$entryId seg=emote cat=${emote.category} uniq=${emote.unique} big=$bigEmote cached=ok hPx=${hPx.toInt()} fs=${fontPx.toInt()} lineH=${lineHpx.toInt()} decl=${emote.width}x${emote.height} bmp=${cached.width}x${cached.height} ratio=${"%.2f".format(cached.width.toFloat() / cached.height.coerceAtLeast(1))} rootTop=${b.top.toInt()} box=${c.size.width}x${c.size.height} center=${(b.top + c.size.height / 2).toInt()} url=${emote.url}")
+            }
+        }) {
+            Image(cached, contentDescription = null, contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize())
+        }
     } else {
         Spacer(sizeModifier.onGloballyPositioned { c ->
             if (!loggedPlace) {
