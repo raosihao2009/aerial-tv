@@ -407,12 +407,13 @@ private fun RollingDm(
                     DiagLog.i("弹幕盒坐标: id=${entry.id} track=$track 期望Y=${trackYPx.toInt()} 盒rootTop=${b.top.toInt()} 盒h=${c.size.height} 盒w=${c.size.width} big=${entry.bigEmote} contentH=${contentHpx.toInt()}")
                 }
             },
-        contentAlignment = Alignment.CenterStart,
+        // 大表情顶对齐槽位顶: 避免首帧(位图未缓存)被按 67 单轨行盒垂直居中, 上边负偏移探出 bounds 被裁;
+        // 普通条目仍在行盒内居中。
+        contentAlignment = if (entry.bigEmote) Alignment.TopStart else Alignment.CenterStart,
     ) {
         if (inBounds) {
             // 图文混排: 文本片段 + 表情片段; 整行宽度由 Row 布局测量, 驱动横穿终点与错峰占用。
-            // Row 显式按 contentHpx 撑高: 否则大表情(2×fs)被文本行盒 67 拉住, 在单轨行盒内垂直居中,
-            // 上边向上探出槽位/合成层 bounds 被裁(显扁); 撑到双槽高度后表情在完整高度内居中, 不再上溢。
+            // Row 按 contentHpx 撑高; big 顶对齐(兜底首帧不再按 67 行盒居中负偏移), 普通条目行盒内居中。
             Row(
                 Modifier
                     .requiredHeight(contentHDp)
@@ -423,7 +424,7 @@ private fun RollingDm(
                             DiagLog.i("弹幕Row: id=${entry.id} big=${entry.bigEmote} rowH=${it.size.height} rowW=${it.size.width} contentH=${contentHpx.toInt()}")
                         }
                     },
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = if (entry.bigEmote) Alignment.Top else Alignment.CenterVertically,
             ) {
                 splitDmText(entry.text, entry.emotes).forEach { seg ->
                     when (seg) {
@@ -483,6 +484,7 @@ private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: and
     val sizeDp = with(density) { hPx.toDp() }
     val wDp = if (ratio > 0f) sizeDp / ratio else sizeDp
     var loggedEmote by remember(entryId) { mutableStateOf(false) }
+    var loggedPlace by remember(entryId) { mutableStateOf(false) }
     // 槽位盒固定单行盒高, 普通 .height 会被 incoming maxHeight 压回行盒; room 大表情要 2× 字号,
     // 用 required 尺寸绕过约束按 2× 测量绘制, 在已占的双槽范围内垂直居中溢出(父级未 clip)。
     val sizeModifier = if (bigEmote) {
@@ -498,11 +500,18 @@ private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: and
                         loggedEmote = true
                         val b = c.boundsInRoot()
                         // 全量打点: 类别/触发词/分支/声明与位图实际宽高/盒高, 真机对照是否有 room 被误判 official、位图比例是否失真。
-                        DiagLog.i("弹幕图文对齐: id=$entryId seg=emote cat=${emote.category} uniq=${emote.unique} big=$bigEmote hPx=${hPx.toInt()} fs=${fontPx.toInt()} lineH=${lineHpx.toInt()} decl=${emote.width}x${emote.height} bmp=${cached.width}x${cached.height} ratio=${"%.2f".format(cached.width.toFloat() / cached.height.coerceAtLeast(1))} rootTop=${b.top.toInt()} box=${c.size.width}x${c.size.height} center=${(b.top + c.size.height / 2).toInt()} url=${emote.url}")
+                        DiagLog.i("弹幕图文对齐: id=$entryId seg=emote cat=${emote.category} uniq=${emote.unique} big=$bigEmote cached=ok hPx=${hPx.toInt()} fs=${fontPx.toInt()} lineH=${lineHpx.toInt()} decl=${emote.width}x${emote.height} bmp=${cached.width}x${cached.height} ratio=${"%.2f".format(cached.width.toFloat() / cached.height.coerceAtLeast(1))} rootTop=${b.top.toInt()} box=${c.size.width}x${c.size.height} center=${(b.top + c.size.height / 2).toInt()} url=${emote.url}")
                     }
                 })
     } else {
-        Spacer(sizeModifier)
+        Spacer(sizeModifier.onGloballyPositioned { c ->
+            if (!loggedPlace) {
+                loggedPlace = true
+                val b = c.boundsInRoot()
+                // 占位阶段打点: 位图未解码先放 Spacer, 记录占位盒高/rootTop, 与到位后 rootTop 对照, 定位首帧负偏移发生在哪一层。
+                DiagLog.i("弹幕emote占位: id=$entryId cat=${emote.category} big=$bigEmote cached=null hPx=${hPx.toInt()} 占位盒=${c.size.width}x${c.size.height} rootTop=${b.top.toInt()}")
+            }
+        })
     }
 }
 
