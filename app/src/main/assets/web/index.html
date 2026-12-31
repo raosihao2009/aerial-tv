@@ -640,11 +640,12 @@
     text-shadow: none; filter: none; }
   /* 弹幕发送条: 输入框 + 发送钮, 第三排(播放器下方)。 */
   .live-stage .dm-send { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
-  /* 输入框: contenteditable 节点, 可内嵌小表情图; 行高撑满盒高, 空态光标在行盒内垂直居中。
-     容器不做 flex 对齐: 部分 WebView 把 contenteditable 匿名编辑行盒当 flex item 居中时,
-     原生光标基线不随行盒走, 空态光标会偏上; 回退块级 + 行高撑满, 走标准行盒基线定位。 */
-  .live-stage .dm-send .dm-input { position: relative; flex: 1; min-width: 0; min-height: 38px; padding: 0 12px; border-radius: 10px;
-    border: 1px solid var(--sep); background: var(--fill); color: var(--label); font-size: 14px; line-height: 38px;
+  /* 输入框: contenteditable 节点, 可内嵌小表情图; 块级行盒走标准基线定位, 不用 flex 居中
+     (部分 WebView 把匿名编辑行盒当 flex item 居中后原生光标基线不随行盒走, 会偏上)。
+     行高回到 22 不撑满盒高: 上一轮 line-height38 让原生 caret 高度随行盒贯穿整个 38px 框,
+     触摸把手垂到表情条外; 纵向 padding 把行盒推到盒内居中, 基线偏移留真机特写再精调。 */
+  .live-stage .dm-send .dm-input { position: relative; flex: 1; min-width: 0; min-height: 38px; padding: 8px 12px; border-radius: 10px;
+    border: 1px solid var(--sep); background: var(--fill); color: var(--label); font-size: 14px; line-height: 22px;
     white-space: nowrap; overflow-x: auto; overflow-y: hidden; word-break: break-all; -webkit-overflow-scrolling: touch;
     touch-action: pan-x; scrollbar-width: none; }
   .live-stage .dm-send .dm-input::-webkit-scrollbar { display: none; }
@@ -1107,7 +1108,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1693;
+const PAGE_VER = 1694;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()

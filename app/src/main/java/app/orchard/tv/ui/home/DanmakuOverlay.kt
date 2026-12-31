@@ -386,11 +386,14 @@ private fun RollingDm(
     }
     // 纵向位置由外层槽位流决定, 这里只留横向横穿动画(graphicsLayer 只刷绘制层)。
     // 此前纵向 Y 也放在 offset/translationY, 部分 TV 固件上层位移未合入布局盒, 多轨叠在同一行看着像只显一行。
-    // 根盒只锁横向满宽、纵向随 Row 撑高: room 大表情 2×fs 溢出 67px 行盒, 若根盒 fillMaxSize 把层 bounds 压成 67px,
-    // 滚动轨合成层会把表情上下溢出部分裁掉; 纵向 wrap + 层 clip=false 让大表情在层内完整绘制。
+    // 槽位 Box 固定行盒高 67, 会把根盒 incoming maxHeight 压到 67; room 大表情 2×fs(≈104) 若被层 bounds 卡在 67,
+    // 上下溢出部分会被合成层裁掉。根盒用 requiredHeight 按内容高撑出 67 约束, 层 bounds 跟随 Row, 再配合 clip=false。
+    val contentHpx = if (entry.bigEmote) fontSize * 2f else trackHpx
+    val contentHDp = with(density) { contentHpx.toDp() }
     Box(
         Modifier
             .fillMaxWidth()
+            .requiredHeight(contentHDp)
             .alpha(alpha)
             .graphicsLayer {
                 translationX = lerp(containerW, -textW, anim.value)
@@ -400,7 +403,7 @@ private fun RollingDm(
                 if (!loggedBox && sample) {
                     loggedBox = true
                     val b = c.boundsInRoot()
-                    DiagLog.i("弹幕盒坐标: id=${entry.id} track=$track 期望Y=${trackYPx.toInt()} 盒rootTop=${b.top.toInt()} 盒h=${c.size.height} 盒w=${c.size.width}")
+                    DiagLog.i("弹幕盒坐标: id=${entry.id} track=$track 期望Y=${trackYPx.toInt()} 盒rootTop=${b.top.toInt()} 盒h=${c.size.height} 盒w=${c.size.width} big=${entry.bigEmote} contentH=${contentHpx.toInt()}")
                 }
             },
         contentAlignment = Alignment.CenterStart,
