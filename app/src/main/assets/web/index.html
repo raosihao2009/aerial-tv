@@ -3221,10 +3221,12 @@ const Danmaku = {
       reportFeDiag('dm-geo', `mode=${m.mode} area=${areaPct} track=${track} n=${n} baseFs=${baseFsPx.toFixed(1)} rowH=${rowH.toFixed(1)} availH=${availH.toFixed(1)} top=${top.toFixed(1)} W=${W} H=${layer.clientHeight}${geom} | ${String(m.text).slice(0, 12)}`);
     }
     layer.appendChild(item);
-    // 条目盒高超出行盒时在槽位内垂直居中, 避免贴顶/贴底越界被 layer overflow 裁掉半截。
+    // 条目盒高超出行盒时在槽位内垂直居中。大表情(room)占连续双槽, 按双槽总高居中, 否则按单轨行盒
+    // 居中会把 2×fs 的大表情向上推出层顶, 被 dm-layer/stage-box 的 overflow:hidden 裁掉上半截(看着变扁)。
     const itemH = item.offsetHeight;
     if (itemH > 0) {
-      const vOffset = (rowH - itemH) / 2;
+      const slotH = big ? rowH * 2 : rowH;
+      const vOffset = (slotH - itemH) / 2;
       if (Math.abs(vOffset) > 0.5) item.style.top = (top + vOffset) + 'px';
     }
     // 条目级矩形取证: 对照期望 top 与实际盒顶/盒高, 区分"top 算错/基准祖先错位/条目在轨内被垂直居中"。
