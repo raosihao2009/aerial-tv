@@ -98,6 +98,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.FocusStyle
+import app.orchard.tv.settings.TvMotion
 import app.orchard.tv.system.Sounds
 import app.orchard.tv.ui.components.isSelect
 import app.orchard.tv.ui.components.baked
@@ -281,10 +282,17 @@ fun AppTile(
     LaunchedEffect(active) {
         DiagLog.i("卡片调试: ${app.key} 外观 active=$active 焦点=$focused 预选=$preFocus 冻结=$heldActive 保持=$holdLook 强制空闲=$forcedIdle 移动=$moving")
     }
+    // 动效档位对标 halo TvMotion: reduced-motion 关闭, 低端 lite 走 Light, 其余 Natural。
+    // 卡片在托盘语境按 Dock 缩放(dockZoom); 网格行的 gridZoom 待方形切换那一刀按行号区分。
+    val motion = when {
+        reduced -> TvMotion.Off
+        AerialSettings.lite -> TvMotion.Light
+        else -> TvMotion.Natural
+    }
     val scaleTarget = when {
         reduced -> 1f
         pressed -> PRESSED_SCALE
-        active -> FOCUSED_SCALE
+        active -> motion.dockZoom
         else -> 1f
     }
     val scale by animateFloatAsState(
