@@ -3369,8 +3369,10 @@ function appendDmSegments(item, m, fsPx) {
       if (img.naturalWidth > 0 && img.naturalHeight > 0) {
         img.style.width = Math.round(h * img.naturalWidth / img.naturalHeight) + 'px';
       }
-      // 与 TV 端对齐打点: 类别/是否大表情/盒高/声明与位图实际尺寸, 真机核对 room 未被误判 official、比例未失真。
-      reportFeDiag('dm-emote', `cat=${cat} uniq=${e.unique || ''} big=${bigEmote} h=${h} fs=${fsPx} decl=${e.width}x${e.height} bmp=${img.naturalWidth}x${img.naturalHeight}`);
+      // 与 TV 端对齐打点: 类别/是否大表情/设定盒高/声明与位图实际尺寸, 外加回读实际渲染盒宽高,
+      // 真机核对 room 未被误判 official、盒未被压成横条、位图宽高比未失真。
+      const boxW = img.clientWidth, boxH = img.clientHeight;
+      reportFeDiag('dm-emote', `cat=${cat} uniq=${e.unique || ''} big=${bigEmote} h=${h} fs=${fsPx} decl=${e.width}x${e.height} bmp=${img.naturalWidth}x${img.naturalHeight} box=${boxW}x${boxH} url=${e.url || ''}`);
     };
     img.draggable = false;
     item.appendChild(img);
