@@ -152,6 +152,15 @@ object AerialSettings {
      */
     private var chosenColumns by mutableIntStateOf(DEFAULT_HOME_COLUMNS)
 
+    /**
+     * 图标形状: 0 横幅 16:9 / 1 圆角方形 squircle / 2 圆形, 对标 HaloTV 6.0。
+     * 默认方形, 对齐 halo 桌面截图观感; 旧设备升级时按持久化值还原。
+     */
+    var iconShape by mutableIntStateOf(1); private set
+
+    /** 图标尺寸预设: 0 小(0.9) / 1 标准(1.0) / 2 大(1.1)。 */
+    var dockSize by mutableIntStateOf(DockSize.DEFAULT); private set
+
     /** The number chosen; [Restricted.COLUMNS] in Kids and Elders mode, for bigger tiles from the sofa. */
     val homeColumns: Int get() = if (Restricted.active) Restricted.COLUMNS else chosenColumns
 
@@ -313,7 +322,7 @@ object AerialSettings {
     val lite: Boolean get() = effects == Effects.Lite || (effects == Effects.Auto && lowEnd)
     private const val DEFAULT_SCREENSAVER_MINUTES = 5
 
-    val HOME_COLUMNS = 4..6
+    val HOME_COLUMNS get() = DockSize.columns(iconShape)
     private const val DEFAULT_HOME_COLUMNS = 5
 
     fun init(context: Context) {
@@ -334,6 +343,8 @@ object AerialSettings {
         oneRowHome = prefs.getBoolean("one_row_home", true)
         peekNextRow = prefs.getBoolean("peek_next_row", true)
         chosenColumns = prefs.getInt("home_columns", DEFAULT_HOME_COLUMNS).takeIf { it in HOME_COLUMNS } ?: DEFAULT_HOME_COLUMNS
+        iconShape = DockSize.normalizeShape(prefs.getInt("icon_shape", 1))
+        dockSize = DockSize.normalize(prefs.getInt("dock_size", DockSize.DEFAULT))
         // 时钟选项已从设置中移除: 一律小、左上。旧设备上可能存过大/右上, 这里强制覆盖,
         // 否则升级后还是按旧值渲染。
         clockRight = false
@@ -441,6 +452,18 @@ object AerialSettings {
         if (columns !in HOME_COLUMNS) return
         chosenColumns = columns
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putInt("home_columns", columns) }
+    }
+
+    fun chooseIconShape(shape: Int) {
+        if (!DockSize.valid(shape) || iconShape == shape) return
+        iconShape = shape
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putInt("icon_shape", shape) }
+    }
+
+    fun chooseDockSize(size: Int) {
+        if (!DockSize.valid(size) || dockSize == size) return
+        dockSize = size
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putInt("dock_size", size) }
     }
 
     fun choosePeekNextRow(on: Boolean) {

@@ -91,6 +91,7 @@ import app.orchard.tv.Overlay
 import app.orchard.tv.LiveSource
 import app.orchard.tv.R
 import app.orchard.tv.settings.AerialSettings
+import app.orchard.tv.settings.DockSize
 import app.orchard.tv.settings.Restricted
 import app.orchard.tv.guard.KidsWatch
 import app.orchard.tv.apps.AppEntry
@@ -199,10 +200,12 @@ internal fun restTileWidth(screenW: Dp, columns: Int): Dp = (screenW - GridMargi
 
 /** Grid geometry for the screen at hand. On a 1080p TV this is a 960×540 dp canvas. */
 private class GridMetrics(screenW: Dp, screenH: Dp, val columns: Int, oneRow: Boolean, plateNames: Boolean, peek: Boolean, plate: Boolean, largeClock: Boolean, clockRight: Boolean) {
-    val margin = GridMargin
-    val gap = gridGap(columns)
-    val tileW = restTileWidth(screenW, columns)
-    val tileH = tileW * 9f / 16f
+    private val shape = AerialSettings.iconShape
+    private val size = AerialSettings.dockSize
+    val margin = DockSize.tileInset(shape).dp
+    val gap = DockSize.tileGap(screenW.value, columns, size, shape).dp
+    val tileW = DockSize.tileWidth(screenW.value, columns, size, shape).dp
+    val tileH = DockSize.tileHeight(tileW.value, shape).dp
     val pitchX = tileW + gap
     val pitchY = tileH + 50.dp
 

@@ -97,6 +97,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import app.orchard.tv.settings.AerialSettings
+import app.orchard.tv.settings.DockSize
 import app.orchard.tv.settings.FocusStyle
 import app.orchard.tv.settings.TvMotion
 import app.orchard.tv.system.Sounds
@@ -134,7 +135,8 @@ fun Rect.asFocusedTile(): Rect {
 
 /** Half a sine wave, so a back-and-forth eases through each turn. */
 private val SineEasing = Easing { t -> (1f - cos(PI * t).toFloat()) / 2f }
-private val Corner = 12.dp
+/** 圆角半径按图标形状系数算: 横幅 .215W / 方形 .278W / 圆形 .5W。 */
+private fun appTileCorner(width: Dp, shape: Int) = DockSize.corner(width.value, shape).dp
 private const val RIM_AT_REST = 0.07f
 
 // High-contrast focus frame: a white ring this far outside the tile, as tvOS draws it.
@@ -230,6 +232,7 @@ fun AppTile(
     navLocked: Boolean = false,
 ) {
     val reduced = LocalReducedMotion.current
+    val corner = appTileCorner(width, AerialSettings.iconShape)
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
@@ -384,7 +387,7 @@ fun AppTile(
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                     },
             ) {
-                val shadow = tileShadow(size.width.roundToInt(), size.height.roundToInt(), Corner.toPx(), ShadowBlur.toPx())
+                val shadow = tileShadow(size.width.roundToInt(), size.height.roundToInt(), corner.toPx(), ShadowBlur.toPx())
                 translate(-shadow.ext, -shadow.ext) { drawImage(shadow.image) }
             }
         }
@@ -408,7 +411,7 @@ fun AppTile(
                     cameraDistance = 14f * density
                     // The plain rounded rect holds the continuous outline the tile draws itself,
                     // and the hardware clips to it for free.
-                    shape = RoundedCornerShape(Corner)
+                    shape = RoundedCornerShape(corner)
                     clip = true
                 }
                 .focusRequester(focusRequester)
@@ -577,10 +580,10 @@ fun AppTile(
                 // show at once instead of waiting for the faces.
                 fun face(fw: Int, fh: Int): ImageBitmap? = TileFaces.ready(art.back, fw, fh)
                     ?: if (TileFaces.background) null
-                    else TileFaces.face(art.back, fw, fh, Corner.toPx() * fw / w, 0.5.dp.toPx() * fw / w)
-                val shape = BitmapShader(smoothMask(w, h, Corner.toPx()), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                    else TileFaces.face(art.back, fw, fh, corner.toPx() * fw / w, 0.5.dp.toPx() * fw / w)
+                val shape = BitmapShader(smoothMask(w, h, corner.toPx()), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
                     .apply { setLocalMatrix(Matrix().apply { setScale(size.width / w, size.height / h) }) }
-                val rim = tileRim(w, h, Corner.toPx(), 0.5.dp.toPx())
+                val rim = tileRim(w, h, corner.toPx(), 0.5.dp.toPx())
                 onDrawBehind {
                     // Plate and logo are placed in the face's pixels; at focus the zoom undoes the scale.
                     val lifted = scale > (1f + FOCUSED_SCALE) / 2f
@@ -598,7 +601,7 @@ fun AppTile(
                             // Novatek, Android 9) showed the focused tile square-cornered as Back
                             // started the screensaver (issue #654). Only until the face is made.
                             if (!rawLogged[0] && (focused || lift > 0.01f)) { rawLogged[0] = true; DiagLog.i("卡片 ${app.label} 在封面就绪前已绘制, ${pw}x$ph") }
-                            clipPath(smoothRectPath(Rect(0f, 0f, pw.toFloat(), ph.toFloat()), Corner.toPx() * pw / size.width)) {
+                            clipPath(smoothRectPath(Rect(0f, 0f, pw.toFloat(), ph.toFloat()), corner.toPx() * pw / size.width)) {
                                 drawImage(art.back, dstSize = IntSize(pw, ph), filterQuality = FilterQuality.Medium)
                             }
                         }
@@ -652,7 +655,7 @@ fun AppTile(
             ) {
                 // The frame grows out from the tile to its place: drawn at its full gap, pulled in
                 // by what the gap still lacks.
-                val frame = ringFrame(size.width.roundToInt(), size.height.roundToInt(), Corner.toPx(), RingGap.toPx(), RingWidth.toPx(), 1.dp.toPx())
+                val frame = ringFrame(size.width.roundToInt(), size.height.roundToInt(), corner.toPx(), RingGap.toPx(), RingWidth.toPx(), 1.dp.toPx())
                 val e = frame.ext - RingGap.toPx() * 0.6f * (1f - ringIn)
                 translate(-e, -e) {
                     scale((size.width + 2 * e) / frame.image.width, (size.height + 2 * e) / frame.image.height, pivot = Offset.Zero) {
@@ -759,13 +762,15 @@ object TileFaces {
      * Sizes worked out exactly as AppTile's: a face of another size is simply made there.
      */
     suspend fun prepare(arts: List<TileArt>, screenW: Int, density: Float, focused: Boolean = false) = coroutineScope {
-        val tileW = restTileWidth((screenW / density).dp, AerialSettings.homeColumns).value * density
-        val tileH = tileW * 9f / 16f
+        val shape = AerialSettings.iconShape
+        val size = AerialSettings.dockSize
+        val tileW = DockSize.tileWidth(screenW / density, AerialSettings.homeColumns, size, shape) * density
+        val tileH = DockSize.tileHeight(tileW, shape)
         val w = tileW.roundToInt()
         val h = tileH.roundToInt()
         val fw = if (focused) focusedPx(tileW) else w
         val fh = if (focused) focusedPx(tileH) else h
-        val radius = Corner.value * density * fw / w
+        val radius = DockSize.corner(tileW, shape) * density * fw / w
         val rim = 0.5f * density * fw / w
         if (!focused) {
             val key = (w.toLong() shl 32) or h.toLong()
