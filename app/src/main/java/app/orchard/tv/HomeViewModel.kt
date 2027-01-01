@@ -665,7 +665,13 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                             val id = "follow_${f.roomId}"
                             runCatching {
                                 app.orchard.tv.apps.LiveAvatar.ensureAvatarByUrl(context, id, f.face)
-                                app.orchard.tv.apps.LiveAvatar.ensureCoverByUrl(context, id, f.cover)
+                                // 封面直链 cover_from_user 在 hit_ab=true 时常回空; 空值不再放弃,
+                                // 转走房间信息接口(roomCover)兜底取横版封面, 供切源过渡幕布/垫图使用。
+                                if (!f.cover.isNullOrBlank()) {
+                                    app.orchard.tv.apps.LiveAvatar.ensureCoverByUrl(context, id, f.cover)
+                                } else {
+                                    app.orchard.tv.apps.LiveAvatar.ensureCoverCached(context, id, f.roomId)
+                                }
                             }
                             val avatarTs = app.orchard.tv.apps.LiveAvatar.resolve(context, id)?.lastModified() ?: 0L
                             val coverTs = app.orchard.tv.apps.LiveAvatar.coverFile(context, id)

@@ -174,23 +174,24 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                 seen[fp] = nowNano
             }
             if (isBlocked(msg.mode, msg.color, msg.text)) { blockedCount.longValue++; return@remember }
-            // 房间(room)大表情: 固定顶/底轨双槽避让; 滚动轨只占上轨, 下轨放开给普通弹幕按 40px 安全距错峰复用。
-            // 通用(official)已降为一类行盒高度, 按普通弹幕一轨避让。
+            // 房间(room)大表情: 顶/底/滚动轨均占连续双槽避让; 通用(official)已降为一类行盒高度, 按普通弹幕一轨避让。
             val bigEmote = msg.emotes.values.any { it.category == "room" }
+            // 在屏 room 大表情占用的轨(含双槽邻轨), 普通条目选轨主动避让。
+            val bigTracks = entries.filter { it.bigEmote }.flatMap { setOf(it.track, it.track + 1) }.toSet()
             val now = System.nanoTime()
             val track: Int
             val ttl: Long
             when {
                 // 顶/底固定弹幕对齐 B 站停留 10 秒(纳秒占用窗 + ttl ms)。
-                msg.mode == 5 -> { track = freeTrack(topFreeAt, now, now + 10_000_000_000L, TOP_TRACKS, if (bigEmote) 2 else 1); ttl = 10_000 }
-                msg.mode == 4 -> { track = freeTrack(bottomFreeAt, now, now + 10_000_000_000L, BOTTOM_TRACKS, if (bigEmote) 2 else 1); ttl = 10_000 }
+                msg.mode == 5 -> { track = freeTrack(topFreeAt, now, now + 10_000_000_000L, TOP_TRACKS, if (bigEmote) 2 else 1, bigTracks); ttl = 10_000 }
+                msg.mode == 4 -> { track = freeTrack(bottomFreeAt, now, now + 10_000_000_000L, BOTTOM_TRACKS, if (bigEmote) 2 else 1, bigTracks); ttl = 10_000 }
                 // 滚动弹幕: 动画时长按横穿距离(容器宽+字宽)自适应; 兜底 ttl 留足长文字与卡顿余量,
                 // 不能比动画短, 否则滚到一半被定时清理掐掉。
                 else -> {
                     val dur = speedDuration(AerialSettings.danmakuSpeed)
                     // room 大表情占连续双槽避让(对齐顶/底固定轨与 H5 口径), 邻轨 best+1 同步锁到同一释放时刻,
                     // 避免后到普通弹幕 8ms 内排进邻轨、同速横穿压到表情; 普通条目仍单槽。
-                    track = freeTrack(rollFreeAt, now, now + dur * 1_000_000L, rollTrackCountRef.intValue, if (bigEmote) 2 else 1)
+                    track = freeTrack(rollFreeAt, now, now + dur * 1_000_000L, rollTrackCountRef.intValue, if (bigEmote) 2 else 1, bigTracks)
                     ttl = (dur * 2 + 2_000).toLong()
                 }
             }
@@ -290,7 +291,8 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                             DiagLog.i("弹幕槽位: track=$t 轨数=$rollTracks 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height} big=$slotHasBig")
                         }
                     },
-                    contentAlignment = Alignment.CenterStart,
+                    // 普通条目贴槽顶; big 条目自身盒撑满双槽并在其内垂直居中。避免普通条目在双槽高内被居中下沉到第二排。
+                    contentAlignment = Alignment.TopStart,
                 ) {
                     slotEntries.forEach { e ->
                         key(e.id) {
@@ -306,17 +308,22 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
         // 顶部固定: 贴容器顶(留 TOP_ROW 前导, 对齐 H5), 独立轨不叠压, 从上至下排。
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(top = TOP_ROW.dp)) {
             for (t in 0 until TOP_TRACKS) {
+                val slotEntries = topEntries.filter { it.track == t }
+                val slotHasBig = slotEntries.any { it.bigEmote }
+                // 被上一条 big 占用为邻槽的轨: 不重复占位(高度 0), 避免双槽被拆成两个单行盒叠高。
+                val occupiedByBigNeighbor = topEntries.any { it.bigEmote && it.track + 1 == t }
+                if (occupiedByBigNeighbor) continue
                 var loggedTop by remember(t) { mutableStateOf(false) }
                 Box(
-                    Modifier.fillMaxWidth().height(fixedRowDp).onGloballyPositioned { c ->
+                    Modifier.fillMaxWidth().height(if (slotHasBig) fixedRowDp * 2 else fixedRowDp).onGloballyPositioned { c ->
                         if (!loggedTop) {
                             loggedTop = true
-                            DiagLog.i("弹幕顶槽: track=$t 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height}")
+                            DiagLog.i("弹幕顶槽: track=$t 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height} big=$slotHasBig")
                         }
                     },
                     contentAlignment = Alignment.Center,
                 ) {
-                    topEntries.filter { it.track == t }.forEach { e ->
+                    slotEntries.forEach { e ->
                         key(e.id) { FixedDm(e, trackTop = true, containerH = containerH) }
                     }
                 }
@@ -326,17 +333,21 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
         Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
             for (t in 0 until BOTTOM_TRACKS) {
                 val slotTrack = BOTTOM_TRACKS - 1 - t
+                val slotEntries = bottomEntries.filter { it.track == slotTrack }
+                val slotHasBig = slotEntries.any { it.bigEmote }
+                val occupiedByBigNeighbor = bottomEntries.any { it.bigEmote && it.track + 1 == slotTrack }
+                if (occupiedByBigNeighbor) continue
                 var loggedBot by remember(slotTrack) { mutableStateOf(false) }
                 Box(
-                    Modifier.fillMaxWidth().height(fixedRowDp).onGloballyPositioned { c ->
+                    Modifier.fillMaxWidth().height(if (slotHasBig) fixedRowDp * 2 else fixedRowDp).onGloballyPositioned { c ->
                         if (!loggedBot) {
                             loggedBot = true
-                            DiagLog.i("弹幕底槽: track=$slotTrack 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height}")
+                            DiagLog.i("弹幕底槽: track=$slotTrack 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height} big=$slotHasBig")
                         }
                     },
                     contentAlignment = Alignment.Center,
                 ) {
-                    bottomEntries.filter { it.track == slotTrack }.forEach { e ->
+                    slotEntries.forEach { e ->
                         key(e.id) { FixedDm(e, trackTop = false, containerH = containerH) }
                     }
                 }
@@ -681,17 +692,24 @@ private fun isBlocked(mode: Int, color: Long, text: String): Boolean {
  * 快档早释放避免误占, 慢档晚释放避免同轨两条叠压。
  * [slots]=2 给大表情条目: 要连续两条都空闲, 选中后相邻轨一并锁到同一释放时刻。
  */
-private fun freeTrack(freeAt: LongArray, now: Long, releaseAt: Long, trackCount: Int, slots: Int = 1): Int {
+private fun freeTrack(freeAt: LongArray, now: Long, releaseAt: Long, trackCount: Int, slots: Int = 1, occupied: Set<Int> = emptySet()): Int {
     // 空闲轨优先挑最靠上(轨号最小)的, 新弹幕从顶部往下贴顶铺满; 全部忙时才退回最早释放忙轨兜底。
+    // [occupied] = 当前在屏 room 大表情占用的轨(含其双槽邻轨): 普通条目主动避让, 不挤进 big 轨,
+    // 避免同轨混合后外层双槽槽把普通条目垂直居中下沉到第二排。
     var idle = -1
     var busy = 0; var busyFree = Long.MAX_VALUE
     for (i in 0 until trackCount) {
+        if (i in occupied) continue
         val f = freeAt[i]
         if (f <= now) {
             if (slots == 2) {
                 if (idle < 0 && i + 1 < trackCount && freeAt[i + 1] <= now) idle = i
             } else if (idle < 0) idle = i
         } else if (f < busyFree) { busyFree = f; busy = i }
+    }
+    // 全被 big 占用锁死(极端低轨)才退回最早释放忙轨, 不主动挤进 big 轨。
+    if (idle < 0 && busy in occupied) {
+        for (i in 0 until trackCount) { if (freeAt[i] < busyFree) { busyFree = freeAt[i]; busy = i } }
     }
     val best = if (idle >= 0) idle else busy
     freeAt[best] = releaseAt

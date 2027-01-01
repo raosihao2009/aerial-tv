@@ -333,7 +333,7 @@ internal fun DmControlBar(
                     },
                 ) {
                     DmPill(
-                        glyph = if (liveTab == LiveTab.Follow) Glyph.Shield else Glyph.Av,
+                        glyph = if (liveTab == LiveTab.Follow) Glyph.Heart else Glyph.Grid,
                         label = if (liveTab == LiveTab.Follow) tabFollowMsg else tabCustomMsg,
                         focusRequester = switchReq ?: FocusRequester.Cancel,
                         left = dmAutoImmersive,

@@ -202,6 +202,9 @@ fun LiveSourceMenu(
     val shownSources = if (liveTab == LiveTab.Follow) followSources else sources
     val currentSource = shownSources.find { it.id == currentId }
     val danmakuLive = currentSource?.isBilibiliStream == true
+    LaunchedEffect(liveTab, currentId, shownSources.size, danmakuLive) {
+        DiagLog.i("二级弹幕入口: tab=$liveTab currentId=$currentId 命中=${currentSource != null} danmakuLive=$danmakuLive 源=${currentSource?.name}")
+    }
     var dmPanelOpen by remember { mutableStateOf(false) }
     var showSend by remember { mutableStateOf(false) }
     // 点击回调是普通 lambda, 不能在里面取 @Composable 字符串资源, 顶层先取好。
