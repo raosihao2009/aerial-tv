@@ -252,7 +252,7 @@ object TileArtFactory {
         return bitmapTileFromBitmap(ctx, bmp, top, bottom)
     }
 
-    fun bitmapTileFromBitmap(ctx: android.content.Context, bmp: android.graphics.Bitmap?, top: Int, bottom: Int, statusText: String? = null, statusColor: Int = 0, statusTextColor: Int = android.graphics.Color.WHITE): TileArt {
+    fun bitmapTileFromBitmap(ctx: android.content.Context, bmp: android.graphics.Bitmap?, top: Int, bottom: Int, statusText: String? = null, statusColor: Int = 0, statusTextColor: Int = android.graphics.Color.WHITE, emptyGlyph: Boolean = true): TileArt {
         val back = createBitmap(W, H)
         Canvas(back).apply {
             if (bmp != null) {
@@ -266,16 +266,19 @@ object TileArtFactory {
                 // 无图时画渐变背景
                 val shader = android.graphics.LinearGradient(0f, 0f, 0f, H.toFloat(), top, bottom, android.graphics.Shader.TileMode.CLAMP)
                 drawRect(android.graphics.Rect(0, 0, W, H), Paint().apply { setShader(shader) })
-                // 画白色播放三角
-                val g = W * 0.3f
-                val cx = W / 2f; val cy = H / 2f
-                val path = android.graphics.Path().apply {
-                    moveTo(cx - g * 0.4f, cy - g * 0.5f)
-                    lineTo(cx - g * 0.4f, cy + g * 0.5f)
-                    lineTo(cx + g * 0.6f, cy)
-                    close()
+                // emptyGlyph=false: 头像还在下载, 只留渐变占位底, 不画播放三角, 避免闪现播放器图标。
+                if (emptyGlyph) {
+                    // 画白色播放三角
+                    val g = W * 0.3f
+                    val cx = W / 2f; val cy = H / 2f
+                    val path = android.graphics.Path().apply {
+                        moveTo(cx - g * 0.4f, cy - g * 0.5f)
+                        lineTo(cx - g * 0.4f, cy + g * 0.5f)
+                        lineTo(cx + g * 0.6f, cy)
+                        close()
+                    }
+                    drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
                 }
-                drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
             }
             // 把状态标签直接画到位图上
             if (statusText != null && statusColor != 0) {

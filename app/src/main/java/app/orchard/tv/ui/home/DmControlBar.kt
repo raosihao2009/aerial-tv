@@ -235,18 +235,6 @@ internal fun DmControlBar(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (showSwitch) {
-                DmPill(
-                    glyph = if (liveTab == LiveTab.Follow) Glyph.Shield else Glyph.Av,
-                    label = if (liveTab == LiveTab.Follow) tabFollowMsg else tabCustomMsg,
-                    focusRequester = switchReq ?: FocusRequester.Cancel,
-                    left = FocusRequester.Cancel,
-                    right = dmToggle,
-                    down = downTo,
-                    enabled = visible && !menuOpen && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
-                    onClick = { onSwitchTab(if (liveTab == LiveTab.Follow) LiveTab.Custom else LiveTab.Follow) },
-                )
-            }
             if (danmakuLive) {
                 Row(
                     Modifier
@@ -264,7 +252,7 @@ internal fun DmControlBar(
                         trailing = if (AerialSettings.danmakuOn) "开" else "关",
                         switchOn = AerialSettings.danmakuOn,
                         focusRequester = dmToggle,
-                        left = switchReq ?: FocusRequester.Cancel,
+                        left = FocusRequester.Cancel,
                         right = dmSend,
                         down = downTo,
                         enabled = visible && !menuOpen && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
@@ -326,12 +314,34 @@ internal fun DmControlBar(
                         switchOn = AerialSettings.autoImmersiveOn,
                         focusRequester = dmAutoImmersive,
                         left = dmSettings,
-                        right = if (wallpaperSoundVisible) wallpaperSoundReq else rightNeighbor,
+                        right = switchReq ?: FocusRequester.Cancel,
                         down = downTo,
                         enabled = visible && !menuOpen && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
                         retiring = retiring,
                         onFocusState = { focused -> dmFocused = focused },
                         onClick = { AerialSettings.chooseAutoImmersiveOn(!AerialSettings.autoImmersiveOn) },
+                    )
+                }
+            }
+            // 自定义/关注 切换钮: 排在自动沉浸与控制中心之间; 与弹幕组同一淡出节奏(dmAlpha*barAlpha),
+            // 退场段冻结常态, 不能挂在淡出层外, 否则菜单关闭/退场后胶囊会残留可见。
+            if (showSwitch) {
+                Box(
+                    Modifier.graphicsLayer {
+                        alpha = dmAlpha * barAlpha
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    },
+                ) {
+                    DmPill(
+                        glyph = if (liveTab == LiveTab.Follow) Glyph.Shield else Glyph.Av,
+                        label = if (liveTab == LiveTab.Follow) tabFollowMsg else tabCustomMsg,
+                        focusRequester = switchReq ?: FocusRequester.Cancel,
+                        left = dmAutoImmersive,
+                        right = if (wallpaperSoundVisible) wallpaperSoundReq else rightNeighbor,
+                        down = downTo,
+                        enabled = visible && !menuOpen && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
+                        retiring = retiring,
+                        onClick = { onSwitchTab(if (liveTab == LiveTab.Follow) LiveTab.Custom else LiveTab.Follow) },
                     )
                 }
             }
@@ -343,7 +353,7 @@ internal fun DmControlBar(
                     label = "壁纸声音",
                     trailing = if (AerialSettings.wallpaperSoundOn) "开" else "关",
                     focusRequester = wallpaperSoundReq ?: FocusRequester.Cancel,
-                    left = dmAutoImmersive,
+                    left = switchReq ?: dmAutoImmersive,
                     right = rightNeighbor,
                     down = downTo,
                     enabled = wallpaperSoundVisible && !menuOpen && !controlCenterOpen && !restoreWindow && !returningToPill && !showSend,

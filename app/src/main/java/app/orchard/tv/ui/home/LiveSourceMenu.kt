@@ -77,6 +77,7 @@ import app.orchard.tv.apps.BiliAccount
 import app.orchard.tv.apps.TileArtFactory
 import app.orchard.tv.apps.danmaku.DanmakuApi
 import app.orchard.tv.settings.AerialSettings
+import app.orchard.tv.settings.Restricted
 import app.orchard.tv.apps.LiveQualityOptions
 import app.orchard.tv.system.DiagLog
 import app.orchard.tv.system.Sounds
@@ -655,6 +656,7 @@ fun LiveSourceMenu(
                     initialValue = null, source.id, source.iconTs
                 ) {
                     value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        // 卡片始终用主播头像; 横版封面只供切源过渡/预览背景, 不上卡片。
                         val customFile = app.orchard.tv.apps.LiveAvatar.resolve(context, source.id)
                         if (customFile != null) {
                             runCatching { android.graphics.BitmapFactory.decodeFile(customFile.absolutePath) }.getOrNull()
@@ -689,7 +691,7 @@ fun LiveSourceMenu(
                     val statusTextColor = if (isLoadingBadge) 0xFF000000.toInt() else android.graphics.Color.WHITE
                     value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                         val (top, bottom) = liveColors[source.colorIndex % liveColors.size]
-                        runCatching { TileArtFactory.bitmapTileFromBitmap(context, baseBmpState.value, top, bottom, statusText, statusColor, statusTextColor) }.getOrNull() ?: fallback.art
+                        runCatching { TileArtFactory.bitmapTileFromBitmap(context, baseBmpState.value, top, bottom, statusText, statusColor, statusTextColor, emptyGlyph = !source.isFollow) }.getOrNull() ?: fallback.art
                     }
                 }
                 val app = remember(fallback, artState.value) { fallback.copy(art = artState.value ?: fallback.art) }
@@ -959,7 +961,7 @@ fun LiveSourceMenu(
                 dmSend = dmSendReq,
                 dmAutoImmersive = dmAutoImmersiveReq,
                 liveTab = liveTab,
-                showSwitch = true,
+                showSwitch = !Restricted.active,
                 switchReq = menuSwitchReq,
                 onSwitchTab = onSwitchTab,
                 downTo = requester(focusedId),

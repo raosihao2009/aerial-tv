@@ -2023,7 +2023,7 @@ fun HomeScreen(
             dmSend = dmSendReq,
             dmAutoImmersive = dmAutoImmersiveReq,
             liveTab = vm.liveTab,
-            showSwitch = dmVisible,
+            showSwitch = dmVisible && !Restricted.active,
             switchReq = liveSwitchReq,
             onSwitchTab = { vm.switchLiveTab(it) },
             wallpaperSoundReq = wallpaperSoundReq,

@@ -314,4 +314,41 @@ object LiveAvatar {
             coverFile(context, id),
             KEY_COVER_URLS, COVER_TTL, Wallpapers.screenW.coerceAtLeast(640), "封面", force,
         ) { BiliLiveApi.roomCover(it) }
+
+    /** 按直链 URL 落盘头像(关注房: 列表响应已带 face 直链, 不再绕房间信息接口往返)。IO 线程调用。 */
+    fun ensureAvatarByUrl(context: Context, id: String, url: String?) {
+        if (url.isNullOrBlank()) return
+        ensureImageByUrl(context, File(context.filesDir, "live_avatar_$id.jpg"), KEY_FACE_URLS,
+            FACE_TTL, 480, "头像", id, url)
+    }
+
+    /** 按直链 URL 落盘封面(关注房 cover_from_user)。IO 线程调用。 */
+    fun ensureCoverByUrl(context: Context, id: String, url: String?) {
+        if (url.isNullOrBlank()) return
+        ensureImageByUrl(context, coverFile(context, id), KEY_COVER_URLS,
+            COVER_TTL, Wallpapers.screenW.coerceAtLeast(640), "封面", id, url)
+    }
+
+    /** 直链版本的图片缓存: URL 指纹比对 + TTL, 不再调信息接口换地址。 */
+    private fun ensureImageByUrl(
+        context: Context,
+        out: File,
+        urlKey: String,
+        ttl: Long,
+        maxWidth: Int,
+        tag: String,
+        id: String,
+        url: String,
+    ) {
+        val now = System.currentTimeMillis()
+        val recorded = recordedUrl(context, urlKey, id)
+        val ttlExpired = !out.exists() || now - out.lastModified() > ttl
+        if (out.exists() && recorded == url && !ttlExpired) return
+        val safe = if (url.startsWith("//")) "https:$url" else url
+        val ok = downloadImage(safe, out, maxWidth, tag, id)
+        if (ok) {
+            saveUrl(context, urlKey, id, url)
+            if (tag == "头像") invalidateBlur(context, id)
+        }
+    }
 }

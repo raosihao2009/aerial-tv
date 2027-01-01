@@ -338,9 +338,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** 已登录 B 站账号(关注列表依赖登录态)。 */
     val followLoggedIn: Boolean get() = BiliAccount.loggedIn
 
-    /** 预览/兜底用的全部可见源: 自定义可见集 + 关注集(去重)。 */
+    /** 预览/兜底用的全部可见源: 自定义可见集 + 关注集(去重)。儿童/长辈模式下只留自定义白名单源。 */
     val previewSources: List<LiveSource>
-        get() = (liveSources + followSources).distinctBy { it.id }
+        get() = if (Restricted.active) liveSources
+        else (liveSources + followSources).distinctBy { it.id }
 
     fun resolveSource(id: String): LiveSource? =
         previewSources.firstOrNull { it.id == id }
@@ -372,7 +373,37 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         currentLiveSourceId = prefs.getString("selected_id", "preset_0") ?: "preset_0"
         liveTab = runCatching { LiveTab.valueOf(prefs.getString("live_tab", "Custom") ?: "Custom") }
             .getOrDefault(LiveTab.Custom)
+        // 儿童/长辈模式不进关注页签: 启动时若上次停在关注, 直接落回自定义。
+        if (Restricted.active) liveTab = LiveTab.Custom
         if (liveTab == LiveTab.Follow) refreshFollowSources()
+        // 关注列表定时轮询: 停在关注页签时每 30s 静默刷新一次开播状态/在线房, 切走即停。
+        viewModelScope.launch(Dispatchers.IO) {
+            snapshotFlow { liveTab }.collect { tab ->
+                if (tab != LiveTab.Follow || !followLoggedIn) return@collect
+                while (true) {
+                    delay(30_000)
+                    if (liveTab != LiveTab.Follow || !followLoggedIn) break
+                    runCatching { refreshFollowSources(silent = true) }
+                }
+            }
+        }
+        // 进入儿童/长辈模式时: 强制退回自定义页签, 关注入口在模式内不可用。
+        viewModelScope.launch(Dispatchers.IO) {
+            snapshotFlow { Restricted.active }.collect { on ->
+                if (on) withContext(Dispatchers.Main) { revertToCustomIfNeeded("儿童/长辈模式") }
+            }
+        }
+    }
+
+    /** 关注无开播 / 进入儿童长辈模式时, 自动退回自定义页签并落盘, 避免下次启动又进关注。 */
+    private fun revertToCustomIfNeeded(reason: String) {
+        if (liveTab != LiveTab.Follow) return
+        if (Restricted.active || followSources.isEmpty()) {
+            liveTab = LiveTab.Custom
+            context.getSharedPreferences("live_sources", android.content.Context.MODE_PRIVATE)
+                .edit().putString("live_tab", LiveTab.Custom.name).apply()
+            DiagLog.i("直播页签: $reason, 退回自定义")
+        }
     }
 
     fun reloadLiveSources() {
@@ -529,7 +560,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             }
             // 防抖就近校正: 当前记忆路连续 N 轮确认下播, 且正在前台预览、没有正在起流的新源时,
             // 就近挑一路仍开播的源切过去。全灭就不动, 留给预览侧进待机壁纸; 不在前台预览也不静默换。
-            val cur = liveSources.firstOrNull { it.id == currentLiveSourceId }
+            // 候选池含关注房(当前在播的可能就是 follow_ 源)。
+            val cur = resolveSource(currentLiveSourceId)
             if (cur != null) {
                 val offlineNow = cur.liveStatus == 2
                 when {
@@ -541,7 +573,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     val next = nearestLiveFromCurrent(cur.id)
                     if (next != null) {
                         app.orchard.tv.system.DiagLog.i("直播状态: ${cur.id} 连续 $offlineStreakCount 轮下播, 就近切到 ${next.id}")
-                        pickLiveSource(next.id)
+                        pickSourceById(next.id)
                         offlineStreakId = null; offlineStreakCount = 0
                     }
                 }
@@ -601,21 +633,50 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         if (tab == LiveTab.Follow) refreshFollowSources()
     }
 
-    /** 后台拉取 B 站关注开播列表, 回填 followSources; 未登录/失败置空。 */
-    fun refreshFollowSources() {
-        if (!followLoggedIn) { followSources = emptyList(); followLoading = false; return }
-        followLoading = true
+    /** 后台拉取 B 站关注开播列表, 回填 followSources; 未登录/失败置空。
+     *  先回填名单, 头像/封面按列表直链并发下载、到一张补一张, 不等全量下完才渲染。
+     *  @param silent 定时轮询走静默: 不置 followLoading, 避免菜单反复闪"加载中"。 */
+    fun refreshFollowSources(silent: Boolean = false) {
+        if (!followLoggedIn) {
+            followSources = emptyList(); followLoading = false
+            revertToCustomIfNeeded("未登录")
+            return
+        }
+        if (!silent) followLoading = true
         viewModelScope.launch(Dispatchers.IO) {
-            val rooms = runCatching { BiliLiveApi.followLiveList() }.getOrElse { emptyList() }
-            rooms.forEach { f ->
-                runCatching {
-                    app.orchard.tv.apps.LiveAvatar.ensureCached(context, "follow_${f.roomId}", f.roomId)
-                }
+            // 失败(网络/接口异常)不判成"无开播": 保留现状不回退, 避免按钮点一下就被甩回自定义。
+            val rooms = runCatching { BiliLiveApi.followLiveList() }.getOrNull()
+            if (rooms == null) {
+                withContext(Dispatchers.Main) { followLoading = false }
+                return@launch
             }
-            val mapped = rooms.map { it.toLiveSource() }
+            // 先把名单铺上去(头像/封面暂缺), 列表立即可选; 图到了再逐路刷新。
+            val initial = rooms.map { it.toLiveSource() }
             withContext(Dispatchers.Main) {
-                followSources = mapped
+                followSources = initial
                 followLoading = false
+                revertToCustomIfNeeded("关注无开播")
+            }
+            // 并发限流每批 4 路; 直链下载头像+封面, 完成逐路刷新 iconTs 触发卡片重绘。
+            kotlinx.coroutines.coroutineScope {
+                rooms.chunked(4).forEach { batch ->
+                    batch.map { f ->
+                        async {
+                            val id = "follow_${f.roomId}"
+                            runCatching {
+                                app.orchard.tv.apps.LiveAvatar.ensureAvatarByUrl(context, id, f.face)
+                                app.orchard.tv.apps.LiveAvatar.ensureCoverByUrl(context, id, f.cover)
+                            }
+                            val avatarTs = app.orchard.tv.apps.LiveAvatar.resolve(context, id)?.lastModified() ?: 0L
+                            val coverTs = app.orchard.tv.apps.LiveAvatar.coverFile(context, id)
+                                .let { if (it.exists()) it.lastModified() else 0L }
+                            val ts = maxOf(avatarTs, coverTs)
+                            withContext(Dispatchers.Main) {
+                                followSources = followSources.map { if (it.id == id) it.copy(iconTs = ts) else it }
+                            }
+                        }
+                    }.awaitAll()
+                }
             }
         }
     }
@@ -640,9 +701,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         overlay = Overlay.None
     }
 
-    /** 从当前记忆路出发, 挑列表索引距离最近的一路仍开播源; 全灭返回 null。 */
+    /** 从当前记忆路出发, 挑列表索引距离最近的一路仍开播源; 全灭返回 null。候选池含关注房。 */
     private fun nearestLiveFromCurrent(excludeId: String?): LiveSource? {
-        val list = liveSources
+        val list = previewSources
         val origin = list.indexOfFirst { it.id == currentLiveSourceId }.let { if (it < 0) 0 else it }
         return list.withIndex()
             .filter { (_, s) -> s.id != excludeId && s.liveStatus == 1 }
