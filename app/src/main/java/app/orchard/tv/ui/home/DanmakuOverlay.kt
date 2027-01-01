@@ -275,19 +275,22 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
         Column(Modifier.fillMaxWidth().align(Alignment.TopStart)) {
             for (t in 0 until rollTracks) {
                 val slotEntries = rollEntries.filter { it.track == t }
-                // 槽位盒固定行盒高 67; room 大表情 2×fs(≈104) 在槽内 CenterStart 垂直居中会按 67 行盒
-                // 上下各溢出约 18px(实测 rootTop=-18, 中心 34 对齐 67 行盒中心), 上半截探出 bounds 被裁。
-                // 含 big 条目的槽位改 TopStart 顶对齐槽位顶(根盒/Row 内部已是 Top), 不再按 67 行盒居中。
                 val slotHasBig = slotEntries.any { it.bigEmote }
+                // 被上一条 big 占用为邻槽的轨: 不重复占位(高度 0), 避免双槽被拆成两个 67 空盒叠高。
+                val occupiedByBigNeighbor = rollEntries.any { it.bigEmote && it.track + 1 == t }
+                if (occupiedByBigNeighbor) continue
+                // 关键: 槽位盒高度即传给子级的 maxHeight 约束。big 槽给双槽总高(2×行盒), 否则子级在 67
+                // 约束空间内被 required 撑出的内容垂直居中(实测 rootTop=-18, 中心 34=67/2), 上半截被裁。
+                val slotRowDp = if (slotHasBig) rollRowDp * 2 else rollRowDp
                 var loggedSlot by remember(t) { mutableStateOf(false) }
                 Box(
-                    Modifier.fillMaxWidth().height(rollRowDp).onGloballyPositioned { c ->
+                    Modifier.fillMaxWidth().height(slotRowDp).onGloballyPositioned { c ->
                         if (!loggedSlot) {
                             loggedSlot = true
                             DiagLog.i("弹幕槽位: track=$t 轨数=$rollTracks 槽rootTop=${c.boundsInRoot().top.toInt()} 槽h=${c.size.height} big=$slotHasBig")
                         }
                     },
-                    contentAlignment = if (slotHasBig) Alignment.TopStart else Alignment.CenterStart,
+                    contentAlignment = Alignment.CenterStart,
                 ) {
                     slotEntries.forEach { e ->
                         key(e.id) {
@@ -394,8 +397,9 @@ private fun RollingDm(
     }
     // 纵向位置由外层槽位流决定, 这里只留横向横穿动画(graphicsLayer 只刷绘制层)。
     // 此前纵向 Y 也放在 offset/translationY, 部分 TV 固件上层位移未合入布局盒, 多轨叠在同一行看着像只显一行。
-    // 槽位 Box 固定行盒高 67, 会把根盒 incoming maxHeight 压到 67; room 大表情 2×fs(≈104) 若被层 bounds 卡在 67,
-    // 上下溢出部分会被合成层裁掉。根盒用 requiredHeight 撑出约束, 层 bounds 跟随 Row, 再配合 clip=false。
+    // 根因: 槽位盒高度即传给子级的 maxHeight 约束; 若槽位只给单行盒高 67, requiredHeight 撑出的 103 表情
+    // 会在 67 约束空间内被垂直居中(实测 rootTop=-18, 中心 34=67/2), 上半截探出 bounds 被裁。槽位盒已按
+    // big 双槽总高放开约束, 根盒/Row 在此约束内撑高, clip=false 仅兜底防合成层裁切。
     // 占位/根盒/Row 高: big 占双槽总高(2×行盒), 表情在双槽内垂直居中; 普通条目单行盒。
     val slotHpx = if (entry.bigEmote) trackHpx * 2f else trackHpx
     // 表情/内容实际高(打点参照): big 2×字号, 普通行盒。
@@ -494,8 +498,7 @@ private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: and
     val wDp = if (ratio > 0f) sizeDp / ratio else sizeDp
     var loggedEmote by remember(entryId) { mutableStateOf(false) }
     var loggedPlace by remember(entryId) { mutableStateOf(false) }
-    // 槽位盒固定单行盒高, 普通 .height 会被 incoming maxHeight 压回行盒; room 大表情要 2× 字号,
-    // 用 required 尺寸绕过约束按 2× 测量绘制, 在已占的双槽范围内垂直居中溢出(父级未 clip)。
+    // 槽位盒已按 big 双槽总高放开 maxHeight 约束, 这里 required 尺寸在约束内测量(不超约束即不触发压缩居中)。
     val sizeModifier = if (bigEmote) {
         Modifier.requiredWidth(wDp).requiredHeight(sizeDp)
     } else {
