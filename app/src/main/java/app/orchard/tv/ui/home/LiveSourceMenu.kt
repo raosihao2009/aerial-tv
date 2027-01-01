@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.orchard.tv.LiveSource
+import app.orchard.tv.LiveTab
 import app.orchard.tv.R
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.apps.BiliAccount
@@ -182,6 +183,12 @@ fun LiveSourceMenu(
     loading: Boolean = false,
     /** 正在加载的那一路卡片 id: 命中的卡片叠黄底黑字"加载中"角标(与手机端网格/详情页一致)。 */
     loadingId: String? = null,
+    // —— 自定义/关注 页签切换 ——
+    liveTab: LiveTab = LiveTab.Custom,
+    followSources: List<LiveSource> = emptyList(),
+    followLoading: Boolean = false,
+    followLoggedIn: Boolean = true,
+    onSwitchTab: (LiveTab) -> Unit = {},
 ) {
     var focusedId by remember { mutableStateOf(currentId) }
     // 按钮真的拿到焦点没有: 请求可能落在"canFocus 还没打开"的那一帧, 得能验到。
@@ -191,7 +198,8 @@ fun LiveSourceMenu(
     var menuPage by remember { mutableStateOf(LiveMenuPage.Main) }
     var bannerMsg by remember { mutableStateOf<String?>(null) }
     // 弹幕常驻区(直播菜单网格屏顶部): 作用于当前预览源; 仅 B 站流显示入口。
-    val currentSource = sources.find { it.id == currentId }
+    val shownSources = if (liveTab == LiveTab.Follow) followSources else sources
+    val currentSource = shownSources.find { it.id == currentId }
     val danmakuLive = currentSource?.isBilibiliStream == true
     var dmPanelOpen by remember { mutableStateOf(false) }
     var showSend by remember { mutableStateOf(false) }
@@ -272,6 +280,7 @@ fun LiveSourceMenu(
 
     // CC关闭返回时聚焦pill(和一级菜单一致)
     val pillFocus = remember { FocusRequester() }
+    val menuSwitchReq = remember { FocusRequester() }
     // 刚打开时pill临时不可聚焦, 让焦点自然落到直播卡片上, 避免从右上角跳转的动画
     // 初始值true: 组件首次组合时justOpened就为true, 只有当前直播卡片可聚焦
     var justOpened by remember { mutableStateOf(true) }
@@ -279,6 +288,13 @@ fun LiveSourceMenu(
     // 移动时焦点跟随
     LaunchedEffect(movingId, sources) {
         movingId?.let { runCatching { requester(it).requestFocus() } }
+    }
+
+    // 切到另一页签后: 旧焦点不在新列表里, 重置到首项, 避免方向键错位。
+    LaunchedEffect(liveTab, shownSources.size) {
+        if (shownSources.isNotEmpty() && shownSources.none { it.id == focusedId }) {
+            focusedId = shownSources.first().id
+        }
     }
 
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -455,8 +471,9 @@ fun LiveSourceMenu(
                     }
                     if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_MENU && e.type == KeyEventType.KeyUp && menuForId == null && movingId == null && !dmPanelOpen && !ignoreMenuKeyUp) {
                         requester(focusedId).requestFocus()
-                        // 锁定主页时, 菜单键也不再开卡片上下文菜单(同长按)
-                        if (!onHomeLocked()) sources.find { it.id == focusedId }?.let { menuForId = it.id }
+                        // 锁定主页或关注只读卡: 菜单键不开上下文菜单(同长按)
+                        val focusedSource = shownSources.find { it.id == focusedId }
+                        if (!onHomeLocked() && focusedSource != null && !focusedSource.isFollow) menuForId = focusedSource.id
                         if (menuForId != null) Sounds.select()
                         true
                     } else if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_BACK && e.type == KeyEventType.KeyUp) {
@@ -524,8 +541,8 @@ fun LiveSourceMenu(
             //   双排: 底行贴 baseline, 上行 = 底行 - pitchY
             //   单排+露出: 主行上抬12dp, 次行露12dp边; 焦点到次排时上抬两行全可见
             //   单排+不露出: 主行贴baseline, 次行在屏幕外; 焦点到次排时上抬两行全可见
-            val numRows = (sources.size + columns - 1) / columns
-            val focusedIndex = remember(sources, focusedId) { sources.indexOfFirst { it.id == focusedId }.coerceAtLeast(0) }
+            val numRows = (shownSources.size + columns - 1) / columns
+            val focusedIndex = remember(shownSources, focusedId) { shownSources.indexOfFirst { it.id == focusedId }.coerceAtLeast(0) }
             val focusedRow = focusedIndex / columns
             // 双排: 焦点行贴底, 上一行在上方, 无peek。
             // 卡片布局是"双排"时, 焦点在第一排也要把两排都显示出来(和一级菜单的双排一致),
@@ -557,7 +574,7 @@ fun LiveSourceMenu(
             fun rowY(rowFromTop: Int): Dp = baseY + pitchYVal * (rowFromTop - bottomRow) +
                 if (rowFromTop > bottomRow) nextOffset else 0.dp
             // 玻璃底板：照搬一级菜单书架底板，铺在当前可见的直播卡片行下面(小屏是两行)
-            if (AerialSettings.homePlate && sources.isNotEmpty()) {
+            if (AerialSettings.homePlate && shownSources.isNotEmpty()) {
                 val plateFirstRow = (bottomRow - 1).coerceAtLeast(0)
                 val plateTop = rowY(plateFirstRow) - 20.dp
                 // 名字画在底板上: 高度 = 卡片 + 名字那一段, 和一级菜单同一套 (PlatePadV + PlateNameRoom)
@@ -628,7 +645,7 @@ fun LiveSourceMenu(
                         }
                 )
             }
-            sources.forEachIndexed { index, source ->
+            shownSources.forEachIndexed { index, source ->
                 val rowFromTop = index / columns
                 val shifted = rowFromTop - bottomRow
                 androidx.compose.runtime.key(source.id) {
@@ -689,8 +706,8 @@ fun LiveSourceMenu(
                 // 屏保那一套: 从左到右逐列错峰, 每列下沉 18dp 并淡出
                 val cardFade = ((1f - alpha - 0.05f * colIndex) / 0.6f).coerceIn(0f, 1f)
                 val isFirstCol = colIndex == 0
-                val isLastCol = colIndex == columns - 1 || index == sources.size - 1
-                val isLastRow = rowFromTop == (sources.size - 1) / columns && index >= sources.size - 1 - columns
+                val isLastCol = colIndex == columns - 1 || index == shownSources.size - 1
+                val isLastRow = rowFromTop == (shownSources.size - 1) / columns && index >= shownSources.size - 1 - columns
                 Box(modifier = Modifier
                     // 布局定位: 焦点搜索按布局 bounds 找相邻卡。graphicsLayer 只做动画位移、不参与
                     // 布局; 之前所有卡片 bounds 都叠在原点, 方向键几何搜索会跳过中间那张
@@ -711,7 +728,7 @@ fun LiveSourceMenu(
                         width = tileW,
                         height = tileH,
                         focusRequester = requester(source.id),
-                        focusUp = if (rowFromTop == 0) topBarReq else requester(sources[index - columns].id),
+                        focusUp = if (rowFromTop == 0) topBarReq else requester(shownSources[index - columns].id),
                         // justOpened期间只有当前直播卡片可聚焦, 其他卡片disabled, 让Compose自动聚焦到它
                         // 淡出期间(visible 已经变 false 但还看得见)必须保持可聚焦,
                         // 否则焦点在这一刻被放掉, 淡出的同时也看得见卡片缩小
@@ -757,20 +774,37 @@ fun LiveSourceMenu(
                             if (source.url.isBlank()) {
                                 bannerMsg = "「${source.name}」暂未设置直播地址"
                             } else if (source.liveStatus == 2) {
-                                val oldName = sources.find { it.id == currentId }?.name ?: "央视网快看"
+                                val oldName = shownSources.find { it.id == currentId }?.name ?: "央视网快看"
                                 bannerMsg = "「${source.name}」未开播，请继续观看「$oldName」"
                             } else {
                                 onSelect(source.id); onDismiss()
                             }
                         } },
-                        onLongPress = { if (movingId == null && !onHomeLocked()) menuForId = source.id },
-                        rowEnd = index % columns == columns - 1 || index == sources.size - 1,
+                        onLongPress = { if (movingId == null && !onHomeLocked() && !source.isFollow) menuForId = source.id },
+                        rowEnd = index % columns == columns - 1 || index == shownSources.size - 1,
                         // 和一级菜单一样: 底板开着时名字画在底板上, 不占卡片内部高度,
                         // 否则卡片里的图会矮一截, 和一级菜单对不上
                         showName = if (AerialSettings.homePlate) showAllNames else showAllNames || focusedId == source.id,
                         nameOnPlate = AerialSettings.homePlate,
                     )
                 }
+                }
+            }
+            // 关注态空列表: 未登录 / 无开播 / 加载中 居中提示
+            if (liveTab == LiveTab.Follow && shownSources.isEmpty()) {
+                val emptyMsg = when {
+                    followLoading -> "正在加载…"
+                    !followLoggedIn -> stringResource(R.string.st_live_follow_not_login)
+                    else -> stringResource(R.string.st_live_follow_empty)
+                }
+                Box(
+                    Modifier.align(Alignment.Center),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        emptyMsg,
+                        style = TextStyle(Color.White.copy(alpha = 0.9f), fontSize = 16.sp),
+                    )
                 }
             }
             // 磨砂提示统一走 GlassToast: 出现时从屏底滑上来, 消失时滑下去
@@ -783,8 +817,8 @@ fun LiveSourceMenu(
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
             if (menuForId != null) {
-                val source = sources.find { it.id == menuForId } ?: return@BoxWithConstraints
-                val sourceIndex = sources.indexOf(source)
+                val source = shownSources.find { it.id == menuForId } ?: return@BoxWithConstraints
+                val sourceIndex = shownSources.indexOf(source)
                 val menuCol = sourceIndex % columns
                 val menuRowFromTop = sourceIndex / columns
                 // 上下文菜单位置：在该卡片正上方弹出(菜底距卡顶20dp)
@@ -924,6 +958,10 @@ fun LiveSourceMenu(
                 dmSettings = dmSettingsReq,
                 dmSend = dmSendReq,
                 dmAutoImmersive = dmAutoImmersiveReq,
+                liveTab = liveTab,
+                showSwitch = true,
+                switchReq = menuSwitchReq,
+                onSwitchTab = onSwitchTab,
                 downTo = requester(focusedId),
                 rightNeighbor = pillFocus,
                 barAlpha = alpha,

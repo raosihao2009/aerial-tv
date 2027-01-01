@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.res.stringResource
 import app.orchard.tv.R
+import app.orchard.tv.LiveTab
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -158,12 +159,19 @@ internal fun DmControlBar(
      * 视觉上与仍在背后的控制中心胶囊保持一致, 不被菜单抢焦也不隐藏。
      */
     menuOpen: Boolean = false,
+    // —— 自定义/关注 页签切换钮(最左) ——
+    liveTab: LiveTab = LiveTab.Custom,
+    showSwitch: Boolean = false,
+    switchReq: FocusRequester? = null,
+    onSwitchTab: (LiveTab) -> Unit = {},
 ) {
     var dmRoomId by remember(sourceUrl) { mutableStateOf<Long?>(null) }
     // onClick 是普通 lambda, 不能在回调里取 @Composable 字符串资源, 顶层先取好。
     val danmakuLockedMsg = stringResource(R.string.st_danmaku_login_locked)
     val danmakuOfflineMsg = stringResource(R.string.st_danmaku_offline)
     val danmakuNoRoomMsg = stringResource(R.string.st_danmaku_no_room)
+    val tabCustomMsg = stringResource(R.string.st_live_tab_custom)
+    val tabFollowMsg = stringResource(R.string.st_live_tab_follow)
     var dmPanelOpen by remember { mutableStateOf(false) }
     var showSend by remember { mutableStateOf(false) }
     // 弹幕组当前是否有按钮持焦(任一获得即为 true, 全失焦为 false)。
@@ -227,6 +235,18 @@ internal fun DmControlBar(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (showSwitch) {
+                DmPill(
+                    glyph = if (liveTab == LiveTab.Follow) Glyph.Shield else Glyph.Av,
+                    label = if (liveTab == LiveTab.Follow) tabFollowMsg else tabCustomMsg,
+                    focusRequester = switchReq ?: FocusRequester.Cancel,
+                    left = FocusRequester.Cancel,
+                    right = dmToggle,
+                    down = downTo,
+                    enabled = visible && !menuOpen && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
+                    onClick = { onSwitchTab(if (liveTab == LiveTab.Follow) LiveTab.Custom else LiveTab.Follow) },
+                )
+            }
             if (danmakuLive) {
                 Row(
                     Modifier
@@ -244,7 +264,7 @@ internal fun DmControlBar(
                         trailing = if (AerialSettings.danmakuOn) "开" else "关",
                         switchOn = AerialSettings.danmakuOn,
                         focusRequester = dmToggle,
-                        left = FocusRequester.Cancel,
+                        left = switchReq ?: FocusRequester.Cancel,
                         right = dmSend,
                         down = downTo,
                         enabled = visible && !menuOpen && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,

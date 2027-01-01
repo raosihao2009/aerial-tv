@@ -15,6 +15,9 @@ import androidx.lifecycle.viewModelScope
 import app.orchard.tv.apps.AppCatalog
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.apps.AppNames
+import app.orchard.tv.apps.BiliAccount
+import app.orchard.tv.apps.BiliLiveApi
+import app.orchard.tv.apps.FollowRoom
 import app.orchard.tv.apps.LayoutOps
 import app.orchard.tv.apps.CustomIcons
 import app.orchard.tv.apps.IconLibrary
@@ -68,6 +71,13 @@ data class LiveSource(
     val colorIndex: Int = 0,
     val liveStatus: Int = 0,
     val iconTs: Long = 0,
+    // —— 关注来源(只读)附加展示字段; 自定义/preset 源保持默认值, 不进持久化 JSON ——
+    val subtitle: String = "",
+    val faceUrl: String = "",
+    val coverUrl: String = "",
+    val online: Long = 0L,
+    val area: String = "",
+    val isFollow: Boolean = false,
 ) {
     /**
      * 是否按 B 站直播处理。isBilibili 是添加源那一刻算好写进 prefs 的快照, 域名判断规则后来
@@ -106,6 +116,9 @@ sealed interface Overlay {
 }
 
 enum class CcPage { Main, Inputs, InputSettings, Update, Setup }
+
+/** 直播来源页签: 自定义(内置+用户自定义源) / 关注(B 站已关注开播)。 */
+enum class LiveTab { Custom, Follow }
 
 /**
  * Tiles a cold start reads whole before showing Home (two rows and a half, as many as can show);
@@ -317,6 +330,22 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private fun liveShown(s: LiveSource) = !Restricted.active || (LIVE_KEY_PREFIX + s.id) in Restricted.allowed
     var hiddenLiveSources by mutableStateOf<List<LiveSource>>(emptyList()); private set
 
+    // ===== 关注来源(只读)切换 =====
+    var liveTab by mutableStateOf(LiveTab.Custom); private set
+    /** 关注列表映射出的只读源(不进 custom_list/隐藏/排序), 仅供预览查找与菜单渲染。 */
+    var followSources by mutableStateOf<List<LiveSource>>(emptyList()); private set
+    var followLoading by mutableStateOf(false); private set
+    /** 已登录 B 站账号(关注列表依赖登录态)。 */
+    val followLoggedIn: Boolean get() = BiliAccount.loggedIn
+
+    /** 预览/兜底用的全部可见源: 自定义可见集 + 关注集(去重)。 */
+    val previewSources: List<LiveSource>
+        get() = (liveSources + followSources).distinctBy { it.id }
+
+    fun resolveSource(id: String): LiveSource? =
+        previewSources.firstOrNull { it.id == id }
+
+
     /** 手机端刚保存/改了某路直播地址: 不等 30s 状态轮询, 即时异步拉一次主播头像; 落盘后重算图标时间戳刷新卡片。 */
     fun fetchAvatarNow(id: String, url: String) {
         if (!isBilibiliUrl(url)) return
@@ -341,6 +370,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         reloadLiveSources()
         val prefs = context.getSharedPreferences("live_sources", android.content.Context.MODE_PRIVATE)
         currentLiveSourceId = prefs.getString("selected_id", "preset_0") ?: "preset_0"
+        liveTab = runCatching { LiveTab.valueOf(prefs.getString("live_tab", "Custom") ?: "Custom") }
+            .getOrDefault(LiveTab.Custom)
+        if (liveTab == LiveTab.Follow) refreshFollowSources()
     }
 
     fun reloadLiveSources() {
@@ -540,6 +572,61 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             DiagLog.i("观看选源: 覆盖挂起源 $pendingLiveSourceId -> $id")
         }
         pendingLiveSourceId = id
+    }
+
+    /** 关注房映射为只读 LiveSource(不进持久化)。 */
+    private fun FollowRoom.toLiveSource(): LiveSource = LiveSource(
+        id = "follow_$roomId",
+        name = uname,
+        url = url,
+        isBilibili = true,
+        isPreset = false,
+        liveStatus = liveStatus,
+        iconTs = app.orchard.tv.apps.LiveAvatar.resolve(context, "follow_$roomId")?.lastModified() ?: 0L,
+        subtitle = title,
+        faceUrl = face,
+        coverUrl = cover,
+        online = online,
+        area = areaName,
+        isFollow = true,
+    )
+
+    /** 切换自定义/关注页签; 切到关注时拉一次开播列表。 */
+    fun switchLiveTab(tab: LiveTab) {
+        if (liveTab == tab) return
+        liveTab = tab
+        context.getSharedPreferences("live_sources", android.content.Context.MODE_PRIVATE)
+            .edit().putString("live_tab", tab.name).apply()
+        DiagLog.i("直播页签: ${tab.name}")
+        if (tab == LiveTab.Follow) refreshFollowSources()
+    }
+
+    /** 后台拉取 B 站关注开播列表, 回填 followSources; 未登录/失败置空。 */
+    fun refreshFollowSources() {
+        if (!followLoggedIn) { followSources = emptyList(); followLoading = false; return }
+        followLoading = true
+        viewModelScope.launch(Dispatchers.IO) {
+            val rooms = runCatching { BiliLiveApi.followLiveList() }.getOrElse { emptyList() }
+            rooms.forEach { f ->
+                runCatching {
+                    app.orchard.tv.apps.LiveAvatar.ensureCached(context, "follow_${f.roomId}", f.roomId)
+                }
+            }
+            val mapped = rooms.map { it.toLiveSource() }
+            withContext(Dispatchers.Main) {
+                followSources = mapped
+                followLoading = false
+            }
+        }
+    }
+
+    /** 按 id 统一选源: 命中关注集走关注链路, 否则走自定义源存在性校验。 */
+    fun pickSourceById(id: String) {
+        if (followSources.any { it.id == id }) {
+            pendingLiveSourceId = id
+        } else {
+            pickLiveSource(id)
+        }
     }
 
     /** 手机端远程唤回主屏: 退出屏保、收起浮层, 让挂起待开播的直播预览能被激活起流。

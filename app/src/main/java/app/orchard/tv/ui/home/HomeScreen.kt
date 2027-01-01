@@ -343,6 +343,7 @@ fun HomeScreen(
     val dmSendReq = remember { FocusRequester() }
     val dmAutoImmersiveReq = remember { FocusRequester() }
     val wallpaperSoundReq = remember { FocusRequester() }
+    val liveSwitchReq = remember { FocusRequester() }
     val appContext = LocalContext.current
     val firmwareInputPanel = remember {
         SystemProbe.tclInputPanel(appContext) != null || SystemProbe.coocaaInputPanel(appContext) ||
@@ -508,8 +509,8 @@ fun HomeScreen(
     val cardMenuOpen = overlay is Overlay.AppMenu || overlay is Overlay.Folder
     val pillVisible = kidsLock == null && focusedRow < pillRowLimit &&
         !(channelPreviewVisible && vm.uiHidden && focusedPkg in AerialSettings.liveAppPackages)
-    val homeDmSource = remember(vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
-        vm.liveSources.firstOrNull { it.id == (vm.pendingLiveSourceId ?: vm.currentLiveSourceId) }
+    val homeDmSource = remember(vm.liveSources, vm.followSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
+        vm.resolveSource(vm.pendingLiveSourceId ?: vm.currentLiveSourceId)
     }
     // 壁纸声音按钮: 仅纯壁纸桌面显示; 屏保、直播预览(聚焦直播卡起流全程)、任一浮层(个性化及其子页)
     // 一律隐藏。显隐口径与控制中心胶囊(pillVisible)对齐: 翻到第二排/沉浸隐藏/预览压盖时两者一起淡出。
@@ -1433,11 +1434,9 @@ fun HomeScreen(
             // ===== 二创：直播预览，只在焦点选中第一排目标应用时组合 =====
             // 用 remember 缓存当前源的查找结果：HomeScreen 因 now 分钟 tick / 焦点变化等
             // 重组时，不必每次都重新遍历 liveSources 列表找 firstOrNull。
-            val previewSource = remember(channelPreviewVisible, liveIdleState.value, vm.liveSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
+            val previewSource = remember(channelPreviewVisible, liveIdleState.value, vm.liveSources, vm.followSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
                 if (channelPreviewVisible && !liveIdleState.value) {
-                    vm.liveSources.firstOrNull {
-                        it.id == (vm.pendingLiveSourceId ?: vm.currentLiveSourceId)
-                    }
+                    vm.resolveSource(vm.pendingLiveSourceId ?: vm.currentLiveSourceId)
                 } else null
             }
             if (channelPreviewVisible) {
@@ -1449,9 +1448,9 @@ fun HomeScreen(
                         // 列表里没有别的开播源再退到第一个别的源; 只剩自己时不切, 返回 null 走"备用源"文案,
                         // 避免提示「央视网」暂时无法播放，请观看「央视网」这种把自己当兜底的重复文案。
                         val curId = previewSource?.id
-                        val fb = vm.liveSources.firstOrNull { it.liveStatus == 1 && it.id != curId }
-                            ?: vm.liveSources.firstOrNull { it.id != curId }
-                        fb?.let { vm.pickLiveSource(it.id) }
+                        val fb = vm.previewSources.firstOrNull { it.liveStatus == 1 && it.id != curId }
+                            ?: vm.previewSources.firstOrNull { it.id != curId }
+                        fb?.let { vm.pickSourceById(it.id) }
                         fb?.name
                     },
                     onRevert = { oldId ->
@@ -1472,8 +1471,8 @@ fun HomeScreen(
                     },
                     onActuallyPlayingChange = { vm.liveActuallyPlaying = it },
                     // 卡住救场: 切到指定源(和菜单点选同一套, 新流真开播才提交)
-                    onPickSource = { id -> vm.pickLiveSource(id) },
-                    sourcesNow = { vm.liveSources },
+                    onPickSource = { id -> vm.pickSourceById(id) },
+                    sourcesNow = { vm.previewSources },
                     externalReload = vm.liveQualityReloadTick,
                     // 全灭不再落到普通应用卡: 预览侧进入待机壁纸态(焦点仍留在直播卡), 轮询到开播源后就近唤醒。
                     onMoveOffLiveCard = { },
@@ -1913,7 +1912,7 @@ fun HomeScreen(
             currentId = vm.currentLiveSourceId,
             onSelect = { s ->
                 DiagLog.i("控制中心调试: 直播菜单选中 source=$s")
-                vm.pickLiveSource(s)
+                vm.pickSourceById(s)
                 vm.overlay = Overlay.None
             },
             onMove = { from, to -> vm.moveLiveSource(from, to) },
@@ -1942,6 +1941,11 @@ fun HomeScreen(
             onGlobalToast = { msg -> vm.showToast(msg) },
             loading = kidsLock == null && liveLoadingState.value && channelPreviewVisible,
             loadingId = vm.pendingLiveSourceId ?: vm.currentLiveSourceId,
+            liveTab = vm.liveTab,
+            followSources = vm.followSources,
+            followLoading = vm.followLoading,
+            followLoggedIn = vm.followLoggedIn,
+            onSwitchTab = { vm.switchLiveTab(it) },
             onHomeLocked = { vm.noteHomeLocked() },
             network = { vm.network },
         )
@@ -2018,6 +2022,10 @@ fun HomeScreen(
             dmSettings = dmSettingsReq,
             dmSend = dmSendReq,
             dmAutoImmersive = dmAutoImmersiveReq,
+            liveTab = vm.liveTab,
+            showSwitch = dmVisible,
+            switchReq = liveSwitchReq,
+            onSwitchTab = { vm.switchLiveTab(it) },
             wallpaperSoundReq = wallpaperSoundReq,
             wallpaperSoundVisible = wallpaperSoundVisible,
             menuOpen = cardMenuOpen,

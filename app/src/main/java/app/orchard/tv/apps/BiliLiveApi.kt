@@ -1,9 +1,25 @@
 package app.orchard.tv.apps
 
 import app.orchard.tv.system.DiagLog
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+
+/** 关注列表中一路开播房间(只读来源, 不落本机持久化)。 */
+data class FollowRoom(
+    val roomId: Long,
+    val uid: Long,
+    val uname: String,
+    val title: String,
+    val face: String,
+    val cover: String,
+    val online: Long,
+    val areaName: String,
+    val liveStatus: Int,
+) {
+    val url: String get() = "https://live.bilibili.com/$roomId"
+}
 
 /**
  * B 站直播接口公共层: 匿名 buvid3、登录 Cookie、play info 请求与解析。
@@ -191,4 +207,42 @@ object BiliLiveApi {
         }
         return set.sortedDescending()
     }
+
+    /**
+     * 拉取 B 站已关注主播中正在开播的房间(GetWebList)。
+     * 未登录/接口失败/未开播均返回空列表, 调用方据此展示空态兜底。
+     */
+    fun followLiveList(): List<FollowRoom> = runCatching {
+        if (!BiliAccount.loggedIn) return@runCatching emptyList()
+        val api = "https://api.live.bilibili.com/xlive/web-ucenter/v1/xfetter/GetWebList?hit_ab=true"
+        val body = getBody(api) ?: return@runCatching emptyList()
+        val root = JSONObject(body)
+        if (root.optInt("code", -1) != 0) return@runCatching emptyList()
+        val data = root.optJSONObject("data") ?: return@runCatching emptyList()
+        val arr: JSONArray = data.optJSONArray("rooms") ?: data.optJSONArray("list")
+            ?: return@runCatching emptyList()
+        val out = ArrayList<FollowRoom>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val status = o.optInt("live_status", 0)
+            if (status != 1) continue
+            val roomId = o.optLong("room_id", 0L).let { if (it > 0L) it else o.optLong("roomid", 0L) }
+            if (roomId <= 0L) continue
+            out.add(
+                FollowRoom(
+                    roomId = roomId,
+                    uid = o.optLong("uid", 0L),
+                    uname = o.optString("uname").ifBlank { o.optString("nickname", "未知主播") },
+                    title = o.optString("title").ifBlank { o.optString("roomname", "") },
+                    face = o.optString("face", ""),
+                    cover = o.optString("cover_from_user", ""),
+                    online = o.optLong("online", 0L),
+                    areaName = o.optString("area_name", ""),
+                    liveStatus = status,
+                ),
+            )
+        }
+        DiagLog.i("关注开播: ${out.size} 路")
+        out
+    }.getOrDefault(emptyList())
 }
