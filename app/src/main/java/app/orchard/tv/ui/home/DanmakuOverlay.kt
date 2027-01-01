@@ -188,7 +188,9 @@ fun DanmakuOverlay(sourceUrl: String?, active: Boolean, ready: Boolean) {
                 // 不能比动画短, 否则滚到一半被定时清理掐掉。
                 else -> {
                     val dur = speedDuration(AerialSettings.danmakuSpeed)
-                    track = freeTrack(rollFreeAt, now, now + dur * 1_000_000L, rollTrackCountRef.intValue, 1)
+                    // room 大表情占连续双槽避让(对齐顶/底固定轨与 H5 口径), 邻轨 best+1 同步锁到同一释放时刻,
+                    // 避免后到普通弹幕 8ms 内排进邻轨、同速横穿压到表情; 普通条目仍单槽。
+                    track = freeTrack(rollFreeAt, now, now + dur * 1_000_000L, rollTrackCountRef.intValue, if (bigEmote) 2 else 1)
                     ttl = (dur * 2 + 2_000).toLong()
                 }
             }
@@ -359,9 +361,9 @@ private fun RollingDm(
     val track = entry.track.coerceIn(0, rollTracks - 1)
     // 滚动弹幕顶边对齐可用区 0(与 H5 一致, 不再加顶部前导偏移), 避免整条轨道被下挤一排。
     val trackYPx = track * trackHpx
-    // 槽位(基准行盒)整体落在可用区内才显示; 单条字号偏大时在槽内垂直居中, 不按自身行盒把后半轨整条误滤,
-    // 避免火爆直播间可用区后半段被大字号判成越界、只剩前几行。
-    val inBounds = trackYPx + trackHpx <= availH + 0.5f
+    // 槽位(基准行盒)整体落在可用区内才显示; room 大表情占双槽, 按双槽总高判定, 避免末轨双槽下半截落出可用区。
+    val occupyHpx = if (entry.bigEmote) trackHpx * 2f else trackHpx
+    val inBounds = trackYPx + occupyHpx <= availH + 0.5f
     var textW by remember { mutableStateOf(0f) }
     val anim = remember(entry.id) { Animatable(0f) }
     // 诊断采样: 前 10 条 + 每 10 条; 盒坐标/图文对齐打点只在条目首帧定位时打一次, 不随滚动每帧重复取 bounds、拼串、写日志。
@@ -393,13 +395,16 @@ private fun RollingDm(
     // 纵向位置由外层槽位流决定, 这里只留横向横穿动画(graphicsLayer 只刷绘制层)。
     // 此前纵向 Y 也放在 offset/translationY, 部分 TV 固件上层位移未合入布局盒, 多轨叠在同一行看着像只显一行。
     // 槽位 Box 固定行盒高 67, 会把根盒 incoming maxHeight 压到 67; room 大表情 2×fs(≈104) 若被层 bounds 卡在 67,
-    // 上下溢出部分会被合成层裁掉。根盒用 requiredHeight 按内容高撑出 67 约束, 层 bounds 跟随 Row, 再配合 clip=false。
+    // 上下溢出部分会被合成层裁掉。根盒用 requiredHeight 撑出约束, 层 bounds 跟随 Row, 再配合 clip=false。
+    // 占位/根盒/Row 高: big 占双槽总高(2×行盒), 表情在双槽内垂直居中; 普通条目单行盒。
+    val slotHpx = if (entry.bigEmote) trackHpx * 2f else trackHpx
+    // 表情/内容实际高(打点参照): big 2×字号, 普通行盒。
     val contentHpx = if (entry.bigEmote) fontSize * 2f else trackHpx
-    val contentHDp = with(density) { contentHpx.toDp() }
+    val slotHDp = with(density) { slotHpx.toDp() }
     Box(
         Modifier
             .fillMaxWidth()
-            .requiredHeight(contentHDp)
+            .requiredHeight(slotHDp)
             .alpha(alpha)
             .graphicsLayer {
                 translationX = lerp(containerW, -textW, anim.value)
@@ -409,27 +414,26 @@ private fun RollingDm(
                 if (!loggedBox && sample) {
                     loggedBox = true
                     val b = c.boundsInRoot()
-                    DiagLog.i("弹幕盒坐标: id=${entry.id} track=$track 期望Y=${trackYPx.toInt()} 盒rootTop=${b.top.toInt()} 盒h=${c.size.height} 盒w=${c.size.width} big=${entry.bigEmote} contentH=${contentHpx.toInt()}")
+                    DiagLog.i("弹幕盒坐标: id=${entry.id} track=$track 期望Y=${trackYPx.toInt()} 盒rootTop=${b.top.toInt()} 盒h=${c.size.height} 盒w=${c.size.width} big=${entry.bigEmote} slotH=${slotHpx.toInt()} contentH=${contentHpx.toInt()}")
                 }
             },
-        // 大表情顶对齐槽位顶: 避免首帧(位图未缓存)被按 67 单轨行盒垂直居中, 上边负偏移探出 bounds 被裁;
-        // 普通条目仍在行盒内居中。
-        contentAlignment = if (entry.bigEmote) Alignment.TopStart else Alignment.CenterStart,
+        // big 表情在双槽总高内垂直居中(上下各留余量, 不探顶被裁); 普通条目行盒内居中。
+        contentAlignment = Alignment.CenterStart,
     ) {
         if (inBounds) {
             // 图文混排: 文本片段 + 表情片段; 整行宽度由 Row 布局测量, 驱动横穿终点与错峰占用。
-            // Row 按 contentHpx 撑高; big 顶对齐(兜底首帧不再按 67 行盒居中负偏移), 普通条目行盒内居中。
+            // Row 按双槽高撑高; big 在双槽内垂直居中, 普通条目行盒内居中。
             Row(
                 Modifier
-                    .requiredHeight(contentHDp)
+                    .requiredHeight(slotHDp)
                     .onGloballyPositioned {
                         textW = it.size.width.toFloat()
                         if (!loggedRow && sample) {
                             loggedRow = true
-                            DiagLog.i("弹幕Row: id=${entry.id} big=${entry.bigEmote} rowH=${it.size.height} rowW=${it.size.width} rowTop=${it.boundsInRoot().top.toInt()} contentH=${contentHpx.toInt()}")
+                            DiagLog.i("弹幕Row: id=${entry.id} big=${entry.bigEmote} rowH=${it.size.height} rowW=${it.size.width} rowTop=${it.boundsInRoot().top.toInt()} slotH=${slotHpx.toInt()} contentH=${contentHpx.toInt()}")
                         }
                     },
-                verticalAlignment = if (entry.bigEmote) Alignment.Top else Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 splitDmText(entry.text, entry.emotes).forEach { seg ->
                     when (seg) {
@@ -446,7 +450,7 @@ private fun RollingDm(
                                     DiagLog.i("弹幕图文对齐: id=${entry.id} seg=text rootTop=${b.top.toInt()} h=${c.size.height} center=${(b.top + c.size.height / 2).toInt()}")
                                 }
                             })
-                        is DmSegment.EmoteSeg -> EmoteImage(seg.emote, fontSize, trackHpx, density, entry.id)
+                        is DmSegment.EmoteSeg -> EmoteImage(seg.emote, fontSize, trackHpx, density, entry.id, Modifier.align(Alignment.CenterVertically))
                     }
                 }
             }
@@ -470,7 +474,7 @@ private suspend fun loadEmoteBitmap(url: String): ImageBitmap? = withContext(Dis
 }
 
 @Composable
-private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: androidx.compose.ui.unit.Density, entryId: Long) {
+private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: androidx.compose.ui.unit.Density, entryId: Long, modifier: Modifier = Modifier) {
     // 房间(room)大表情: 高度取字号两倍; 系统小黄脸(system)/通用(official)跟随行盒(1.3 字号)。
     val bigEmote = emote.category == "room"
     val hPx = if (bigEmote) fontPx * 2f else lineHpx
@@ -497,11 +501,13 @@ private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: and
     } else {
         Modifier.width(wDp).height(sizeDp)
     }
+    // 外部(RowScope)显式对齐 modifier 拼在尺寸 modifier 之后, 覆盖 Row 默认 crossAxis 对齐基准。
+    val placedModifier = sizeModifier.then(modifier)
     if (cached != null) {
         // 盒由外层 sizeModifier 锁死尺寸与摆放(占位 Spacer 同 modifier 实测 rootTop=0); Image 只在盒内
         // fillMaxSize 绘制, 不参与外层测量。直接把 required 尺寸挂在 Image 上时, 其 intrinsic 测量会把
         // 盒位置带到单轨行盒(67)内居中(实测 rootTop=-18), 包一层固定盒后沿用占位阶段的摆放位置。
-        Box(sizeModifier.onGloballyPositioned { c ->
+        Box(placedModifier.onGloballyPositioned { c ->
             if (!loggedEmote) {
                 loggedEmote = true
                 val b = c.boundsInRoot()
@@ -513,7 +519,7 @@ private fun EmoteImage(emote: Emote, fontPx: Float, lineHpx: Float, density: and
                 modifier = Modifier.fillMaxSize())
         }
     } else {
-        Spacer(sizeModifier.onGloballyPositioned { c ->
+        Spacer(placedModifier.onGloballyPositioned { c ->
             if (!loggedPlace) {
                 loggedPlace = true
                 val b = c.boundsInRoot()
