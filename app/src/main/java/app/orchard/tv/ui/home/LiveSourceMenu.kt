@@ -1008,7 +1008,8 @@ fun LiveSourceMenu(
                         .focusProperties {
                             up = FocusRequester.Cancel
                             right = FocusRequester.Cancel
-                            left = dmAutoImmersiveReq
+                            // 二级有跳转钮时控制中心左邻指跳转钮, 无跳转钮(关注组隐藏)才回落自动沉浸, 不再跳过跳转钮直达自动沉浸。
+                            left = if (followVisible) menuSwitchReq else dmAutoImmersiveReq
                             down = requester(focusedId)
                         },
                 )

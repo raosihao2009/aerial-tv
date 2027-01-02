@@ -314,7 +314,8 @@ internal fun DmControlBar(
                         switchOn = AerialSettings.autoImmersiveOn,
                         focusRequester = dmAutoImmersive,
                         left = dmSettings,
-                        right = switchReq ?: FocusRequester.Cancel,
+                        // 无跳转钮时: 动态壁纸态先指壁纸声音胶囊, 否则回落控制中心 rightNeighbor(不再落 Cancel 断链); 有跳转钮仍指跳转钮。
+                        right = switchReq ?: wallpaperSoundReq ?: rightNeighbor,
                         down = downTo,
                         enabled = visible && !menuOpen && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
                         retiring = retiring,
