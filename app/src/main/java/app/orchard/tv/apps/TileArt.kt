@@ -263,8 +263,8 @@ object TileArtFactory {
                 drawBitmap(bmp, null, android.graphics.Rect((W - dw) / 2, (H - dh) / 2, (W + dw) / 2, (H + dh) / 2),
                     Paint(Paint.FILTER_BITMAP_FLAG))
             } else {
-                // 无图兜底: 纯色槽(无渐变、无三角)。下载中由菜单整页门控隐藏, 走到这里即下载失败/无图。
-                drawColor(top)
+                // 无图兜底: 白色纯色槽(无渐变、无三角)。下载中由菜单整页门控隐藏, 走到这里即下载失败/无图。
+                drawColor(0xFFFFFFFF.toInt())
                 // emptyGlyph=false: 头像还在下载, 只留纯色槽, 不画播放三角, 避免闪现播放器图标。
                 if (emptyGlyph) {
                     // 画白色播放三角

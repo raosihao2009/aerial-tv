@@ -757,7 +757,7 @@
     touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   }
   .atile .tpic {
-    width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: var(--fill);
+    width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: var(--card);
     box-shadow: 0 1px 2px rgba(0,0,0,.14); transition: transform .16s var(--ease-out), box-shadow .2s ease;
   }
   .atile .tpic img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
@@ -805,7 +805,7 @@
   .sheet.short { max-height: calc(100% - 30vh); }
   /* 顶部留距统一收进拖拽把手: 所有弹窗内容都可贴到弹窗上边, 与儿童/长辈、弹幕设置弹窗同口径。 */
   .grab { width: 36px; height: 5px; border-radius: 3px; background: var(--tertiary); margin: 8px auto 14px; }
-  .sheet .pic { position: relative; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--fill); width: 62%; margin: 0 auto; }
+  .sheet .pic { position: relative; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--card); width: 62%; margin: 0 auto; }
   .sheet .pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .live-badge { position: absolute; top: 8px; right: 8px; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff; }
   .live-badge.live { background: #007AFF; }
@@ -817,8 +817,8 @@
   .libpic img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .item .ithumb { width: 64px; aspect-ratio: 16 / 9; border-radius: 6px; object-fit: cover; margin-right: 12px; flex: none; background: var(--fill); }
   .sheet h3 { text-align: center; font-size: 17px; font-weight: 600; margin: 12px 0 2px; }
-  /* 详情页标题行: 卡片名 + 分类胶囊, 同行共同居中。 */
-  .sheet-title { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 12px 0 2px; }
+  /* 详情页标题行: 卡片名一行, 分类胶囊在下一行, 整体共同居中。 */
+  .sheet-title { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; margin: 12px 0 2px; }
   .sheet-title .sheet-name { font-size: 17px; font-weight: 600; }
   .sheet-title .sheet-chip { font-size: 11px; font-weight: 600; color: var(--secondary); background: var(--fill); padding: 2px 8px; border-radius: 999px; }
   .sheet .meta { text-align: center; font-size: 13px; color: var(--secondary); margin: 0 0 16px; }
@@ -1127,7 +1127,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1711;
+const PAGE_VER = 1712;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -1533,7 +1533,7 @@ function maybeLiftBootVeil() {
 
 // The language: ?lang=ru in the address, else the one picked under More (kept on the phone), else the
 // first of the phone's preferred languages that has a table, else English. Keys are in KEYS, one array of texts per language.
-const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "diag_export", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_live", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "live_hint", "menu_boot_on", "menu_boot_off", "watch", "watch_loading", "watch_watching", "live_on", "live_off", "live_onair", "watch_not_entered", "watch_enter", "open_now", "watch_hidden", "live_custom_h", "live_follow_h", "live_tv_h", "live_tv_empty", "live_follow_empty", "live_follow_not_login", "live_custom_empty"];
+const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "diag_export", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_live", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "live_hint", "menu_boot_on", "menu_boot_off", "watch", "watch_loading", "watch_watching", "live_on", "live_off", "live_onair", "watch_not_entered", "watch_enter", "open_now", "watch_hidden", "live_custom_h", "live_follow_h", "live_tv_h", "live_tv_empty", "live_follow_empty", "live_follow_not_login", "live_follow_hint", "live_custom_empty"];
 const TEXTS = {
  "zh": [
   "屏幕保护程序",
@@ -2483,6 +2483,7 @@ Object.assign(EXTRA.zh, {
   live_tv_empty: '暂无电视频道，预留中。',
   live_follow_empty: '暂无关注的主播开播。',
   live_follow_not_login: '请先登录 B 站账号后查看关注的直播。',
+  live_follow_hint: '这里是你在 B 站关注的开播主播，只读展示，点一下可在电视端观看。',
   live_custom_empty: '还没有自定义直播卡片。',
   live_preview: '直播预览',
   danmaku: '弹幕显示',
@@ -2571,6 +2572,7 @@ Object.assign(EXTRA.en, {
   live_tv_empty: 'No TV channels yet — reserved.',
   live_follow_empty: 'No followed streamers live yet.',
   live_follow_not_login: 'Please sign in to your Bilibili account to view followed live.',
+  live_follow_hint: 'Your followed Bilibili streamers, read-only. Tap to watch on TV.',
   live_custom_empty: 'No custom live cards yet.',
   live_preview: 'Live preview',
   danmaku: 'Show danmaku',
@@ -5395,7 +5397,7 @@ function renderLive() {
     {
       const img = el('img'); img.alt = ''; img.draggable = false;
       img.src = liveIconUrl(s);
-      img.onerror = () => { pic.style.background = 'var(--fill)'; img.remove(); };
+      img.onerror = () => { pic.style.background = 'var(--card)'; img.remove(); };
       pic.appendChild(img);
     }
     tile.append(pic, el('span', 'n', s.name));
@@ -5527,7 +5529,10 @@ function renderLive() {
     const followReady = state.followAvatarsReady !== false;
     if (visibleFollow.length && followReady) {
       const { card, g } = buildGroup(t('live_follow_h'), visibleFollow, i => liveSheet(visibleFollow[i]));
-      card.prepend(buildLiveHead());
+      const head = buildLiveHead();
+      card.prepend(head);
+      const pdesc = el('p', 'pdesc', t('live_follow_hint'));
+      card.insertBefore(pdesc, head.nextSibling);
       box.appendChild(card);
     } else {
       box.appendChild(emptyLiveTabCard(liveLoggedIn ? t('live_follow_empty') : t('live_follow_not_login')));
@@ -5665,7 +5670,7 @@ function liveSheet(s) {
     const pic = el('div', 'pic');
     {
       const img = el('img'); img.src = liveIconUrl(s);
-      img.onerror = () => { pic.style.background='var(--fill)'; img.remove(); };
+      img.onerror = () => { pic.style.background='var(--card)'; img.remove(); };
       pic.appendChild(img);
     }
     body.appendChild(pic);
@@ -5690,7 +5695,7 @@ function liveSheet(s) {
       badge = el('span', 'live-badge');
       pic.appendChild(badge); paintBadge();
     }
-    // 标题行: 卡片名右侧跟一颗分类胶囊(自定义直播/关注的直播), 与名字共同居中。
+    // 标题行: 卡片名一行, 分类胶囊在下一行, 整体共同居中。
     const titleRow = el('div', 'sheet-title');
     titleRow.appendChild(el('span', 'sheet-name', s.name));
     titleRow.appendChild(el('span', 'sheet-chip', t(sheetIsFollow ? 'live_follow_h' : 'live_custom_h')));

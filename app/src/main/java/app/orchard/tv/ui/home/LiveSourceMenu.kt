@@ -776,7 +776,7 @@ fun LiveSourceMenu(
                     val statusTextColor = if (isLoadingBadge) 0xFF000000.toInt() else android.graphics.Color.WHITE
                     value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                         val (top, bottom) = liveColors[source.colorIndex % liveColors.size]
-                        runCatching { TileArtFactory.bitmapTileFromBitmap(context, baseBmpState.value, top, bottom, statusText, statusColor, statusTextColor, emptyGlyph = !source.isFollow) }.getOrNull() ?: fallback.art
+                        runCatching { TileArtFactory.bitmapTileFromBitmap(context, baseBmpState.value, top, bottom, statusText, statusColor, statusTextColor, emptyGlyph = false) }.getOrNull() ?: fallback.art
                     }
                 }
                 val app = remember(fallback, artState.value) { fallback.copy(art = artState.value ?: fallback.art) }
@@ -816,11 +816,11 @@ fun LiveSourceMenu(
                         height = tileH,
                         focusRequester = requester(source.id),
                         focusUp = if (rowFromTop == 0) topBarReq else requester(shownSources[index - columns].id),
-                        // justOpened期间只有当前直播卡片可聚焦, 其他卡片disabled, 让Compose自动聚焦到它
-                        // 淡出期间(visible 已经变 false 但还看得见)必须保持可聚焦,
+                        // justOpened期间只有初始目标卡(在播卡; 跨组/未开播回退本组首项)可聚焦, 其余disabled,
+                        // 让Compose自动聚焦到它; 淡出期间(visible 已经变 false 但还看得见)必须保持可聚焦,
                         // 否则焦点在这一刻被放掉, 淡出的同时也看得见卡片缩小
                         enabled = menuForId == null && !dmPanelOpen && !showSend && (visible || alpha > 0.02f) && !controlCenterOpen &&
-                            !returnToPill && (!justOpened || source.id == currentId),
+                            !returnToPill && (!justOpened || source.id == focusedId),
                         // 淡入段(justOpened)其余邻居还不可聚焦: 持焦卡方向键不判墙, 不播碰边限音/抖动。
                         navLocked = justOpened,
                         moving = movingId == source.id,
