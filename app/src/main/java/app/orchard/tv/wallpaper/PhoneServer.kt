@@ -255,14 +255,19 @@ class PhoneServer private constructor(private val context: Context, private val 
                 }
                 // 家长操作: 电视锁定。锁定免密(家长已在手机端操作); 解除必须验家长密码, 未设密码时直接放行。
                 session.method == Method.POST && path == "/api/power/lock" -> {
-                    val wantOn = form(session)["locked"] == "1"
+                    // 表单只解析一次: parseBody 重复调用会二次消费 body 流, 第二次 parameters 可能取不到值。
+                    val t0 = SystemClock.elapsedRealtime()
+                    val f = form(session)
+                    val wantOn = f["locked"] == "1"
+                    val typedPin = f["pin"]
+                    DiagLog.i("电视锁定: 入参 locked=${f["locked"]} pin空=${typedPin.isNullOrEmpty()} len=${typedPin?.length ?: 0} 键=[${f.keys.joinToString(",")}] wantOn=$wantOn pinSet=${AerialSettings.pinSet}")
                     if (wantOn) {
                         onMain { TvLock.set(true) }
+                        DiagLog.i("电视锁定: 耗时=${SystemClock.elapsedRealtime() - t0}ms")
                         json(state().put("saved", true).put("tvLocked", true))
                     } else {
-                        val typedPin = form(session)["pin"]
                         val ok = !AerialSettings.pinSet || pinOk(typedPin)
-                        DiagLog.i("电视锁定解除: pin空=${typedPin.isNullOrEmpty()} len=${typedPin?.length ?: 0} match=${AerialSettings.pinMatches(typedPin ?: "")} misses=$pinMisses rest=${SystemClock.elapsedRealtime() < pinRestUntil} ok=$ok")
+                        DiagLog.i("电视锁定解除: pin空=${typedPin.isNullOrEmpty()} len=${typedPin?.length ?: 0} match=${AerialSettings.pinMatches(typedPin ?: "")} misses=$pinMisses rest=${SystemClock.elapsedRealtime() < pinRestUntil} ok=$ok 耗时=${SystemClock.elapsedRealtime() - t0}ms")
                         if (ok) onMain { TvLock.set(false) }
                         json(state().put("saved", ok).put("pinRight", ok).put("tvLocked", false))
                     }
@@ -827,6 +832,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                 else -> text(Response.Status.NOT_FOUND, "Not found")
             }
         }.getOrElse {
+            app.orchard.tv.system.DiagLog.e("手机请求处理失败 path=$path", it)
             Log.w(TAG, "request failed", it)
             text(Response.Status.INTERNAL_ERROR, "error")
         }
