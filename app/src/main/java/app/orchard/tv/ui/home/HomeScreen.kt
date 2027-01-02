@@ -490,7 +490,12 @@ fun HomeScreen(
             previewHold = false
         }
     }
-    val channelPreviewVisible = previewWanted || previewHold
+    // 受限/锁定态整屏被遮罩拦下: 预览层一并强制收起并释放播放器, 不依赖焦点迁移成功——
+    // 进锁瞬间背景卡片 canFocus 已置 false, 迁焦点的 requestFocus 会被焦点系统拒绝,
+    // 焦点残留旧直播卡会让预览按"焦点在直播卡"继续出流。口径与下方退直播 effect 一致:
+    // 儿童/长辈模式激活或电视锁定, 不只看限时锁 kidsLock(未到休息时间时 lock 为 null)。
+    val lockedDown = Restricted.active || tvLocked
+    val channelPreviewVisible = (previewWanted || previewHold) && !lockedDown
     val uiAlpha by androidx.compose.animation.core.animateFloatAsState(
         targetValue = when {
             overlay is Overlay.LiveSourceMenu || overlay is Overlay.ControlCenter || overlay is Overlay.Wallpaper ||

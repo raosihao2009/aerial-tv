@@ -263,13 +263,20 @@ object LiveAvatar {
         val ttlExpired = !out.exists() || now - out.lastModified() > ttl
         if (out.exists() && !urlChanged && !ttlExpired) return
 
-        val safe = if (latest.startsWith("//")) "https:$latest" else latest
+        val safe = httpsUrl(latest)
         val ok = downloadImage(safe, out, maxWidth, tag, id)
         if (ok) {
             saveUrl(context, urlKey, id, latest)
             if (tag == "头像") invalidateBlur(context, id)
             app.orchard.tv.system.DiagLog.i("$tag: 已缓存 id=$id room=$roomId 字节=${out.length()}")
         }
+    }
+
+    /** 协议相对 `//` 与明文 `http://` 一律升 https: B 站图床支持 https, 且未在明文白名单, http 直连会被系统拦成白槽。 */
+    private fun httpsUrl(url: String): String = when {
+        url.startsWith("//") -> "https:$url"
+        url.startsWith("http://") -> "https://" + url.removePrefix("http://")
+        else -> url
     }
 
     /** 下载图片并按 maxWidth 等比缩放落盘; 成功返回 true。 */
@@ -344,7 +351,7 @@ object LiveAvatar {
         val recorded = recordedUrl(context, urlKey, id)
         val ttlExpired = !out.exists() || now - out.lastModified() > ttl
         if (out.exists() && recorded == url && !ttlExpired) return
-        val safe = if (url.startsWith("//")) "https:$url" else url
+        val safe = httpsUrl(url)
         val ok = downloadImage(safe, out, maxWidth, tag, id)
         if (ok) {
             saveUrl(context, urlKey, id, url)

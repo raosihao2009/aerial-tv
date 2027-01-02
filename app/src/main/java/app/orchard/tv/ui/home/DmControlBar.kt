@@ -575,8 +575,9 @@ internal fun DmControlBar(
                             true
                         } else false
                     }
-                    // 顶部多留间距: 三角尖朝上占了顶部一段, 首行不能贴着尖/圆角; 上下留白对称, 行与行之间留呼吸距。
-                    .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 12.dp)
+                    // 顶部间距: 三角尖朝上占了顶部 tailHeight 一段(画在 top padding 带上),
+                    // 首行还要在气泡矩形体内再留一段内边距, 否则焦点高亮顶边贴着矩形顶; 上下留白对称, 行与行之间留呼吸距。
+                    .padding(start = 8.dp, end = 8.dp, top = 20.dp, bottom = 12.dp)
                     .focusProperties {
                         canFocus = false
                         up = FocusRequester.Cancel

@@ -1125,7 +1125,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1717;
+const PAGE_VER = 1718;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -7298,15 +7298,15 @@ function paintParentPanel(host) {
 
   const actions = el('div', 'kids-entry-actions');
 
-  // 电视待机: 复用 power/off; 后端不可待机、或电视已锁定时置灰。
+  // 电视待机: 后端不可待机、电视已锁定、或儿童/长辈模式激活时均禁用(整卡置灰态下不可点)。
   const sleepBtn = el('button', 'pact soft kids-go', t('power_off'));
   sleepBtn.type = 'button';
-  sleepBtn.disabled = !state.canSleep || locked;
+  sleepBtn.disabled = !state.canSleep || locked || kidsActive;
   sleepBtn.onclick = async () => {
     sleepBtn.disabled = true;
     try { const next = await api('api/power/off', {}); toast(t(next.saved ? 'power_off_done' : 'power_off_fail')); }
     catch (e) { toast(t('power_off_fail')); }
-    sleepBtn.disabled = !state.canSleep || locked;
+    sleepBtn.disabled = !state.canSleep || locked || kidsActive;
   };
   actions.appendChild(sleepBtn);
 
@@ -7327,7 +7327,15 @@ function paintParentPanel(host) {
     pinSheet('verify', !!k.pinArrows, null, async pin => {
       try {
         const next = await api('api/power/lock', { locked: '0', pin });
-        if (next && next.saved) { take(next); toast(t('tv_lock_off_done')); return true; }
+        if (next && next.saved) {
+          take(next);
+          // 解除电视锁定后: 落到「个性化·家庭守护」分类, 与退出儿童/长辈模式同一落点。
+          if (tab !== 'more') show('more', true, 'tv-unlock');
+          prefsTab = 'family'; applyPrefsTab(); renderTabs();
+          requestAnimationFrame(() => requestAnimationFrame(() => scrollToGroup('family')));
+          toast(t('tv_lock_off_done'));
+          return true;
+        }
         return false;
       } catch (e) { return false; }
     });
