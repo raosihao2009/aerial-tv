@@ -70,7 +70,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.orchard.tv.LiveSource
-import app.orchard.tv.LiveTab
 import app.orchard.tv.R
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.apps.BiliAccount
@@ -184,12 +183,11 @@ fun LiveSourceMenu(
     loading: Boolean = false,
     /** 正在加载的那一路卡片 id: 命中的卡片叠黄底黑字"加载中"角标(与手机端网格/详情页一致)。 */
     loadingId: String? = null,
-    // —— 自定义/关注 页签切换 ——
-    liveTab: LiveTab = LiveTab.Custom,
+    // —— 自定义/关注 分组跳转 ——
     followSources: List<LiveSource> = emptyList(),
     followLoading: Boolean = false,
     followLoggedIn: Boolean = true,
-    onSwitchTab: (LiveTab) -> Unit = {},
+    onJumpGroup: () -> Unit = {},
 ) {
     var focusedId by remember { mutableStateOf(currentId) }
     // 按钮真的拿到焦点没有: 请求可能落在"canFocus 还没打开"的那一帧, 得能验到。
@@ -199,11 +197,15 @@ fun LiveSourceMenu(
     var menuPage by remember { mutableStateOf(LiveMenuPage.Main) }
     var bannerMsg by remember { mutableStateOf<String?>(null) }
     // 弹幕常驻区(直播菜单网格屏顶部): 作用于当前预览源; 仅 B 站流显示入口。
-    val shownSources = if (liveTab == LiveTab.Follow) followSources else sources
+    // 合并列表: 自定义在前、关注在后; 关注组空(未登录/无开播/接口兜底/儿童长辈模式)整段隐藏。
+    val followVisible = !Restricted.active && followLoggedIn && followSources.isNotEmpty()
+    val shownSources = buildList { addAll(sources); if (followVisible) addAll(followSources) }
+    val followStart = sources.size
+    // 跨池解析当前源: 关注房也属于可播放源, 否则跨组时 find 落空会把弹幕组整组误藏。
     val currentSource = shownSources.find { it.id == currentId }
     val danmakuLive = currentSource?.isBilibiliStream == true
-    LaunchedEffect(liveTab, currentId, shownSources.size, danmakuLive) {
-        DiagLog.i("二级弹幕入口: tab=$liveTab currentId=$currentId 命中=${currentSource != null} danmakuLive=$danmakuLive 源=${currentSource?.name}")
+    LaunchedEffect(currentId, shownSources.size, danmakuLive) {
+        DiagLog.i("二级弹幕入口: currentId=$currentId 命中=${currentSource != null} danmakuLive=$danmakuLive 源=${currentSource?.name}")
     }
     var dmPanelOpen by remember { mutableStateOf(false) }
     var showSend by remember { mutableStateOf(false) }
@@ -238,6 +240,16 @@ fun LiveSourceMenu(
     LaunchedEffect(showSend) { onShowSendChange(showSend) }
     val requesters = remember { HashMap<String, FocusRequester>() }
     fun requester(id: String) = requesters.getOrPut(id) { FocusRequester() }
+    // 分组跳转: 焦点在自定义组 -> 关注组首张; 反之 -> 自定义组首张。
+    val jumpCurrentFollow = followVisible && followSources.any { it.id == focusedId }
+    fun jumpGroup() {
+        val inFollow = followVisible && shownSources.indexOfFirst { it.id == focusedId } >= followStart
+        val target = if (inFollow) sources.firstOrNull()?.id else followSources.firstOrNull()?.id
+        if (target != null) {
+            focusedId = target
+            runCatching { requester(target).requestFocus() }
+        }
+    }
     // 上下文菜单关闭后焦点行为对齐一级菜单
     var lastMenuId by remember { mutableStateOf<String?>(null) }
     var hiddenIndex by remember { mutableStateOf(-1) }
@@ -294,8 +306,8 @@ fun LiveSourceMenu(
         movingId?.let { runCatching { requester(it).requestFocus() } }
     }
 
-    // 切到另一页签后: 旧焦点不在新列表里, 重置到首项, 避免方向键错位。
-    LaunchedEffect(liveTab, shownSources.size) {
+    // 列表跨组变化后: 旧焦点不在新列表里, 重置到首项, 避免方向键错位。
+    LaunchedEffect(shownSources.size) {
         if (shownSources.isNotEmpty() && shownSources.none { it.id == focusedId }) {
             focusedId = shownSources.first().id
         }
@@ -464,7 +476,7 @@ fun LiveSourceMenu(
                     }
                     // UP键在第一行时聚焦pill
                     if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_UP && e.type == KeyEventType.KeyDown) {
-                        val fi = sources.indexOfFirst { it.id == focusedId }
+                        val fi = shownSources.indexOfFirst { it.id == focusedId }
                         val isTopRow = fi >= 0 && fi < columns
                         // 发送弹幕弹窗打开时必须放行: 否则 UP 被这里截胡抢回顶部胶囊, 焦点回不到
                         // 弹窗输入框(#1), 也表现为菜单焦点逸出到顶部按钮(#9)。弹窗内部自行处理 UP。
@@ -795,23 +807,19 @@ fun LiveSourceMenu(
                 }
                 }
             }
-            // 关注态空列表: 未登录 / 无开播 / 加载中 居中提示
-            if (liveTab == LiveTab.Follow && shownSources.isEmpty()) {
-                val emptyMsg = when {
-                    followLoading -> "正在加载…"
-                    !followLoggedIn -> stringResource(R.string.st_live_follow_not_login)
-                    else -> stringResource(R.string.st_live_follow_empty)
-                }
+            // 分组标题条: 纯展示、不可聚焦, 浮在各组首行上方; 不改扁平列表的 index/columns 映射。
+            @Composable
+            fun groupTitle(text: String, row: Int) {
                 Box(
-                    Modifier.align(Alignment.Center),
-                    contentAlignment = Alignment.Center,
+                    Modifier
+                        .offset(x = gridMargin, y = rowY(row) - 30.dp)
+                        .graphicsLayer { this.alpha = alpha },
                 ) {
-                    BasicText(
-                        emptyMsg,
-                        style = TextStyle(Color.White.copy(alpha = 0.9f), fontSize = 16.sp),
-                    )
+                    BasicText(text, style = Type.Callout.copy(color = Palette.SecondaryLabel))
                 }
             }
+            if (shownSources.isNotEmpty()) groupTitle(stringResource(R.string.st_live_tab_custom), 0)
+            if (followVisible) groupTitle(stringResource(R.string.st_live_tab_follow), followStart / columns)
             // 磨砂提示统一走 GlassToast: 出现时从屏底滑上来, 消失时滑下去
             GlassToast(
                 message = if (movingId != null) "用方向键移动 · 按确定键完成" else null,
@@ -963,10 +971,10 @@ fun LiveSourceMenu(
                 dmSettings = dmSettingsReq,
                 dmSend = dmSendReq,
                 dmAutoImmersive = dmAutoImmersiveReq,
-                liveTab = liveTab,
-                showSwitch = !Restricted.active,
+                jumpCurrentFollow = jumpCurrentFollow,
+                showSwitch = followVisible,
                 switchReq = menuSwitchReq,
-                onSwitchTab = onSwitchTab,
+                onJumpGroup = { jumpGroup() },
                 downTo = requester(focusedId),
                 rightNeighbor = pillFocus,
                 barAlpha = alpha,

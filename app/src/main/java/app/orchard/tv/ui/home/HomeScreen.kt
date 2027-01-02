@@ -343,7 +343,6 @@ fun HomeScreen(
     val dmSendReq = remember { FocusRequester() }
     val dmAutoImmersiveReq = remember { FocusRequester() }
     val wallpaperSoundReq = remember { FocusRequester() }
-    val liveSwitchReq = remember { FocusRequester() }
     val appContext = LocalContext.current
     val firmwareInputPanel = remember {
         SystemProbe.tclInputPanel(appContext) != null || SystemProbe.coocaaInputPanel(appContext) ||
@@ -1941,11 +1940,10 @@ fun HomeScreen(
             onGlobalToast = { msg -> vm.showToast(msg) },
             loading = kidsLock == null && liveLoadingState.value && channelPreviewVisible,
             loadingId = vm.pendingLiveSourceId ?: vm.currentLiveSourceId,
-            liveTab = vm.liveTab,
             followSources = vm.followSources,
             followLoading = vm.followLoading,
             followLoggedIn = vm.followLoggedIn,
-            onSwitchTab = { vm.switchLiveTab(it) },
+            onJumpGroup = {},
             onHomeLocked = { vm.noteHomeLocked() },
             network = { vm.network },
         )
@@ -2022,10 +2020,8 @@ fun HomeScreen(
             dmSettings = dmSettingsReq,
             dmSend = dmSendReq,
             dmAutoImmersive = dmAutoImmersiveReq,
-            liveTab = vm.liveTab,
-            showSwitch = dmVisible && !Restricted.active,
-            switchReq = liveSwitchReq,
-            onSwitchTab = { vm.switchLiveTab(it) },
+            // 合并列表后主页顶栏不再有页签分组跳转入口(关注组仅在二级直播菜单内列出)。
+            showSwitch = false,
             wallpaperSoundReq = wallpaperSoundReq,
             wallpaperSoundVisible = wallpaperSoundVisible,
             menuOpen = cardMenuOpen,

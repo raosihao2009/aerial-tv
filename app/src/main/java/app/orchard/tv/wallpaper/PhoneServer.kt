@@ -783,7 +783,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                     if (id.isNotEmpty()) {
                         // 与电视端点选同一套: 先挂起, 新流真正开播才提交选中态。
                         // 空闲/屏保态下先唤回主屏, 否则预览层不激活、挂起的流没人消费。
-                        onMain { HomeViewModel.instance?.let { it.wakeFromIdle(); it.pickLiveSource(id) } }
+                        onMain { HomeViewModel.instance?.let { it.wakeFromIdle(); it.pickSourceById(id) } }
                     }
                     json(state())
                 }
@@ -958,6 +958,8 @@ class PhoneServer private constructor(private val context: Context, private val 
                 Weather.now?.let { put("celsius", it.celsius); put("kind", it.kind.name.lowercase()); put("day", it.day) }
             })
             .put("liveSources", buildLiveSources())
+            // 关注开播列表(只读, 不进自定义源持久化/排序/隐藏); 与自定义源同组下发, 手机端分两段渲染。
+            .put("followSources", buildFollowSources())
             // B 站登录态: 手机端直播画质/切换过渡等需登录项据此置灰。
             .put("loggedIn", BiliAccount.loggedIn)
             .put("selectedLiveId", context.getSharedPreferences("live_sources", Context.MODE_PRIVATE).getString("selected_id", "preset_0"))
@@ -1068,6 +1070,38 @@ class PhoneServer private constructor(private val context: Context, private val 
             all.forEach { if (it.getString("id") !in savedOrder) ordered.add(it) }
 
             JSONArray().apply { ordered.forEach { put(it) } }
+        } catch (e: Exception) {
+            JSONArray()
+        }
+    }
+
+    /** 关注开播列表: 只读源, 不允许改名/换图标/隐藏/删除/排序; 字段对齐自定义源, 供手机端分组渲染。 */
+    private fun buildFollowSources(): JSONArray {
+        val arr = JSONArray()
+        return try {
+            HomeViewModel.instance?.followSources?.forEach { s ->
+                val bili = true
+                val cached = if (bili) LiveQualityOptions.cachedOptions(s.id) else null
+                val fixed = (cached ?: emptyList()).filter { it != LiveQualityOptions.AUTO_QN }
+                val qns = if (fixed.size >= 2) fixed + LiveQualityOptions.AUTO_QN else fixed
+                val current = AerialSettings.effectiveLiveQn(s.id)
+                val selected = when {
+                    current == LiveQualityOptions.AUTO_QN -> LiveQualityOptions.AUTO_QN
+                    current == 0 -> fixed.firstOrNull() ?: 0
+                    fixed.contains(current) -> current
+                    else -> fixed.filter { it <= current }.maxOrNull() ?: fixed.firstOrNull() ?: 0
+                }
+                val qnArr = JSONArray()
+                qns.forEach { q -> qnArr.put(JSONObject().put("value", q).put("label", LiveQualityOptions.label(q))) }
+                arr.put(JSONObject()
+                    .put("id", s.id).put("name", s.name).put("url", s.url)
+                    .put("status", s.liveStatus).put("online", s.online).put("area", s.area)
+                    .put("iconStamp", liveIconStamp(s.id))
+                    .put("hasAvatar", app.orchard.tv.apps.LiveAvatar.hasAvatar(context, s.id))
+                    .put("isFollow", true).put("hidden", false)
+                    .put("bili", true).put("qn", selected).put("qns", qnArr))
+            }
+            arr
         } catch (e: Exception) {
             JSONArray()
         }

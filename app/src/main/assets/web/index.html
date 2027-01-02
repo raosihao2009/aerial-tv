@@ -1108,7 +1108,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1707;
+const PAGE_VER = 1708;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -1514,7 +1514,7 @@ function maybeLiftBootVeil() {
 
 // The language: ?lang=ru in the address, else the one picked under More (kept on the phone), else the
 // first of the phone's preferred languages that has a table, else English. Keys are in KEYS, one array of texts per language.
-const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "diag_export", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_live", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "live_hint", "menu_boot_on", "menu_boot_off", "watch", "watch_loading", "watch_watching", "live_on", "live_off", "live_onair", "watch_not_entered", "watch_enter", "open_now", "watch_hidden"];
+const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "diag_export", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_live", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "live_hint", "menu_boot_on", "menu_boot_off", "watch", "watch_loading", "watch_watching", "live_on", "live_off", "live_onair", "watch_not_entered", "watch_enter", "open_now", "watch_hidden", "live_custom_h", "live_follow_h"];
 const TEXTS = {
  "zh": [
   "屏幕保护程序",
@@ -2458,6 +2458,8 @@ Object.assign(EXTRA.zh, {
   wx_place_h: '设置城市的显示名称',
   app_grid_h: '应用卡片',
   live_grid_h: '直播卡片',
+  live_custom_h: '自定义直播',
+  live_follow_h: '关注的直播',
   live_preview: '直播预览',
   danmaku: '弹幕显示',
   danmaku_settings: '弹幕设置',
@@ -2539,6 +2541,8 @@ Object.assign(EXTRA.en, {
   wx_place_h: 'Display name for the city',
   app_grid_h: 'App cards',
   live_grid_h: 'Live cards',
+  live_custom_h: 'Custom live',
+  live_follow_h: 'Followed live',
   live_preview: 'Live preview',
   danmaku: 'Show danmaku',
   danmaku_settings: 'Danmaku settings',
@@ -4751,9 +4755,13 @@ function renderLive() {
   }));
   liveLog('live-scroll', `before=${_y0}`);
 
-  const sources = (state && state.liveSources) || [];
+  const customAll = (state && state.liveSources) || [];
+  const followAll = (state && state.followSources) || [];
+  const sources = customAll.concat(followAll);
   const visible = sources.filter(s => !s.hidden);
   const hidden = sources.filter(s => s.hidden);
+  const visibleCustom = customAll.filter(s => !s.hidden);
+  const visibleFollow = followAll.filter(s => !s.hidden);
 
   // —— 手机端内嵌直播: 跟随电视当前在播源, 壳解析候选, 网页 video + hls.js 一体化播放 ——
   const playingId = state.playingLiveId || '';
@@ -5322,12 +5330,6 @@ function renderLive() {
     if (window.Android && Android.stopLive) Android.stopLive();
   }
 
-  // 可见源网格(照主屏幕: tileGrid + sortableGrid)
-  const grid = el('div', 'agrid incard');
-  grid.dataset.kind = 'live';
-  grid.style.setProperty('--cols', homeCols());
-  grid.onselectstart = e => e.preventDefault();
-  grid.addEventListener('contextmenu', e => e.preventDefault());
   // 切源加载期(待挂起目标还没就绪提交): 描边与角标跟随 pending 目标, 不留旧焦点/旧在看源上。
   const gridPendingId = switching ? pendingId : '';
   const gridFocusId = gridPendingId || state.focusLiveId || '';
@@ -5341,15 +5343,14 @@ function renderLive() {
   }
   // 先把这一排所有图标 URL 一次性预取进缓存, 渲染时浏览器并行从缓存取, 不再一张张先后冒出来。
   // URL 只按直播源 id, 不用时间戳; 预热和下面的 img.src 必须是同一串, 否则预热不命中。
-  const liveUrls = visible.map(s => liveIconUrl(s));
-  liveUrls.forEach(u => warmIcon(u));
-  visible.forEach((s, i) => {
+  visible.forEach(s => warmIcon(liveIconUrl(s)));
+  const buildTile = s => {
     const tile = el('div', 'atile'); tile.dataset.key = s.id; tile.setAttribute('role', 'button'); tile.tabIndex = 0;
     tile.setAttribute('aria-label', s.name);
     const pic = el('div', 'tpic');
     {
       const img = el('img'); img.alt = ''; img.draggable = false;
-      img.src = liveUrls[i];
+      img.src = liveIconUrl(s);
       img.onerror = () => { pic.style.background='linear-gradient(135deg,#667eea,#764ba2)'; pic.style.display='grid'; pic.style.placeItems='center'; pic.style.color='#fff'; pic.innerHTML='<svg width="36" height="36" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>'; img.remove(); };
       pic.appendChild(img);
     }
@@ -5368,39 +5369,59 @@ function renderLive() {
       else { bcls = 'onair'; btxt = t('live_onair'); }
       tile.appendChild(el('span', 'lbadge ' + bcls, btxt));
     }
-    grid.appendChild(tile);
-  });
-  // 直播卡片: 一张气泡 — 标题、说明、卡片网格, 网格下面跟「添加直播卡片」。
-  const gc = el('div', 'list pcard'); box.appendChild(gc);
-  gc.appendChild(el('div', 'ptitle', t('live_grid_h')));
-  gc.appendChild(el('p', 'pdesc', '和电视上的排列一样。按住图标拖到想放的位置；点一下可以改名、换图标、隐藏、配置直播地址等。'));
-  const gb = el('div', 'pbody'); gc.appendChild(gb);
-  gb.appendChild(grid);
-  const addBtn = el('button', 'pact soft', '+ 添加直播卡片');
-  addBtn.type = 'button'; addBtn.style.marginTop = '10px';
-  gb.appendChild(addBtn);
-  
-  addBtn.onclick = async () => {
-    try {
-      const s2 = await api('api/live-source', { name: '', url: '' });
-      take(s2);
-      const customs = (s2.liveSources||[]).filter(x => x.id && x.id.startsWith("custom_"));
-      const ns = customs.sort((a,b) => b.id.localeCompare(a.id))[0];
-      if (ns) liveSheet(ns);
-    } catch (e) {}
+    return tile;
+  };
+  const buildGroup = (title, list, onTap) => {
+    const card = el('div', 'list pcard');
+    card.appendChild(el('div', 'psub', title));
+    const body = el('div', 'pbody'); card.appendChild(body);
+    const g = el('div', 'agrid incard');
+    g.dataset.kind = 'live';
+    g.style.setProperty('--cols', homeCols());
+    g.onselectstart = e => e.preventDefault();
+    g.addEventListener('contextmenu', e => e.preventDefault());
+    list.forEach((s, i) => {
+      const t = buildTile(s);
+      if (onTap) t.onclick = () => onTap(i);
+      body.appendChild(t);
+    });
+    card.appendChild(body);
+    return { card, g };
   };
 
-
-  // 拖拽+点击
-  sortableGrid(grid, visible.map(s => s.id),
-    (key, target) => {
-      const order = visible.map(s => s.id);
-      const fi = order.indexOf(key), ti = order.indexOf(target);
-      if (fi < 0 || ti < 0) return;
-      order.splice(ti, 0, order.splice(fi, 1)[0]);
-      api('api/live-source/reorder', { order: order.join(',') }).then(take).catch(() => {});
-    },
-    i => liveSheet(visible[i]), 'live');
+  // 自定义组: 可拖拽排序、改名/换图标/隐藏/删除; 关注组只读, 不可拖拽与编辑。
+  if (visibleCustom.length) {
+    const { card, g } = buildGroup(t('live_custom_h'), visibleCustom);
+    card.prepend(el('p', 'pdesc', '和电视上的排列一样。按住图标拖到想放的位置；点一下可以改名、换图标、隐藏、配置直播地址等。'));
+    card.prepend(el('div', 'ptitle', t('live_grid_h')));
+    box.appendChild(card);
+    const addBtn = el('button', 'pact soft', '+ 添加直播卡片');
+    addBtn.type = 'button'; addBtn.style.marginTop = '10px';
+    card.appendChild(addBtn);
+    addBtn.onclick = async () => {
+      try {
+        const s2 = await api('api/live-source', { name: '', url: '' });
+        take(s2);
+        const customs = (s2.liveSources||[]).filter(x => x.id && x.id.startsWith("custom_"));
+        const ns = customs.sort((a,b) => b.id.localeCompare(a.id))[0];
+        if (ns) liveSheet(ns);
+      } catch (e) {}
+    };
+    // 拖拽+点击(仅自定义组参与排序)
+    sortableGrid(g, visibleCustom.map(s => s.id),
+      (key, target) => {
+        const order = visibleCustom.map(s => s.id);
+        const fi = order.indexOf(key), ti = order.indexOf(target);
+        if (fi < 0 || ti < 0) return;
+        order.splice(ti, 0, order.splice(fi, 1)[0]);
+        api('api/live-source/reorder', { order: order.join(',') }).then(take).catch(() => {});
+      },
+      i => liveSheet(visibleCustom[i]), 'live');
+  }
+  if (visibleFollow.length) {
+    const { card, g } = buildGroup(t('live_follow_h'), visibleFollow, i => liveSheet(visibleFollow[i]));
+    box.appendChild(card);
+  }
 
   // 已隐藏列表(照主屏幕: 图标+名称+显示按钮); 设过家长密码的要先验一次, 验过才列出来、才放得回去。
   const lk = (prefs && prefs.kids) || {};
@@ -5519,6 +5540,8 @@ function hiddenCardsEntry() {
 
 function liveSheet(s) {
   const protected_ = s.id === 'preset_2';
+  // 关注房只读: 不可改名/换图标/填地址/隐藏/删除, 仅保留观看与画质入口。
+  const readOnly = !!s.isFollow;
   // 气泡里的按钮: 浅灰底 + 蓝字, danger 红色。
   const put = (label, danger, fn) => {
     const b = el('button', 'pact soft' + (danger ? ' danger' : ''), label);
@@ -5604,31 +5627,39 @@ function liveSheet(s) {
     }, 1500);
     sheetRepaintFns.push({ fn: repaint, timer: repTimer });
 
-    // 卡片名称: 标题 + 说明 + 输入框(右边一颗保存按钮)。
-    const nm = el('div', 'list pcard'); body.appendChild(nm);
-    nm.appendChild(el('div', 'ptitle', t('sheet_name_h')));
-    nm.appendChild(el('p', 'pdesc', protected_ ? '央视网快看不允许修改。' : t('sheet_name_desc_live')));
-    const nf = el('form', 'pfield');
-    const input = el('input'); input.type = 'text'; input.maxLength = 24;
-    // 对齐应用卡片: 只有用户起过的自定义名(custom)填回输入框; 未改名则框留空, 占位显示本名
-    // (主播 B 站昵称优先, 预设名兜底)。留空提交后端清除覆盖、回退本名, 不等于清空卡片名。
-    input.value = s.custom || '';
-    input.placeholder = s.upName || s.default || s.name || ''; input.disabled = protected_;
-    const save = el('button', 'psave', t('save')); save.type = 'submit';
-    const syncN = () => save.disabled = protected_ || input.value.trim() === (s.custom || '');
-    input.oninput = () => { syncN(); syncU(); }; syncN();
-    nf.append(input, save); nm.appendChild(nf);
+    // 卡片名称: 标题 + 说明 + 输入框(右边一颗保存按钮)。关注房只读, 不展示改名卡。
+    let input = null, save = null, syncN = () => {};
+    if (!readOnly) {
+      const nm = el('div', 'list pcard'); body.appendChild(nm);
+      nm.appendChild(el('div', 'ptitle', t('sheet_name_h')));
+      nm.appendChild(el('p', 'pdesc', protected_ ? '央视网快看不允许修改。' : t('sheet_name_desc_live')));
+      const nf = el('form', 'pfield');
+      input = el('input'); input.type = 'text'; input.maxLength = 24;
+      // 对齐应用卡片: 只有用户起过的自定义名(custom)填回输入框; 未改名则框留空, 占位显示本名
+      // (主播 B 站昵称优先, 预设名兜底)。留空提交后端清除覆盖、回退本名, 不等于清空卡片名。
+      input.value = s.custom || '';
+      input.placeholder = s.upName || s.default || s.name || ''; input.disabled = protected_;
+      save = el('button', 'psave', t('save')); save.type = 'submit';
+      syncN = () => save.disabled = protected_ || input.value.trim() === (s.custom || '');
+      input.oninput = () => { syncN(); syncU(); }; syncN();
+      nf.append(input, save); nm.appendChild(nf);
+      nf.onsubmit = ev => { ev.preventDefault(); submit(); };
+    }
 
-    // 直播地址: 同一套气泡。
-    const ad = el('div', 'list pcard'); body.appendChild(ad);
-    ad.appendChild(el('div', 'ptitle', t('sheet_addr_h')));
-    ad.appendChild(el('p', 'pdesc', t('sheet_addr_desc')));
-    const af = el('form', 'pfield');
-    const uinput = el('input'); uinput.type = 'text'; uinput.value = s.url; uinput.placeholder = 'B站链接或m3u8地址'; uinput.disabled = protected_;
-    const usave = el('button', 'psave', t('save')); usave.type = 'submit';
-    const syncU = () => usave.disabled = protected_ || uinput.value.trim() === (s.url || '');
-    uinput.oninput = syncU; syncU();
-    af.append(uinput, usave); ad.appendChild(af);
+    // 直播地址: 同一套气泡。关注房只读, 不展示地址卡。
+    let uinput = null, usave = null, syncU = () => {};
+    if (!readOnly) {
+      const ad = el('div', 'list pcard'); body.appendChild(ad);
+      ad.appendChild(el('div', 'ptitle', t('sheet_addr_h')));
+      ad.appendChild(el('p', 'pdesc', t('sheet_addr_desc')));
+      const af = el('form', 'pfield');
+      uinput = el('input'); uinput.type = 'text'; uinput.value = s.url; uinput.placeholder = 'B站链接或m3u8地址'; uinput.disabled = protected_;
+      usave = el('button', 'psave', t('save')); usave.type = 'submit';
+      syncU = () => usave.disabled = protected_ || uinput.value.trim() === (s.url || '');
+      uinput.oninput = syncU; syncU();
+      af.append(uinput, usave); ad.appendChild(af);
+      af.onsubmit = ev => { ev.preventDefault(); submit(); };
+    }
 
     // 直播画质: 仅 B 站流、已开播且接口给了真实档位才显示; 候选档与标签由后端按电视端同一套规则下发。
     const qnLocked = !!(state && state.loggedIn === false);
@@ -5681,15 +5712,16 @@ function liveSheet(s) {
       qc.appendChild(qwrap);
     }
 
-    // 名称和地址一起提交, 和电视端一样是同一个接口。
+    // 名称和地址一起提交, 和电视端一样是同一个接口。只读卡未渲染时不带对应字段。
     const submit = async () => {
       closeSheet('save-live');
-      try { take(await api('api/live-source', { id: s.id, name: input.value, url: uinput.value })); } catch (e) {}
+      const payload = { id: s.id };
+      if (input) payload.name = input.value;
+      if (uinput) payload.url = uinput.value;
+      try { take(await api('api/live-source', payload)); } catch (e) {}
     };
-    nf.onsubmit = ev => { ev.preventDefault(); submit(); };
-    af.onsubmit = ev => { ev.preventDefault(); submit(); };
 
-    if (!protected_) {
+    if (!protected_ && !readOnly) {
       /* 图标来源候选: 主播头像(拉到缓存才出现) / 我的图片(有上传才出现), 打勾标当前模式。直播卡无内置自带图标, 不提供该选项。 */
       const iconChoices = [];
       if (s.hasAvatar) iconChoices.push({ mode: 'avatar', label: t('live_icon_avatar'), src: liveIconUrl(s, 'avatar') });

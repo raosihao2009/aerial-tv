@@ -117,9 +117,6 @@ sealed interface Overlay {
 
 enum class CcPage { Main, Inputs, InputSettings, Update, Setup }
 
-/** 直播来源页签: 自定义(内置+用户自定义源) / 关注(B 站已关注开播)。 */
-enum class LiveTab { Custom, Follow }
-
 /**
  * Tiles a cold start reads whole before showing Home (two rows and a half, as many as can show);
  * see AppCatalog.load.
@@ -330,13 +327,15 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private fun liveShown(s: LiveSource) = !Restricted.active || (LIVE_KEY_PREFIX + s.id) in Restricted.allowed
     var hiddenLiveSources by mutableStateOf<List<LiveSource>>(emptyList()); private set
 
-    // ===== 关注来源(只读)切换 =====
-    var liveTab by mutableStateOf(LiveTab.Custom); private set
+    // ===== 关注来源(只读) =====
     /** 关注列表映射出的只读源(不进 custom_list/隐藏/排序), 仅供预览查找与菜单渲染。 */
     var followSources by mutableStateOf<List<LiveSource>>(emptyList()); private set
     var followLoading by mutableStateOf(false); private set
     /** 已登录 B 站账号(关注列表依赖登录态)。 */
     val followLoggedIn: Boolean get() = BiliAccount.loggedIn
+    /** 关注组是否对外可见: 儿童/长辈模式、未登录、接口兜底空列表时整段隐藏。 */
+    val followVisible: Boolean
+        get() = !Restricted.active && followLoggedIn && followSources.isNotEmpty()
 
     /** 预览/兜底用的全部可见源: 自定义可见集 + 关注集(去重)。儿童/长辈模式下只留自定义白名单源。 */
     val previewSources: List<LiveSource>
@@ -371,38 +370,21 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         reloadLiveSources()
         val prefs = context.getSharedPreferences("live_sources", android.content.Context.MODE_PRIVATE)
         currentLiveSourceId = prefs.getString("selected_id", "preset_0") ?: "preset_0"
-        liveTab = runCatching { LiveTab.valueOf(prefs.getString("live_tab", "Custom") ?: "Custom") }
-            .getOrDefault(LiveTab.Custom)
-        // 儿童/长辈模式不进关注页签: 启动时若上次停在关注, 直接落回自定义。
-        if (Restricted.active) liveTab = LiveTab.Custom
-        if (liveTab == LiveTab.Follow) refreshFollowSources()
-        // 关注列表定时轮询: 停在关注页签时每 30s 静默刷新一次开播状态/在线房, 切走即停。
+        // 合并列表: 启动即拉一次关注开播列表(未登录/儿童长辈模式由 refreshFollowSources 内部兜底置空)。
+        if (followLoggedIn && !Restricted.active) refreshFollowSources()
+        // 关注列表定时轮询: 登录且非儿童长辈模式时每 30s 静默刷新开播状态/在线房; 登出/进模式即停并清空。
         viewModelScope.launch(Dispatchers.IO) {
-            snapshotFlow { liveTab }.collect { tab ->
-                if (tab != LiveTab.Follow || !followLoggedIn) return@collect
+            snapshotFlow { Pair(followLoggedIn, Restricted.active) }.collect { (loggedIn, restricted) ->
+                if (!loggedIn || restricted) {
+                    withContext(Dispatchers.Main) { followSources = emptyList(); followLoading = false }
+                    return@collect
+                }
                 while (true) {
                     delay(30_000)
-                    if (liveTab != LiveTab.Follow || !followLoggedIn) break
+                    if (!followLoggedIn || Restricted.active) break
                     runCatching { refreshFollowSources(silent = true) }
                 }
             }
-        }
-        // 进入儿童/长辈模式时: 强制退回自定义页签, 关注入口在模式内不可用。
-        viewModelScope.launch(Dispatchers.IO) {
-            snapshotFlow { Restricted.active }.collect { on ->
-                if (on) withContext(Dispatchers.Main) { revertToCustomIfNeeded("儿童/长辈模式") }
-            }
-        }
-    }
-
-    /** 关注无开播 / 进入儿童长辈模式时, 自动退回自定义页签并落盘, 避免下次启动又进关注。 */
-    private fun revertToCustomIfNeeded(reason: String) {
-        if (liveTab != LiveTab.Follow) return
-        if (Restricted.active || followSources.isEmpty()) {
-            liveTab = LiveTab.Custom
-            context.getSharedPreferences("live_sources", android.content.Context.MODE_PRIVATE)
-                .edit().putString("live_tab", LiveTab.Custom.name).apply()
-            DiagLog.i("直播页签: $reason, 退回自定义")
         }
     }
 
@@ -623,23 +605,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         isFollow = true,
     )
 
-    /** 切换自定义/关注页签; 切到关注时拉一次开播列表。 */
-    fun switchLiveTab(tab: LiveTab) {
-        if (liveTab == tab) return
-        liveTab = tab
-        context.getSharedPreferences("live_sources", android.content.Context.MODE_PRIVATE)
-            .edit().putString("live_tab", tab.name).apply()
-        DiagLog.i("直播页签: ${tab.name}")
-        if (tab == LiveTab.Follow) refreshFollowSources()
-    }
-
-    /** 后台拉取 B 站关注开播列表, 回填 followSources; 未登录/失败置空。
+    /** 后台拉取 B 站关注开播列表, 回填 followSources; 未登录/失败/儿童长辈模式置空。
      *  先回填名单, 头像/封面按列表直链并发下载、到一张补一张, 不等全量下完才渲染。
      *  @param silent 定时轮询走静默: 不置 followLoading, 避免菜单反复闪"加载中"。 */
     fun refreshFollowSources(silent: Boolean = false) {
-        if (!followLoggedIn) {
+        if (!followLoggedIn || Restricted.active) {
             followSources = emptyList(); followLoading = false
-            revertToCustomIfNeeded("未登录")
             return
         }
         if (!silent) followLoading = true
@@ -655,7 +626,6 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.Main) {
                 followSources = initial
                 followLoading = false
-                revertToCustomIfNeeded("关注无开播")
             }
             // 并发限流每批 4 路; 直链下载头像+封面, 完成逐路刷新 iconTs 触发卡片重绘。
             kotlinx.coroutines.coroutineScope {

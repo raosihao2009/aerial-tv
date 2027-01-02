@@ -57,7 +57,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.res.stringResource
 import app.orchard.tv.R
-import app.orchard.tv.LiveTab
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -159,11 +158,12 @@ internal fun DmControlBar(
      * 视觉上与仍在背后的控制中心胶囊保持一致, 不被菜单抢焦也不隐藏。
      */
     menuOpen: Boolean = false,
-    // —— 自定义/关注 页签切换钮(最左) ——
-    liveTab: LiveTab = LiveTab.Custom,
+    // —— 自定义/关注 分组跳转钮(最左) ——
+    /** 当前焦点是否停在关注组: 决定钮图标/标签(自定义=网格, 关注=爱心)。 */
+    jumpCurrentFollow: Boolean = false,
     showSwitch: Boolean = false,
     switchReq: FocusRequester? = null,
-    onSwitchTab: (LiveTab) -> Unit = {},
+    onJumpGroup: () -> Unit = {},
 ) {
     var dmRoomId by remember(sourceUrl) { mutableStateOf<Long?>(null) }
     // onClick 是普通 lambda, 不能在回调里取 @Composable 字符串资源, 顶层先取好。
@@ -323,7 +323,7 @@ internal fun DmControlBar(
                     )
                 }
             }
-            // 自定义/关注 切换钮: 排在自动沉浸与控制中心之间; 与弹幕组同一淡出节奏(dmAlpha*barAlpha),
+            // 自定义/关注 分组跳转钮: 排在自动沉浸与控制中心之间; 与弹幕组同一淡出节奏(dmAlpha*barAlpha),
             // 退场段冻结常态, 不能挂在淡出层外, 否则菜单关闭/退场后胶囊会残留可见。
             if (showSwitch) {
                 Box(
@@ -333,15 +333,15 @@ internal fun DmControlBar(
                     },
                 ) {
                     DmPill(
-                        glyph = if (liveTab == LiveTab.Follow) Glyph.Heart else Glyph.Grid,
-                        label = if (liveTab == LiveTab.Follow) tabFollowMsg else tabCustomMsg,
+                        glyph = if (jumpCurrentFollow) Glyph.Heart else Glyph.Grid,
+                        label = if (jumpCurrentFollow) tabFollowMsg else tabCustomMsg,
                         focusRequester = switchReq ?: FocusRequester.Cancel,
                         left = dmAutoImmersive,
                         right = if (wallpaperSoundVisible) wallpaperSoundReq else rightNeighbor,
                         down = downTo,
                         enabled = visible && !menuOpen && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
                         retiring = retiring,
-                        onClick = { onSwitchTab(if (liveTab == LiveTab.Follow) LiveTab.Custom else LiveTab.Follow) },
+                        onClick = onJumpGroup,
                     )
                 }
             }
