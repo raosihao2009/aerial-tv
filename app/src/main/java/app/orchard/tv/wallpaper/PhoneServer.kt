@@ -267,14 +267,16 @@ class PhoneServer private constructor(private val context: Context, private val 
                         lastPageVersion = pv
                         app.orchard.tv.system.DiagLog.i("手机页版本 $pv 与本机 $ver 不一致, 已请手机页重载")
                     }
+                    val logged = BiliAccount.loggedIn
                     json(JSONObject()
-                        .put("loggedIn", BiliAccount.loggedIn)
+                        .put("loggedIn", logged)
                         .put("uid", BiliAccount.uid ?: "")
-                        .put("phase", BiliPhone.phase)
-                        .put("hasQr", BiliPhone.qrUrl != null)
+                        // 电视端退登只清了账号, 扫码相位可能残留 ok; 未登录时不向下端吐残留相位/二维码。
+                        .put("phase", if (logged) BiliPhone.phase else "idle")
+                        .put("hasQr", logged && BiliPhone.qrUrl != null)
                         .put("ver", ver)
                         // 顺手把二维码里那条链接也带上: 手机页的「打开登录页」直接挂成 <a href>, 不用再问一次。
-                        .put("url", BiliPhone.qrUrl ?: ""))
+                        .put("url", if (logged) BiliPhone.qrUrl ?: "" else ""))
                 }
                 // 手机页点了「打开 B 站登录页」: 只记一条日志, 用来分清「点没点到新页面」和「外壳有没有真跳」。
                 session.method == Method.POST && path == "/api/bili/open" -> {

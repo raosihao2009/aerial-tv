@@ -272,17 +272,10 @@ fun LiveSourceMenu(
     }
     val requesters = remember { HashMap<String, FocusRequester>() }
     fun requester(id: String) = requesters.getOrPut(id) { FocusRequester() }
-    // 顶部钮是筛选开关: 三态循环 自定义→关注→电视频道→自定义; 未登录保留关注入口, 点到即拦截提示。
-    fun jumpGroup() {
-        val order = buildList {
-            add("custom")
-            if (!Restricted.active) add("follow")
-            add("tv")
-        }
-        val cur = order.indexOf(effectiveGroup).coerceAtLeast(0)
-        val nextGroup = order[(cur + 1) % order.size]
-        // 未登录(入口保留但关注不可用): 拦截提示并回落自定义, 不写 follow 偏好。
-        if (nextGroup == "follow" && !followUsable) {
+    // 顶部钮改为弹出分组列表点选: 选到关注但不可用(受限/未登录/无开播房)时拦截提示并回落自定义,
+    // 不写 follow 偏好; 其余组直切并把焦点落到该组首张卡。
+    fun pickGroup(target: String) {
+        if (target == "follow" && !followUsable) {
             onGlobalToast(followNotLoginMsg)
             AerialSettings.chooseLiveTab("custom")
             activeGroup = "custom"
@@ -292,16 +285,16 @@ fun LiveSourceMenu(
             }
             return
         }
-        val target = when (nextGroup) {
+        val targetId = when (target) {
             "follow" -> followSources.firstOrNull()?.id
             "tv" -> null
             else -> sources.firstOrNull()?.id
         }
-        AerialSettings.chooseLiveTab(nextGroup)
-        activeGroup = nextGroup
-        if (target != null) {
-            focusedId = target
-            runCatching { requester(target).requestFocus() }
+        AerialSettings.chooseLiveTab(target)
+        activeGroup = target
+        if (targetId != null) {
+            focusedId = targetId
+            runCatching { requester(targetId).requestFocus() }
         }
     }
     // 上下文菜单关闭后焦点行为对齐一级菜单
@@ -1036,7 +1029,8 @@ fun LiveSourceMenu(
                 liveGroup = effectiveGroup,
                 showSwitch = !Restricted.active,
                 switchReq = menuSwitchReq,
-                onJumpGroup = { jumpGroup() },
+                followEnabled = followVisible,
+                onPickGroup = { pickGroup(it) },
                 // 下行回当前持焦卡; 持焦卡不在本组(跨组/初始)时回退首项, 别让按钮 DOWN 打到空 requester。
                 downTo = shownSources.find { it.id == focusedId }?.let { requester(it.id) }
                     ?: shownSources.firstOrNull()?.let { requester(it.id) },

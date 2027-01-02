@@ -164,6 +164,10 @@ internal fun DmControlBar(
     showSwitch: Boolean = false,
     switchReq: FocusRequester? = null,
     onJumpGroup: () -> Unit = {},
+    /** 点选分组列表后回调(custom/follow/tv); 未登录/受限等拦截由上层处理。 */
+    onPickGroup: (String) -> Unit = {},
+    /** 关注的直播组当前是否可选(受限/未登录/无开播房为 false)。 */
+    followEnabled: Boolean = true,
 ) {
     var dmRoomId by remember(sourceUrl) { mutableStateOf<Long?>(null) }
     // onClick 是普通 lambda, 不能在回调里取 @Composable 字符串资源, 顶层先取好。
@@ -175,6 +179,11 @@ internal fun DmControlBar(
     val tabTvMsg = stringResource(R.string.st_live_tab_tv)
     var dmPanelOpen by remember { mutableStateOf(false) }
     var showSend by remember { mutableStateOf(false) }
+    // 分组选择三角窗: 锚定切换钮, 三行列表点选; 打开期间焦点留在浮层内。
+    var switchMenuOpen by remember { mutableStateOf(false) }
+    var switchCenterX by remember { mutableStateOf(0f) }
+    var switchBottom by remember { mutableStateOf(0f) }
+    val switchMenuFirst = remember { FocusRequester() }
     // 弹幕组当前是否有按钮持焦(任一获得即为 true, 全失焦为 false)。
     var dmFocused by remember { mutableStateOf(false) }
     LaunchedEffect(dmFocused) { onDmFocused(dmFocused) }
@@ -316,7 +325,8 @@ internal fun DmControlBar(
                         focusRequester = dmAutoImmersive,
                         left = dmSettings,
                         // 无跳转钮时: 动态壁纸态先指壁纸声音胶囊, 否则回落控制中心 rightNeighbor(不再落 Cancel 断链); 有跳转钮仍指跳转钮。
-                        right = switchReq ?: wallpaperSoundReq ?: rightNeighbor,
+                        // 注意必须按 wallpaperSoundVisible 门控: 壁纸声音胶囊未挂载时 wallpaperSoundReq 仍是常驻非空, 直接指会跳到悬空 requester。
+                        right = switchReq ?: if (wallpaperSoundVisible) wallpaperSoundReq else rightNeighbor,
                         down = downTo,
                         enabled = visible && !menuOpen && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
                         retiring = retiring,
@@ -329,10 +339,16 @@ internal fun DmControlBar(
             // 退场段冻结常态, 不能挂在淡出层外, 否则菜单关闭/退场后胶囊会残留可见。
             if (showSwitch) {
                 Box(
-                    Modifier.graphicsLayer {
-                        alpha = dmAlpha * barAlpha
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
-                    },
+                    Modifier
+                        .onGloballyPositioned {
+                            val r = it.boundsInRoot()
+                            switchCenterX = r.center.x
+                            switchBottom = r.bottom
+                        }
+                        .graphicsLayer {
+                            alpha = dmAlpha * barAlpha
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        },
                 ) {
                     DmPill(
                         glyph = when (liveGroup) { "follow" -> Glyph.Folder; "tv" -> Glyph.Hdmi; else -> Glyph.Grid },
@@ -341,9 +357,11 @@ internal fun DmControlBar(
                         left = dmAutoImmersive,
                         right = if (wallpaperSoundVisible) wallpaperSoundReq else rightNeighbor,
                         down = downTo,
-                        enabled = visible && !menuOpen && !dmPanelOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
+                        enabled = visible && !menuOpen && !dmPanelOpen && !switchMenuOpen && !showSend && !returningToPill && !controlCenterOpen && !restoreWindow,
+                        lit = switchMenuOpen,
+                        retainOnLose = switchMenuOpen,
                         retiring = retiring,
-                        onClick = onJumpGroup,
+                        onClick = { switchMenuOpen = true },
                     )
                 }
             }
@@ -522,11 +540,80 @@ internal fun DmControlBar(
             }
         }
 
+        // 分组选择三角窗: 锚定切换钮, 三行列表(自定义/关注/电视), 当前组行首打勾。
+        if (showSwitch && switchMenuOpen) {
+            val switchOptions = listOf(
+                Triple("custom", Glyph.Grid, tabCustomMsg),
+                Triple("follow", Glyph.Folder, tabFollowMsg),
+                Triple("tv", Glyph.Hdmi, tabTvMsg),
+            )
+            Column(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .offset {
+                        IntOffset(
+                            (switchCenterX - 125.dp.toPx()).roundToInt(),
+                            (switchBottom + 12.dp.toPx()).roundToInt(),
+                        )
+                    }
+                    .width(250.dp)
+                    .bubbleGlass(
+                        corner = 20.dp,
+                        tailHalf = 9.dp,
+                        tailHeight = 12.dp,
+                        tailOnTop = true,
+                        tailAtCenter = true,
+                        tailX = { 0.dp },
+                    )
+                    .consumeTaps()
+                    .onKeyEvent { e ->
+                        if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_BACK && e.type == KeyEventType.KeyDown) {
+                            switchMenuOpen = false
+                            true
+                        } else false
+                    }
+                    .padding(8.dp)
+                    .focusProperties {
+                        canFocus = false
+                        up = FocusRequester.Cancel
+                        down = FocusRequester.Cancel
+                        left = FocusRequester.Cancel
+                        right = FocusRequester.Cancel
+                    }
+                    .focusable(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                switchOptions.forEachIndexed { index, (group, icon, label) ->
+                    val selected = group == liveGroup
+                    MenuRow(
+                        glyph = if (selected) Glyph.Check else icon,
+                        text = label,
+                        onClick = {
+                            onPickGroup(group)
+                            switchMenuOpen = false
+                        },
+                        focusRequester = if (index == 0) switchMenuFirst else null,
+                        upBlocked = index == 0,
+                    )
+                }
+            }
+        }
+
         // 浮层 Back 优先关闭; 打开时焦点直接落首个滑块。
-        BackHandler(enabled = visible && dmPanelOpen) { dmPanelOpen = false }
+        BackHandler(enabled = visible && (dmPanelOpen || switchMenuOpen)) {
+            dmPanelOpen = false
+            switchMenuOpen = false
+        }
         LaunchedEffect(visible, dmPanelOpen) {
             if (dmPanelOpen) {
                 runCatching { dmPanelFirst.requestFocus() }
+            }
+        }
+        LaunchedEffect(visible, switchMenuOpen) {
+            if (switchMenuOpen) {
+                runCatching { switchMenuFirst.requestFocus() }
+            } else if (visible) {
+                runCatching { switchReq?.requestFocus() }
             }
         }
 

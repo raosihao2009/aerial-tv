@@ -378,9 +378,25 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             snapshotFlow { Pair(followLoggedIn, Restricted.active) }.collect { (loggedIn, restricted) ->
                 if (!loggedIn || restricted) {
-                    withContext(Dispatchers.Main) { followSources = emptyList(); followLoading = false; followAvatarsReady = false }
+                    withContext(Dispatchers.Main) {
+                        followSources = emptyList(); followLoading = false; followAvatarsReady = false
+                        // 退登/cookie 失效/进受限模式: 当前若在播失效关注房(或已不在自定义可见集),
+                        // 回落自定义第一个可用源, 不硬磕旧关注房导致画面卡住。
+                        val cur = currentLiveSourceId
+                        val curGone = cur.startsWith("follow_") || liveSources.none { it.id == cur }
+                        if (curGone) {
+                            val fallback = liveSources.firstOrNull { it.url.isNotBlank() }
+                            if (fallback != null) {
+                                DiagLog.i("登录态失效/受限: 在播 $cur 失效, 回落自定义 ${fallback.id}")
+                                pickLiveSource(fallback.id)
+                            }
+                        }
+                    }
                     return@collect
                 }
+                // 登录态刚翻 true: 先立即拉一次开播列表, 不等首轮 30s 轮询, 否则手机页关注组
+                // 会停在上一轮(未登录前)的旧残留/空态, 要手动刷新网页才出现。
+                runCatching { refreshFollowSources(silent = true) }
                 while (true) {
                     delay(30_000)
                     if (!followLoggedIn || Restricted.active) break
