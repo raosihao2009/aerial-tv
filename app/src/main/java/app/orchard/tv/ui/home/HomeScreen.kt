@@ -808,15 +808,17 @@ fun HomeScreen(
     LaunchedEffect(vm.leaveLiveFocusTick) {
         if (vm.leaveLiveFocusTick == 0) return@LaunchedEffect
         val base = currentLiveIdx.takeIf { it >= 0 } ?: liveCardIdx
-        if (base < 0) return@LaunchedEffect
+        if (base < 0) { DiagLog.i("退出直播: 无直播载体卡, 未迁焦点"); return@LaunchedEffect }
         val row = base / columns
         val left = (base - 1).takeIf { it >= 0 && it / columns == row }
         val right = (base + 1).takeIf { it < apps.size && it / columns == row }
         val down = (base + columns).takeIf { it < apps.size }
         val target = listOfNotNull(left, right, down)
             .filter { apps[it].packageName !in AerialSettings.liveAppPackages }
-            .firstOrNull() ?: return@LaunchedEffect
+            .firstOrNull()
+        if (target == null) { DiagLog.i("退出直播: 无非直播相邻卡可落, 未迁焦点 base=$base"); return@LaunchedEffect }
         focusApp(target)
+        DiagLog.i("退出直播: base=$base target=$target key=${apps[target].key} focused=${focusedKey ?: "无"}")
     }
 
     // 记住上一个浮层: 从二级菜单回到一级时要用它判断焦点落点; 进入浮层的那一刻快照下原卡片。
@@ -2149,7 +2151,10 @@ fun HomeScreen(
         LaunchedEffect(tvLocked) { if (tvLocked) vm.overlay = Overlay.None }
         // 进入儿童/长辈模式或家长锁定时, 自动退出当前直播预览(焦点迁出直播卡, 预览播放器随之退出); 解除后不自动恢复直播。
         LaunchedEffect(Restricted.active, tvLocked) {
-            if (Restricted.active || tvLocked) vm.requestLeaveLiveFocus()
+            if (Restricted.active || tvLocked) {
+                DiagLog.i("受限/锁定退出直播: kidsActive=${Restricted.active} tvLocked=$tvLocked focused=${focusedKey ?: "无"} homeBlocked=$homeBlocked")
+                vm.requestLeaveLiveFocus()
+            }
         }
         TvLockScreen(locked = tvLocked)
 

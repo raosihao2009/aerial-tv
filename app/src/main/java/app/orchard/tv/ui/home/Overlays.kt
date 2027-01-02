@@ -114,7 +114,7 @@ fun MenuRow(
     dot: Color? = null,
     /** 首行拦截 UP: 菜单内其余行 UP 照常回到上一项, 仅首行 UP 越界不逸出到上层卡片/顶部按钮。 */
     upBlocked: Boolean = false,
-    /** 选中态: 高亮底色 + 文字加粗, 最右端打勾; 左侧原图标保留不被勾选覆盖。 */
+    /** 选中态: 只在最右端打勾, 不叠高亮底色、不加粗; 左侧原图标保留不被勾选覆盖。遥控器焦点态仍保留独立底色与加粗。 */
     selected: Boolean = false,
 ) {
     val rowModifier = modifier
@@ -124,7 +124,6 @@ fun MenuRow(
         val bg by animateColorAsState(
             when {
                 state.focused -> Palette.Focus
-                selected -> Palette.FillStrong
                 else -> Color.Transparent
             }, tween(140, easing = Motion.EaseOut), label = "row-bg",
         )
@@ -133,7 +132,7 @@ fun MenuRow(
             destructive -> Palette.Red
             else -> Palette.Label
         }
-        val weight = if (selected || state.focused) FontWeight.Bold else FontWeight.Normal
+        val weight = if (state.focused) FontWeight.Bold else FontWeight.Normal
         Row(
             Modifier
                 .fillMaxWidth()
@@ -292,6 +291,7 @@ fun AppMenu(
                             // What the TV starts on, for homes that switch it on to watch television.
                             val boots = shownApp.source?.let { it.id == AerialSettings.bootSource } ?: (shownApp.key == AerialSettings.bootApp)
                             MenuRow(
+                                Glyph.Power,
                                 text = stringResource(if (boots) R.string.menu_boot_off else R.string.menu_boot_on),
                                 onClick = { onBootTarget(shownApp.key) },
                                 selected = boots,
@@ -300,6 +300,7 @@ fun AppMenu(
                             if (shownApp.source == null && shownApp.shortcut == null) {
                                 val isLive = shownApp.key in AerialSettings.liveAppPackages
                                 MenuRow(
+                                    Glyph.Play,
                                     text = if (isLive) "离开直播预览应用" else "成为直播预览应用",
                                     onClick = { onLiveApp(shownApp.key) },
                                     selected = isLive,
@@ -326,6 +327,7 @@ fun AppMenu(
                         val choices = listOfNotNull(current) + listOf(null) + SourceDevice.entries.filter { it != current }
                         choices.forEachIndexed { i, device ->
                             MenuRow(
+                                Glyph.Input,
                                 text = device?.let { stringResource(it.label) } ?: (source?.label ?: ""),
                                 onClick = { source?.let { onSourceDevice(it.id, device) } },
                                 selected = device == current,
@@ -340,6 +342,7 @@ fun AppMenu(
                         // The folder's own name first, ticked, so OK on it changes nothing.
                         (listOfNotNull(current) + names.filter { it != current }).forEachIndexed { i, name ->
                             MenuRow(
+                                Glyph.Pencil,
                                 text = name,
                                 onClick = { folder?.let { onRenameFolder(it.id, name) } },
                                 selected = name == current,

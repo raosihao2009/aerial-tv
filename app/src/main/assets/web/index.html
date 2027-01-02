@@ -214,7 +214,7 @@
   .kids-entry .txt { flex: 1 1 auto; min-width: 0; }
   .kids-entry .ptitle-line { font-size: 17px; font-weight: 400; color: var(--label); }
   .kids-entry .sub { margin-top: 3px; }
-  .kids-entry-actions { display: flex; gap: 8px; flex: none; }
+  .kids-entry-actions { display: flex; flex-direction: column; gap: 8px; flex: none; }
   .kids-go { flex: 1 1 auto; justify-content: center; display: inline-flex; align-items: center; padding: 12px 10px; }
   /* 入口是一张展示卡, 整行不做按下染色/下沉; 只有内部按钮自己保留按压态。
      选择器带上 .item 提高优先级, 压过基础 button.item:active 的染色规则。 */
@@ -1125,7 +1125,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1716;
+const PAGE_VER = 1717;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -5414,9 +5414,12 @@ function renderLive() {
     const pic = el('div', 'tpic');
     {
       const img = el('img'); img.alt = ''; img.draggable = false;
-      img.onload = () => img.classList.add('loaded');
+      const markLoaded = () => img.classList.add('loaded');
+      img.onload = markLoaded;
       img.onerror = () => { pic.style.background = 'var(--card)'; img.remove(); };
       img.src = liveIconUrl(s);
+      // 缓存命中(含预热)时 onload 来不及在首帧前触发, 直接置已加载, 避免整表重建先露一帧透明白槽。
+      if (img.complete) markLoaded();
       pic.appendChild(img);
     }
     tile.append(pic, el('span', 'n', s.name));
@@ -7238,7 +7241,10 @@ function restrictedActive() { return kidsMode().active || !!(state && state.tvLo
 let kidsTab = 0;
 function paintKidsEntry(host) {
   const m = kidsMode(); const k = m.k; if (!k) return;
+  const tvLocked = !!state.tvLocked;
   const card = el('div', 'list pcard');
+  // 电视锁定时: 儿童/长辈模式卡整卡置灰, 进入/退出/设置按钮均禁用。
+  if (tvLocked) card.classList.add('locked');
   const row = el('div', 'item kids-entry');
   const txt = el('span', 'txt');
   txt.appendChild(el('span', 'ptitle-line', t('kids_title')));
@@ -7270,6 +7276,7 @@ function paintKidsEntry(host) {
     go.onclick = () => openKidsSheet();
     actions.append(back, go);
   }
+  if (tvLocked) actions.querySelectorAll('button').forEach(b => b.disabled = true);
   row.appendChild(actions);
   card.appendChild(row);
   host.appendChild(card);
@@ -7278,8 +7285,11 @@ function paintKidsEntry(host) {
 /* 家长操作: 电视待机 + 电视锁定/解除。锁定免密; 解除必须验家长密码(未设密码时 pinSheet 直接放行)。 */
 function paintParentPanel(host) {
   const locked = !!state.tvLocked;
+  const kidsActive = kidsMode().active;
   const k = (prefs && prefs.kids) || {};
   const card = el('div', 'list pcard');
+  // 儿童/长辈模式激活时: 整卡(待机+锁定)置灰, 不可操作。
+  if (kidsActive) card.classList.add('locked');
   const row = el('div', 'item kids-entry');
   const txt = el('span', 'txt');
   txt.appendChild(el('span', 'ptitle-line', t('parent_panel')));
@@ -7288,20 +7298,22 @@ function paintParentPanel(host) {
 
   const actions = el('div', 'kids-entry-actions');
 
-  // 电视待机: 复用 power/off; 后端不可待机时置灰。
+  // 电视待机: 复用 power/off; 后端不可待机、或电视已锁定时置灰。
   const sleepBtn = el('button', 'pact soft kids-go', t('power_off'));
   sleepBtn.type = 'button';
-  sleepBtn.disabled = !state.canSleep;
+  sleepBtn.disabled = !state.canSleep || locked;
   sleepBtn.onclick = async () => {
     sleepBtn.disabled = true;
     try { const next = await api('api/power/off', {}); toast(t(next.saved ? 'power_off_done' : 'power_off_fail')); }
     catch (e) { toast(t('power_off_fail')); }
-    sleepBtn.disabled = !state.canSleep;
+    sleepBtn.disabled = !state.canSleep || locked;
   };
   actions.appendChild(sleepBtn);
 
   const lockBtn = el('button', 'pact soft kids-go' + (locked ? ' danger' : ''), t(locked ? 'tv_lock_off' : 'tv_lock'));
   lockBtn.type = 'button';
+  // 儿童/长辈模式激活时锁定/解除按钮一并禁用; 电视锁定态下解除按钮保持可用。
+  lockBtn.disabled = kidsActive;
   const doLock = async () => {
     lockBtn.disabled = true;
     try {
@@ -7309,7 +7321,7 @@ function paintParentPanel(host) {
       if (next && next.saved) { take(next); toast(t('tv_lock_done')); }
       else { toast(t('tv_lock_fail')); }
     } catch (e) { toast(t('tv_lock_fail')); }
-    lockBtn.disabled = false;
+    lockBtn.disabled = kidsActive;
   };
   const doUnlock = () => {
     pinSheet('verify', !!k.pinArrows, null, async pin => {

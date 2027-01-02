@@ -870,11 +870,11 @@ private fun InputSettingsPage(vm: HomeViewModel, takeFocus: Boolean) {
 private fun ChoiceRow(text: String, selected: Boolean, focusRequester: FocusRequester?, onClick: () -> Unit) {
     Pressable(onClick = onClick, focusRequester = focusRequester, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth()) { state ->
         val bg by animateColorAsState(
-            when { state.focused -> Palette.Focus; selected -> Palette.FillStrong; else -> Color.Transparent },
+            when { state.focused -> Palette.Focus; else -> Color.Transparent },
             tween(140, easing = Motion.EaseOut), label = "choice-bg",
         )
         val fg = if (state.focused) Palette.OnFocus else Palette.Label
-        val weight = if (selected || state.focused) FontWeight.Bold else FontWeight.Normal
+        val weight = if (state.focused) FontWeight.Bold else FontWeight.Normal
         Row(
             Modifier.fillMaxWidth().smoothBackground({ bg }, 12.dp).height(44.dp).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
