@@ -414,6 +414,8 @@
     <string name="wp_wallpaper_saver">壁纸与屏保</string>
     <string name="st_live_tab_custom">自定义直播</string>
     <string name="st_live_tab_follow">关注的直播</string>
+    <string name="st_live_tab_tv">电视频道</string>
+    <string name="st_live_tv_empty">暂无电视频道，预留中。</string>
     <string name="st_live_follow_not_login">请先登录 B 站账号后查看关注的直播</string>
     <string name="st_live_follow_empty">暂无关注的主播开播</string>
     <string name="st_live_follow_failed">关注列表加载失败，请稍后再试</string>

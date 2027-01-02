@@ -197,12 +197,26 @@ fun LiveSourceMenu(
     var menuPage by remember { mutableStateOf(LiveMenuPage.Main) }
     var bannerMsg by remember { mutableStateOf<String?>(null) }
     // 弹幕常驻区(直播菜单网格屏顶部): 作用于当前预览源; 仅 B 站流显示入口。
-    // 合并列表: 自定义在前、关注在后; 关注组空(未登录/无开播/接口兜底/儿童长辈模式)整段隐藏。
+    // 关注组空(未登录/无开播/接口兜底/儿童长辈模式)整段隐藏。
     val followVisible = !Restricted.active && followLoggedIn && followSources.isNotEmpty()
-    val shownSources = buildList { addAll(sources); if (followVisible) addAll(followSources) }
-    val followStart = sources.size
+    // 全量(自定义+关注)供跨池解析当前在看源/弹幕入口; 展示列表按顶部筛选钮只显当前组。
+    val allSources = buildList { addAll(sources); if (followVisible) addAll(followSources) }
+    // 顶部筛选钮选中的组: 与手机端选项卡双端同步(custom/follow/tv), 取持久化偏好。
+    var activeGroup by remember { mutableStateOf(AerialSettings.liveTab) }
+    // 关注组不可见(儿童长辈/未登录/空)时, 若当前在 follow 则回落 custom; tv 占位组全模式可进。
+    val effectiveGroup = when {
+        activeGroup == "follow" && followVisible -> "follow"
+        activeGroup == "tv" -> "tv"
+        else -> "custom"
+    }
+    val showTvEmpty = effectiveGroup == "tv"
+    val shownSources = when (effectiveGroup) {
+        "follow" -> followSources
+        "tv" -> emptyList()
+        else -> sources
+    }
     // 跨池解析当前源: 关注房也属于可播放源, 否则跨组时 find 落空会把弹幕组整组误藏。
-    val currentSource = shownSources.find { it.id == currentId }
+    val currentSource = allSources.find { it.id == currentId }
     val danmakuLive = currentSource?.isBilibiliStream == true
     LaunchedEffect(currentId, shownSources.size, danmakuLive) {
         DiagLog.i("二级弹幕入口: currentId=$currentId 命中=${currentSource != null} danmakuLive=$danmakuLive 源=${currentSource?.name}")
@@ -240,11 +254,22 @@ fun LiveSourceMenu(
     LaunchedEffect(showSend) { onShowSendChange(showSend) }
     val requesters = remember { HashMap<String, FocusRequester>() }
     fun requester(id: String) = requesters.getOrPut(id) { FocusRequester() }
-    // 分组跳转: 焦点在自定义组 -> 关注组首张; 反之 -> 自定义组首张。
-    val jumpCurrentFollow = followVisible && followSources.any { it.id == focusedId }
+    // 顶部钮是筛选开关: 三态循环 自定义→关注(若可见)→电视频道→自定义; 图标/标签随当前组。
     fun jumpGroup() {
-        val inFollow = followVisible && shownSources.indexOfFirst { it.id == focusedId } >= followStart
-        val target = if (inFollow) sources.firstOrNull()?.id else followSources.firstOrNull()?.id
+        val order = buildList {
+            add("custom")
+            if (followVisible) add("follow")
+            add("tv")
+        }
+        val cur = order.indexOf(effectiveGroup).coerceAtLeast(0)
+        val nextGroup = order[(cur + 1) % order.size]
+        val target = when (nextGroup) {
+            "follow" -> followSources.firstOrNull()?.id
+            "tv" -> null
+            else -> sources.firstOrNull()?.id
+        }
+        AerialSettings.chooseLiveTab(nextGroup)
+        activeGroup = nextGroup
         if (target != null) {
             focusedId = target
             runCatching { requester(target).requestFocus() }
@@ -487,9 +512,9 @@ fun LiveSourceMenu(
                     }
                     if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_MENU && e.type == KeyEventType.KeyUp && menuForId == null && movingId == null && !dmPanelOpen && !ignoreMenuKeyUp) {
                         requester(focusedId).requestFocus()
-                        // 锁定主页或关注只读卡: 菜单键不开上下文菜单(同长按)
+                        // 锁定主页不开上下文菜单; 关注房只读但保留画质入口, 菜单照常开(移动/隐藏/删除条目按下文身份裁剪)。
                         val focusedSource = shownSources.find { it.id == focusedId }
-                        if (!onHomeLocked() && focusedSource != null && !focusedSource.isFollow) menuForId = focusedSource.id
+                        if (!onHomeLocked() && focusedSource != null) menuForId = focusedSource.id
                         if (menuForId != null) Sounds.select()
                         true
                     } else if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_BACK && e.type == KeyEventType.KeyUp) {
@@ -661,6 +686,18 @@ fun LiveSourceMenu(
                         }
                 )
             }
+            // 电视频道占位组: 无卡片, 网格区居中留一行空态说明(对齐手机端 tv 页签)。
+            if (showTvEmpty) {
+                Box(
+                    modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        stringResource(R.string.st_live_tv_empty),
+                        style = TextStyle(Color.White, fontSize = 18.sp),
+                    )
+                }
+            }
             shownSources.forEachIndexed { index, source ->
                 val rowFromTop = index / columns
                 val shifted = rowFromTop - bottomRow
@@ -689,18 +726,19 @@ fun LiveSourceMenu(
                 val artState = androidx.compose.runtime.produceState<app.orchard.tv.apps.TileArt?>(
                     initialValue = fallback.art, baseBmpState.value, source.liveStatus, source.id == currentId, isLoadingBadge
                 ) {
+                    // 关注房(isFollow)不显示「已开播/未开播」状态标; 加载中/直播中属交互反馈, 保留。
                     val statusText = when {
                         isLoadingBadge -> "加载中"
-                        source.liveStatus == 2 -> "未开播"
                         source.id == currentId -> "直播中"
-                        source.liveStatus == 1 -> "已开播"
+                        !source.isFollow && source.liveStatus == 2 -> "未开播"
+                        !source.isFollow && source.liveStatus == 1 -> "已开播"
                         else -> null
                     }
                     val statusColor = when {
                         isLoadingBadge -> 0xFFFFD60A.toInt()
-                        source.liveStatus == 2 -> 0xFFFF3B30.toInt()
                         source.id == currentId -> 0xFF007AFF.toInt()
-                        source.liveStatus == 1 -> 0xFF34C759.toInt()
+                        !source.isFollow && source.liveStatus == 2 -> 0xFFFF3B30.toInt()
+                        !source.isFollow && source.liveStatus == 1 -> 0xFF34C759.toInt()
                         else -> 0
                     }
                     val statusTextColor = if (isLoadingBadge) 0xFF000000.toInt() else android.graphics.Color.WHITE
@@ -791,13 +829,13 @@ fun LiveSourceMenu(
                             if (source.url.isBlank()) {
                                 bannerMsg = "「${source.name}」暂未设置直播地址"
                             } else if (source.liveStatus == 2) {
-                                val oldName = shownSources.find { it.id == currentId }?.name ?: "央视网快看"
+                                val oldName = allSources.find { it.id == currentId }?.name ?: "央视网快看"
                                 bannerMsg = "「${source.name}」未开播，请继续观看「$oldName」"
                             } else {
                                 onSelect(source.id); onDismiss()
                             }
                         } },
-                        onLongPress = { if (movingId == null && !onHomeLocked() && !source.isFollow) menuForId = source.id },
+                        onLongPress = { if (movingId == null && !onHomeLocked()) menuForId = source.id },
                         rowEnd = index % columns == columns - 1 || index == shownSources.size - 1,
                         // 和一级菜单一样: 底板开着时名字画在底板上, 不占卡片内部高度,
                         // 否则卡片里的图会矮一截, 和一级菜单对不上
@@ -807,19 +845,6 @@ fun LiveSourceMenu(
                 }
                 }
             }
-            // 分组标题条: 纯展示、不可聚焦, 浮在各组首行上方; 不改扁平列表的 index/columns 映射。
-            @Composable
-            fun groupTitle(text: String, row: Int) {
-                Box(
-                    Modifier
-                        .offset(x = gridMargin, y = rowY(row) - 30.dp)
-                        .graphicsLayer { this.alpha = alpha },
-                ) {
-                    BasicText(text, style = Type.Callout.copy(color = Palette.SecondaryLabel))
-                }
-            }
-            if (shownSources.isNotEmpty()) groupTitle(stringResource(R.string.st_live_tab_custom), 0)
-            if (followVisible) groupTitle(stringResource(R.string.st_live_tab_follow), followStart / columns)
             // 磨砂提示统一走 GlassToast: 出现时从屏底滑上来, 消失时滑下去
             GlassToast(
                 message = if (movingId != null) "用方向键移动 · 按确定键完成" else null,
@@ -904,13 +929,16 @@ fun LiveSourceMenu(
                         modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
                     )
                     if (menuPage == LiveMenuPage.Main) {
-                        MenuRow(Glyph.Move, "移动", { movingId = source.id; menuForId = null }, focusRequester = mainFirst, upBlocked = true)
-                        if (source.id != "preset_2") {
-                            MenuRow(Glyph.EyeSlash, "从直播菜单隐藏", {
-                                // 记录被隐藏项在旧列表中的索引, 用于隐藏后转移焦点到相邻项
-                                hiddenIndex = sources.indexOf(source)
-                                onHide(source.id); menuForId = null
-                            })
+                        // 关注房只读: 不出移动/隐藏/删除, 只保留直播画质; 首条焦点 requester 跟随首条可见条目。
+                        if (!source.isFollow) {
+                            MenuRow(Glyph.Move, "移动", { movingId = source.id; menuForId = null }, focusRequester = mainFirst, upBlocked = true)
+                            if (source.id != "preset_2") {
+                                MenuRow(Glyph.EyeSlash, "从直播菜单隐藏", {
+                                    // 记录被隐藏项在旧列表中的索引, 用于隐藏后转移焦点到相邻项
+                                    hiddenIndex = sources.indexOf(source)
+                                    onHide(source.id); menuForId = null
+                                })
+                            }
                         }
                         if (source.isBilibiliStream) {
                             // 未登录: 不给调整画质, 直接提示; 未开播的房(B 站客户端同样不给画质选项):
@@ -927,10 +955,12 @@ fun LiveSourceMenu(
                                         else -> menuPage = LiveMenuPage.Quality
                                     }
                                 },
+                                focusRequester = if (source.isFollow) mainFirst else null,
+                                upBlocked = source.isFollow,
                                 trailing = "›",
                             )
                         }
-                        if (source.id != "preset_2") {
+                        if (!source.isFollow && source.id != "preset_2") {
                             MenuRow(Glyph.Trash, "删除", { onDelete(source.id); menuForId = null }, destructive = true)
                         }
                     } else {
@@ -971,7 +1001,7 @@ fun LiveSourceMenu(
                 dmSettings = dmSettingsReq,
                 dmSend = dmSendReq,
                 dmAutoImmersive = dmAutoImmersiveReq,
-                jumpCurrentFollow = jumpCurrentFollow,
+                liveGroup = effectiveGroup,
                 showSwitch = followVisible,
                 switchReq = menuSwitchReq,
                 onJumpGroup = { jumpGroup() },

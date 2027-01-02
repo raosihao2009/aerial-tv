@@ -80,6 +80,8 @@ object AerialSettings {
     /** The style chosen; always the white frame in Elders mode (Restricted), where it is easiest to see (#969). */
     val focusStyle: FocusStyle get() = if (Restricted.active && Restricted.kind == RestrictedKind.Elders) FocusStyle.HighContrast else chosenFocusStyle
     var livePreviewEnabled by mutableStateOf(true); private set
+    /** 直播菜单当前筛选组: custom=自定义, follow=我的关注; 与手机端选项卡双端同步, 跨重启保留。 */
+    var liveTab by mutableStateOf("custom"); private set
     /** 启动时是否挂开屏遮罩; 关则冷/热启动直接进桌面。 */
     var splashVeilEnabled by mutableStateOf(true); private set
 
@@ -346,6 +348,7 @@ object AerialSettings {
         wallpaperAlwaysMoves = prefs.getBoolean("wallpaper_always_moves", false)
         showWeather = prefs.getBoolean("show_weather", true)
         livePreviewEnabled = prefs.getBoolean("live_preview", true)
+        liveTab = prefs.getString("live_tab", "custom")?.takeIf { it == "custom" || it == "follow" || it == "tv" } ?: "custom"
         splashVeilEnabled = prefs.getBoolean("splash_veil", true)
         jankSensitivity = runCatching { JankSensitivity.valueOf(prefs.getString("jank_sensitivity", null) ?: "Medium") }.getOrDefault(JankSensitivity.Medium)
         streamSource = runCatching { StreamSource.valueOf(prefs.getString("live_stream_source", null) ?: "Local") }.getOrDefault(StreamSource.Local)
@@ -400,6 +403,13 @@ object AerialSettings {
         liveAppPackages = next
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putStringSet("live_app_packages", next) }
         return next
+    }
+
+    /** 切换直播筛选组(custom/follow), 持久化并供手机端选项卡双端同步。 */
+    fun chooseLiveTab(tab: String) {
+        val next = if (tab == "follow" || tab == "tv") tab else "custom"
+        liveTab = next
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("live_tab", next) }
     }
 
     /** Something opens when the TV is switched on. */

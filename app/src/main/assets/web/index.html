@@ -250,6 +250,20 @@
   /* 模式中只留家庭守护一颗: 高亮占满整条宽度。 */
   .gtabs.solo button { flex: 1 1 auto; width: 100%; }
   .gtabs.solo button[aria-checked="true"] { flex: 1 1 auto; width: 100%; }
+  /* 直播卡片标题行: 左标题, 右侧三枚页签按钮(选中显图标+名, 未选只图标), 不再单占一条灰底胶囊。 */
+  .live-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 15px 16px 0; }
+  .live-head .ptitle { padding: 0; }
+  .live-head .tabs { display: flex; align-items: center; gap: 2px; flex: none; }
+  .live-head .ltab {
+    appearance: none; border: 0; background: none; border-radius: 8px; height: 32px;
+    display: flex; align-items: center; gap: 5px; padding: 0 8px; min-width: 0;
+    color: var(--secondary); font-size: 13px; cursor: pointer;
+  }
+  .live-head .ltab[aria-checked="true"] { background: var(--fill); color: var(--label); font-weight: 600; }
+  .live-head .ltab svg { width: 17px; height: 17px; flex: none; }
+  .live-head .ltab .glabel { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* 直播网格左右兜底对齐桌面 pbody(12px), 不贴卡片边。 */
+  .agrid.incard.live-grid { padding: 6px 12px 6px; }
   /* 其他页的三颗选项卡: 都带图标和名字, 平分一行; 选中的那颗白底染一个字色。 */
   #otabs { margin: 22px 0 6px; }
   .otabs button, .otabs button[aria-checked="true"] {
@@ -1108,7 +1122,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1709;
+const PAGE_VER = 1710;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2702,7 +2716,7 @@ async function kidsSavePin(action, pin) {
     return false;
   } catch (e) { return false; }
 }
-function take(next) { state = next; stateJson = ''; if (sheet && !sheet.hidden) sheetLog('render', 'take-open'); render(); if (typeof paintTrigger === 'function') paintTrigger(); bootStateReady = true; maybeLiftBootVeil(); guardLiveTab(); }
+function take(next) { state = next; stateJson = ''; syncLiveTab(); if (sheet && !sheet.hidden) sheetLog('render', 'take-open'); render(); if (typeof paintTrigger === 'function') paintTrigger(); bootStateReady = true; maybeLiftBootVeil(); guardLiveTab(); }
 
 /* Tabs. The tab is kept in the address (#home) and on the phone, and each tab keeps its own scroll. */
 const TABS = ['home', 'live', 'more'];
@@ -2834,6 +2848,16 @@ let livePoster = null;
 let livePlayBtn = null;
 // 直播页三页签(自定义/我的关注/电视频道)本地记忆; 首次默认自定义。
 let liveTabFilter = (() => { try { return localStorage.getItem('aerial-live-tab') || 'custom'; } catch (e) { return 'custom'; } })();
+// 与电视端筛选钮双端同步: TV 偏好为权威, state 下发 custom/follow 时覆盖本地选择; 电视频道占位不参与同步。
+function syncLiveTab() {
+  const v = state && state.liveTab;
+  if (v === 'custom' || v === 'follow' || v === 'tv') {
+    if (liveTabFilter !== v) {
+      liveTabFilter = v;
+      try { localStorage.setItem('aerial-live-tab', v); } catch (e) {}
+    }
+  }
+}
 /* 首帧探测监听清理句柄; 每路候选挂流前重新挂载, 避免旧监听残留误判。 */
 let frameProbeCleanup = null;
 let liveHls = null;
@@ -5366,16 +5390,20 @@ function renderLive() {
     }
     tile.append(pic, el('span', 'n', s.name));
     // 状态角标: 加载中=黄黑字, 当前在看=蓝「直播中」, 已开播=绿「已开播」, 未开播=红「未开播」; 非 B 站流/未知状态不标。
+    // 开播状态角标(已开播/未开播)只在自定义分类显示; 关注/电视频道两类不标。加载中/直播中属交互反馈, 各分类保留。
     const focused = gridFocusId === s.id;
     const watching = gridReadyId === s.id;
     // 同一时刻只亮一张: 切源中亮 pending(新目标), 非切源缓冲期亮 ready(当前在看); 不再把新旧两张同时标加载中。
     const loading = loadingActive && s.id === (switching ? gridPendingId : gridReadyId);
     if (focused) tile.classList.add('focused');
-    if (loading || (s.bili !== false && s.status !== 0)) {
+    if (loading || watching) {
       let bcls, btxt;
       if (loading) { bcls = 'loading'; btxt = '加载中'; }
-      else if (watching) { bcls = 'live'; btxt = t('live_on'); }
-      else if (s.status === 2) { bcls = 'off'; btxt = t('live_off'); }
+      else { bcls = 'live'; btxt = t('live_on'); }
+      tile.appendChild(el('span', 'lbadge ' + bcls, btxt));
+    } else if (liveTabFilter === 'custom' && s.bili !== false && s.status !== 0) {
+      let bcls, btxt;
+      if (s.status === 2) { bcls = 'off'; btxt = t('live_off'); }
       else { bcls = 'onair'; btxt = t('live_onair'); }
       tile.appendChild(el('span', 'lbadge ' + bcls, btxt));
     }
@@ -5384,7 +5412,7 @@ function renderLive() {
   const buildGroup = (title, list, onTap) => {
     const card = el('div', 'list pcard');
     card.appendChild(el('div', 'psub', title));
-    const g = el('div', 'agrid incard');
+    const g = el('div', 'agrid incard live-grid');
     g.dataset.kind = 'live';
     g.style.setProperty('--cols', homeCols());
     g.onselectstart = e => e.preventDefault();
@@ -5399,12 +5427,6 @@ function renderLive() {
   };
 
   // 直播页三页签: 自定义(可拖拽排序/改名/换图标/隐藏/删除) / 我的关注(只读) / 电视频道(占位); 儿童长辈模式下隐藏关注页签。
-  const emptyLiveTabCard = (title, desc) => {
-    const c = el('div', 'list pcard');
-    c.appendChild(el('div', 'ptitle', title));
-    c.appendChild(el('p', 'pdesc', desc));
-    return c;
-  };
   const liveKidsActive = kidsMode().active;
   const liveTabs = [
     { key: 'custom', title: t('live_custom_h'), icon: 'grid' },
@@ -5412,29 +5434,48 @@ function renderLive() {
     { key: 'tv', title: t('live_tv_h'), icon: 'tv' },
   ];
   if (!liveTabs.some(x => x.key === liveTabFilter)) liveTabFilter = 'custom';
-  const tabBar = el('div', 'gtabs');
-  tabBar.setAttribute('role', 'tablist');
-  for (const tb of liveTabs) {
-    const b = el('button', ''); b.type = 'button';
-    b.dataset.key = tb.key;
-    b.setAttribute('role', 'tab');
-    b.setAttribute('aria-checked', tb.key === liveTabFilter ? 'true' : 'false');
-    b.appendChild(liveTabSvg(tb.icon));
-    if (tb.key === liveTabFilter) b.appendChild(el('span', 'glabel', tb.title));
-    b.onclick = () => {
-      liveTabFilter = tb.key;
-      try { localStorage.setItem('aerial-live-tab', tb.key); } catch (e) {}
-      renderLive();
-    };
-    tabBar.appendChild(b);
-  }
-  box.appendChild(tabBar);
+
+  // 标题行: 左「直播卡片」标题, 右侧三枚页签按钮(选中显图标+名, 未选只图标); 三分支共用, 不再单挂一条灰底胶囊。
+  const buildLiveHead = () => {
+    const head = el('div', 'live-head');
+    head.appendChild(el('div', 'ptitle', t('live_grid_h')));
+    const tabs = el('div', 'tabs');
+    tabs.setAttribute('role', 'tablist');
+    for (const tb of liveTabs) {
+      const b = el('button', 'ltab'); b.type = 'button';
+      b.dataset.key = tb.key;
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-checked', tb.key === liveTabFilter ? 'true' : 'false');
+      b.appendChild(liveTabSvg(tb.icon));
+      if (tb.key === liveTabFilter) b.appendChild(el('span', 'glabel', tb.title));
+      b.onclick = () => {
+        liveTabFilter = tb.key;
+        try { localStorage.setItem('aerial-live-tab', tb.key); } catch (e) {}
+        // 与电视端筛选钮双端同步: 三个组都回写 TV 偏好。
+        if (tb.key === 'custom' || tb.key === 'follow' || tb.key === 'tv') {
+          api('api/setting', { key: 'liveTab', value: tb.key }).catch(() => {});
+        }
+        renderLive();
+      };
+      tabs.appendChild(b);
+    }
+    head.appendChild(tabs);
+    return head;
+  };
+  const emptyLiveTabCard = (desc) => {
+    const c = el('div', 'list pcard');
+    c.appendChild(buildLiveHead());
+    c.appendChild(el('p', 'pdesc', desc));
+    return c;
+  };
 
   if (liveTabFilter === 'custom') {
     if (visibleCustom.length) {
       const { card, g } = buildGroup(t('live_custom_h'), visibleCustom);
-      card.prepend(el('p', 'pdesc', '和电视上的排列一样。按住图标拖到想放的位置；点一下可以改名、换图标、隐藏、配置直播地址等。'));
-      card.prepend(el('div', 'ptitle', t('live_grid_h')));
+      const head = buildLiveHead();
+      card.prepend(head);
+      const pdesc = el('p', 'pdesc', '和电视上的排列一样。按住图标拖到想放的位置；点一下可以改名、换图标、隐藏、配置直播地址等。');
+      card.insertBefore(pdesc, head.nextSibling);
       box.appendChild(card);
       const addBtn = el('button', 'pact soft', '+ 添加直播卡片');
       addBtn.type = 'button'; addBtn.style.marginTop = '10px';
@@ -5459,17 +5500,18 @@ function renderLive() {
         },
         i => liveSheet(visibleCustom[i]), 'live');
     } else {
-      box.appendChild(emptyLiveTabCard(t('live_grid_h'), t('live_custom_empty')));
+      box.appendChild(emptyLiveTabCard(t('live_custom_empty')));
     }
   } else if (liveTabFilter === 'follow') {
     if (visibleFollow.length) {
       const { card, g } = buildGroup(t('live_follow_h'), visibleFollow, i => liveSheet(visibleFollow[i]));
+      card.prepend(buildLiveHead());
       box.appendChild(card);
     } else {
-      box.appendChild(emptyLiveTabCard(t('live_follow_h'), t('live_follow_empty')));
+      box.appendChild(emptyLiveTabCard(t('live_follow_empty')));
     }
   } else {
-    box.appendChild(emptyLiveTabCard(t('live_tv_h'), t('live_tv_empty')));
+    box.appendChild(emptyLiveTabCard(t('live_tv_empty')));
   }
 
   // 已隐藏列表(照主屏幕: 图标+名称+显示按钮); 设过家长密码的要先验一次, 验过才列出来、才放得回去。
@@ -5606,16 +5648,21 @@ function liveSheet(s) {
     }
     body.appendChild(pic);
     // 封面右上角状态角标, 与电视端同一口径: 当前在看=蓝「直播中」, 已开播=绿「已开播」, 未开播=红「未开播」; 未知状态与非 B 站流不标。
+    // 关注房(isFollow)不显示已开播/未开播; 加载中/直播中属交互反馈, 保留。
+    const sheetIsFollow = !!s.isFollow;
     let badge = null;
     const paintBadge = () => {
       if (!badge) return;
       const watching = state && state.readyLiveId === s.id;
       const pend = state && state.pendingLiveId, rdy = state && state.readyLiveId, sw = !!(pend && pend !== rdy);
       const loading = !!state.liveLoading && s.id === (sw ? pend : rdy);
-      const cls = loading ? 'loading' : s.status === 2 ? 'off' : watching ? 'live' : 'onair';
-      const txt = loading ? '加载中' : s.status === 2 ? t('live_off') : watching ? t('live_on') : t('live_onair');
-      badge.className = 'live-badge ' + cls;
-      badge.textContent = txt;
+      let cls = null, txt = '';
+      if (loading) { cls = 'loading'; txt = '加载中'; }
+      else if (watching) { cls = 'live'; txt = t('live_on'); }
+      else if (!sheetIsFollow && s.status === 2) { cls = 'off'; txt = t('live_off'); }
+      else if (!sheetIsFollow) { cls = 'onair'; txt = t('live_onair'); }
+      if (cls) { badge.style.display = ''; badge.className = 'live-badge ' + cls; badge.textContent = txt; }
+      else { badge.style.display = 'none'; }
     };
     if ((state && state.pendingLiveId === s.id) || s.bili !== false) {
       badge = el('span', 'live-badge');
@@ -8335,7 +8382,7 @@ const initialTab = cachedActive === '1' ? 'more' : (startTab === 'more' ? 'home'
 show(initialTab, true, 'startup');
 scrollerEl().addEventListener('scroll', () => { syncHeadScroll(); spyPrefsTab(); clampScroll(); syncPreviewSound(); }, { passive: true });
 syncHeadScroll();
-async function refresh() { try { state = await api('api/state'); stateReachable = true; render(); syncFocusClasses(); loadSaver(); guardLiveTab(); } catch (e) { stateReachable = false; if (state) state.liveStreams = {}; const m = String(e && e.message || e); try { localStorage.setItem('aerial-last-refresh-err', m); } catch (_) {} reportFeDiag('state', m); } }
+async function refresh() { try { state = await api('api/state'); stateReachable = true; syncLiveTab(); render(); syncFocusClasses(); loadSaver(); guardLiveTab(); } catch (e) { stateReachable = false; if (state) state.liveStreams = {}; const m = String(e && e.message || e); try { localStorage.setItem('aerial-last-refresh-err', m); } catch (_) {} reportFeDiag('state', m); } }
 
 // 焦点描边局部跟随: 不整表重建, 直接在现有卡片上挪 .focused 类。
 // 直播网格(.kind=live)对照 focusLiveId; 应用/文件夹网格对照 focusAppKey。

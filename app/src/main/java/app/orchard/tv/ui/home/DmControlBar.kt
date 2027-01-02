@@ -158,9 +158,9 @@ internal fun DmControlBar(
      * 视觉上与仍在背后的控制中心胶囊保持一致, 不被菜单抢焦也不隐藏。
      */
     menuOpen: Boolean = false,
-    // —— 自定义/关注 分组跳转钮(最左) ——
-    /** 当前焦点是否停在关注组: 决定钮图标/标签(自定义=网格, 关注=爱心)。 */
-    jumpCurrentFollow: Boolean = false,
+    // —— 自定义/关注/电视频道 分组筛选钮(最左) ——
+    /** 当前选中组: custom/follow/tv, 决定钮图标/标签。 */
+    liveGroup: String = "custom",
     showSwitch: Boolean = false,
     switchReq: FocusRequester? = null,
     onJumpGroup: () -> Unit = {},
@@ -172,6 +172,7 @@ internal fun DmControlBar(
     val danmakuNoRoomMsg = stringResource(R.string.st_danmaku_no_room)
     val tabCustomMsg = stringResource(R.string.st_live_tab_custom)
     val tabFollowMsg = stringResource(R.string.st_live_tab_follow)
+    val tabTvMsg = stringResource(R.string.st_live_tab_tv)
     var dmPanelOpen by remember { mutableStateOf(false) }
     var showSend by remember { mutableStateOf(false) }
     // 弹幕组当前是否有按钮持焦(任一获得即为 true, 全失焦为 false)。
@@ -334,8 +335,8 @@ internal fun DmControlBar(
                     },
                 ) {
                     DmPill(
-                        glyph = if (jumpCurrentFollow) Glyph.Heart else Glyph.Grid,
-                        label = if (jumpCurrentFollow) tabFollowMsg else tabCustomMsg,
+                        glyph = when (liveGroup) { "follow" -> Glyph.Heart; "tv" -> Glyph.Antenna; else -> Glyph.Grid },
+                        label = when (liveGroup) { "follow" -> tabFollowMsg; "tv" -> tabTvMsg; else -> tabCustomMsg },
                         focusRequester = switchReq ?: FocusRequester.Cancel,
                         left = dmAutoImmersive,
                         right = if (wallpaperSoundVisible) wallpaperSoundReq else rightNeighbor,

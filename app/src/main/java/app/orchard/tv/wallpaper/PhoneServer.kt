@@ -390,6 +390,11 @@ class PhoneServer private constructor(private val context: Context, private val 
                             onMain { AerialSettings.chooseDanmakuBlockWords(words) }
                             true
                         }
+                        "liveTab" -> {
+                            val v = f["value"].orEmpty()
+                            if (v != "custom" && v != "follow" && v != "tv") false
+                            else { onMain { AerialSettings.chooseLiveTab(v) }; true }
+                        }
                         else -> false
                     }
                     json(state().put("saved", known))
@@ -962,6 +967,8 @@ class PhoneServer private constructor(private val context: Context, private val 
             .put("followSources", buildFollowSources())
             // B 站登录态: 手机端直播画质/切换过渡等需登录项据此置灰。
             .put("loggedIn", BiliAccount.loggedIn)
+            // 直播筛选组(custom/follow), 与手机端选项卡双端同步; TV 偏好为权威。
+            .put("liveTab", AerialSettings.liveTab)
             .put("selectedLiveId", context.getSharedPreferences("live_sources", Context.MODE_PRIVATE).getString("selected_id", "preset_0"))
             .put("focusLiveId", HomeViewModel.instance?.focusedLiveId ?: "")
             // 主屏遥控器当前停留的应用/源/文件夹卡片 key; 供手机应用菜单标出焦点卡。
