@@ -965,6 +965,8 @@ class PhoneServer private constructor(private val context: Context, private val 
             .put("liveSources", buildLiveSources())
             // 关注开播列表(只读, 不进自定义源持久化/排序/隐藏); 与自定义源同组下发, 手机端分两段渲染。
             .put("followSources", buildFollowSources())
+            // 关注组首轮头像下载是否结束(含失败): 未结束前手机端关注页先不显示卡片, 等齐再淡入。
+            .put("followAvatarsReady", HomeViewModel.instance?.followAvatarsReady ?: false)
             // B 站登录态: 手机端直播画质/切换过渡等需登录项据此置灰。
             .put("loggedIn", BiliAccount.loggedIn)
             // 直播筛选组(custom/follow), 与手机端选项卡双端同步; TV 偏好为权威。
@@ -1087,9 +1089,9 @@ class PhoneServer private constructor(private val context: Context, private val 
         val arr = JSONArray()
         return try {
             HomeViewModel.instance?.followSources?.forEach { s ->
-                val bili = true
-                val cached = if (bili) LiveQualityOptions.cachedOptions(s.id) else null
-                val fixed = (cached ?: emptyList()).filter { it != LiveQualityOptions.AUTO_QN }
+                // 关注房轮询不解析 accept_qn(未在看时本地缓存恒空), 档位对齐电视端菜单 LiveQualityOptions.options():
+                // 缓存空回退常见档, 否则手机端详情页拿不到候选档、画质卡整块不显示。
+                val fixed = LiveQualityOptions.options(s.id).filter { it != LiveQualityOptions.AUTO_QN }
                 val qns = if (fixed.size >= 2) fixed + LiveQualityOptions.AUTO_QN else fixed
                 val current = AerialSettings.effectiveLiveQn(s.id)
                 val selected = when {

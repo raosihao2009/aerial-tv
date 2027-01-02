@@ -117,14 +117,17 @@ internal fun liveSourceIconResId(source: LiveSource): Int? = when (source.id) {
 
 private fun liveSourceAppEntry(source: LiveSource, ctx: android.content.Context): AppEntry {
     val (top, bottom) = liveColors[source.colorIndex % liveColors.size]
+    // 头像未解码到位那一帧的兜底: 只用渐变占位底, 不叠 Play 三角。
+    // 否则 glyphTile(Play) 会绕过 bitmapTileFromBitmap 的 emptyGlyph 开关, 切换分类后新组卡片先闪播放器图标。
+    val placeholder = TileArtFactory.bitmapTileFromBitmap(ctx, null, top, bottom, null, 0, emptyGlyph = false)
     val resId = liveSourceIconResId(source)
     val art = if (resId != null) {
         val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
         val bmp = android.graphics.BitmapFactory.decodeResource(ctx.resources, resId, opts)
         runCatching { TileArtFactory.bitmapTileFromBitmap(ctx, bmp, top, bottom, null, 0) }.getOrNull()
-            ?: TileArtFactory.glyphTile(top, bottom, Glyph.Play)
+            ?: placeholder
     } else {
-        TileArtFactory.glyphTile(top, bottom, Glyph.Play)
+        placeholder
     }
     return AppEntry(
         packageName = "live_${source.id}",
@@ -187,6 +190,8 @@ fun LiveSourceMenu(
     followSources: List<LiveSource> = emptyList(),
     followLoading: Boolean = false,
     followLoggedIn: Boolean = true,
+    /** 关注组首轮头像下载是否结束(含失败); 未结束前整页卡片先不显示, 等齐再淡入。 */
+    followAvatarsReady: Boolean = false,
     onJumpGroup: () -> Unit = {},
 ) {
     var focusedId by remember { mutableStateOf(currentId) }
@@ -197,21 +202,27 @@ fun LiveSourceMenu(
     var menuPage by remember { mutableStateOf(LiveMenuPage.Main) }
     var bannerMsg by remember { mutableStateOf<String?>(null) }
     // 弹幕常驻区(直播菜单网格屏顶部): 作用于当前预览源; 仅 B 站流显示入口。
-    // 关注组空(未登录/无开播/接口兜底/儿童长辈模式)整段隐藏。
-    val followVisible = !Restricted.active && followLoggedIn && followSources.isNotEmpty()
+    // 关注功能是否可用: 儿童/长辈模式禁用; 未登录保留入口但点击拦截提示(见 jumpGroup)。
+    val followUsable = !Restricted.active && followLoggedIn
+    // 关注组可进入列表: 功能可用且有开播房。
+    val followVisible = followUsable && followSources.isNotEmpty()
     // 全量(自定义+关注)供跨池解析当前在看源/弹幕入口; 展示列表按顶部筛选钮只显当前组。
-    val allSources = buildList { addAll(sources); if (followVisible) addAll(followSources) }
+    val allSources = buildList { addAll(sources); if (followUsable) addAll(followSources) }
     // 顶部筛选钮选中的组: 与手机端选项卡双端同步(custom/follow/tv), 取持久化偏好。
     var activeGroup by remember { mutableStateOf(AerialSettings.liveTab) }
-    // 关注组不可见(儿童长辈/未登录/空)时, 若当前在 follow 则回落 custom; tv 占位组全模式可进。
+    // 外部(手机端/后端)改了偏好后, 当前打开的菜单跟随切换, 不靠下次开菜单才生效。
+    LaunchedEffect(AerialSettings.liveTab) { activeGroup = AerialSettings.liveTab }
+    // 关注组不可用(儿童长辈/未登录/空)时, 若当前在 follow 则回落 custom; tv 占位组全模式可进。
     val effectiveGroup = when {
         activeGroup == "follow" && followVisible -> "follow"
         activeGroup == "tv" -> "tv"
         else -> "custom"
     }
     val showTvEmpty = effectiveGroup == "tv"
+    // 关注组首轮头像直链下载未结束(含失败未判完): 整页先不显示卡片, 等齐再一起淡入; 失败卡纯色槽兜底。
+    val followReady = effectiveGroup != "follow" || followAvatarsReady
     val shownSources = when (effectiveGroup) {
-        "follow" -> followSources
+        "follow" -> if (followReady) followSources else emptyList()
         "tv" -> emptyList()
         else -> sources
     }
@@ -225,6 +236,7 @@ fun LiveSourceMenu(
     var showSend by remember { mutableStateOf(false) }
     // 点击回调是普通 lambda, 不能在里面取 @Composable 字符串资源, 顶层先取好。
     val qualityLockedMsg = stringResource(R.string.st_live_quality_locked)
+    val followNotLoginMsg = stringResource(R.string.st_live_follow_not_login)
     val dmToggleReq = remember { FocusRequester() }
     val dmSettingsReq = remember { FocusRequester() }
     val dmSendReq = remember { FocusRequester() }
@@ -252,17 +264,34 @@ fun LiveSourceMenu(
     // 弹幕浮层/弹窗开启态上报上级: 期间二级菜单不定时自动收起。
     LaunchedEffect(dmPanelOpen) { onDmPanelChange(dmPanelOpen) }
     LaunchedEffect(showSend) { onShowSendChange(showSend) }
+    // 未登录/退出登录/进受限模式: 关注不可用, 立即把筛选偏好落回自定义, 避免重启又掉进关注页。
+    LaunchedEffect(followLoggedIn, Restricted.active) {
+        if (!followUsable && AerialSettings.liveTab == "follow") {
+            AerialSettings.chooseLiveTab("custom")
+        }
+    }
     val requesters = remember { HashMap<String, FocusRequester>() }
     fun requester(id: String) = requesters.getOrPut(id) { FocusRequester() }
-    // 顶部钮是筛选开关: 三态循环 自定义→关注(若可见)→电视频道→自定义; 图标/标签随当前组。
+    // 顶部钮是筛选开关: 三态循环 自定义→关注→电视频道→自定义; 未登录保留关注入口, 点到即拦截提示。
     fun jumpGroup() {
         val order = buildList {
             add("custom")
-            if (followVisible) add("follow")
+            if (!Restricted.active) add("follow")
             add("tv")
         }
         val cur = order.indexOf(effectiveGroup).coerceAtLeast(0)
         val nextGroup = order[(cur + 1) % order.size]
+        // 未登录(入口保留但关注不可用): 拦截提示并回落自定义, 不写 follow 偏好。
+        if (nextGroup == "follow" && !followUsable) {
+            onGlobalToast(followNotLoginMsg)
+            AerialSettings.chooseLiveTab("custom")
+            activeGroup = "custom"
+            sources.firstOrNull()?.let {
+                focusedId = it.id
+                runCatching { requester(it.id).requestFocus() }
+            }
+            return
+        }
         val target = when (nextGroup) {
             "follow" -> followSources.firstOrNull()?.id
             "tv" -> null
@@ -287,7 +316,9 @@ fun LiveSourceMenu(
             menuPage = LiveMenuPage.Main
             lastMenuId = menuForId
         } else if (lastMenuId != null) {
-            val gone = !sources.any { it.id == lastMenuId }
+            // 消失判定要覆盖关注房池(allSources): 关注房不在自定义 sources 里, 若只在 sources 找,
+            // 关闭上下文菜单会被误判成已隐藏, 兜底落到 sources.first(顶部第一张), 焦点跳到顶部。
+            val gone = !allSources.any { it.id == lastMenuId }
             if (gone) {
                 // 被隐藏了: 等一帧让列表更新, 然后聚焦相邻可见源
                 androidx.compose.runtime.withFrameNanos { }
@@ -448,11 +479,12 @@ fun LiveSourceMenu(
                 onStartOnPillDone()
             }
             !openDone -> {
-                // 正常打开菜单: 一律落在当前直播卡片上。
-                focusedId = currentId
+                // 正常打开菜单: 落在当前直播卡片; 它不在本组(跨组/未开播)时回退本组首项, 别把焦点请求打到空 requester 上。
+                val startTarget = shownSources.find { it.id == currentId } ?: shownSources.firstOrNull()
+                focusedId = startTarget?.id ?: currentId
                 justOpened = true
                 repeat(2) { androidx.compose.runtime.withFrameNanos { } }
-                runCatching { requester(currentId).requestFocus() }
+                startTarget?.let { runCatching { requester(it.id).requestFocus() } }
                 showing = true
                 snapshotFlow { alpha }.first { it >= 0.99f }
                 justOpened = false
@@ -1002,10 +1034,12 @@ fun LiveSourceMenu(
                 dmSend = dmSendReq,
                 dmAutoImmersive = dmAutoImmersiveReq,
                 liveGroup = effectiveGroup,
-                showSwitch = followVisible,
+                showSwitch = !Restricted.active,
                 switchReq = menuSwitchReq,
                 onJumpGroup = { jumpGroup() },
-                downTo = requester(focusedId),
+                // 下行回当前持焦卡; 持焦卡不在本组(跨组/初始)时回退首项, 别让按钮 DOWN 打到空 requester。
+                downTo = shownSources.find { it.id == focusedId }?.let { requester(it.id) }
+                    ?: shownSources.firstOrNull()?.let { requester(it.id) },
                 rightNeighbor = pillFocus,
                 barAlpha = alpha,
                 returningToPill = returnToPill,
@@ -1038,8 +1072,8 @@ fun LiveSourceMenu(
                         .focusProperties {
                             up = FocusRequester.Cancel
                             right = FocusRequester.Cancel
-                            // 二级有跳转钮时控制中心左邻指跳转钮, 无跳转钮(关注组隐藏)才回落自动沉浸, 不再跳过跳转钮直达自动沉浸。
-                            left = if (followVisible) menuSwitchReq else dmAutoImmersiveReq
+                            // 二级有跳转钮时控制中心左邻指跳转钮, 无跳转钮(受限模式隐藏)才回落自动沉浸。
+                            left = if (!Restricted.active) menuSwitchReq else dmAutoImmersiveReq
                             down = requester(focusedId)
                         },
                 )

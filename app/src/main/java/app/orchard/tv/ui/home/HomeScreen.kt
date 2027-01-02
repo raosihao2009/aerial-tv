@@ -1943,6 +1943,7 @@ fun HomeScreen(
             followSources = vm.followSources,
             followLoading = vm.followLoading,
             followLoggedIn = vm.followLoggedIn,
+            followAvatarsReady = vm.followAvatarsReady,
             onJumpGroup = {},
             onHomeLocked = { vm.noteHomeLocked() },
             network = { vm.network },

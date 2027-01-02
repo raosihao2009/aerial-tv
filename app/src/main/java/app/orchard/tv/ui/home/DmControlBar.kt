@@ -335,7 +335,7 @@ internal fun DmControlBar(
                     },
                 ) {
                     DmPill(
-                        glyph = when (liveGroup) { "follow" -> Glyph.Heart; "tv" -> Glyph.Antenna; else -> Glyph.Grid },
+                        glyph = when (liveGroup) { "follow" -> Glyph.Folder; "tv" -> Glyph.Hdmi; else -> Glyph.Grid },
                         label = when (liveGroup) { "follow" -> tabFollowMsg; "tv" -> tabTvMsg; else -> tabCustomMsg },
                         focusRequester = switchReq ?: FocusRequester.Cancel,
                         left = dmAutoImmersive,

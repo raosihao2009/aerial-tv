@@ -331,6 +331,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** 关注列表映射出的只读源(不进 custom_list/隐藏/排序), 仅供预览查找与菜单渲染。 */
     var followSources by mutableStateOf<List<LiveSource>>(emptyList()); private set
     var followLoading by mutableStateOf(false); private set
+    /** 关注组首轮头像直链下载已结束(含失败): 此前整页卡片先不显示, 等齐再一起淡入; 失败卡纯色槽兜底。 */
+    var followAvatarsReady by mutableStateOf(false); private set
     /** 已登录 B 站账号(关注列表依赖登录态)。 */
     val followLoggedIn: Boolean get() = BiliAccount.loggedIn
     /** 关注组是否对外可见: 儿童/长辈模式、未登录、接口兜底空列表时整段隐藏。 */
@@ -376,7 +378,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             snapshotFlow { Pair(followLoggedIn, Restricted.active) }.collect { (loggedIn, restricted) ->
                 if (!loggedIn || restricted) {
-                    withContext(Dispatchers.Main) { followSources = emptyList(); followLoading = false }
+                    withContext(Dispatchers.Main) { followSources = emptyList(); followLoading = false; followAvatarsReady = false }
                     return@collect
                 }
                 while (true) {
@@ -611,14 +613,16 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshFollowSources(silent: Boolean = false) {
         if (!followLoggedIn || Restricted.active) {
             followSources = emptyList(); followLoading = false
+            followAvatarsReady = false
             return
         }
-        if (!silent) followLoading = true
+        // 首轮(非 silent)整页等齐头像: 下载结束前卡片先不显示; 静默轮询不重锁, 逐路补图即可。
+        if (!silent) { followLoading = true; followAvatarsReady = false }
         viewModelScope.launch(Dispatchers.IO) {
             // 失败(网络/接口异常)不判成"无开播": 保留现状不回退, 避免按钮点一下就被甩回自定义。
             val rooms = runCatching { BiliLiveApi.followLiveList() }.getOrNull()
             if (rooms == null) {
-                withContext(Dispatchers.Main) { followLoading = false }
+                withContext(Dispatchers.Main) { followLoading = false; followAvatarsReady = true }
                 return@launch
             }
             // 先把名单铺上去(头像/封面暂缺), 列表立即可选; 图到了再逐路刷新。
@@ -654,6 +658,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     }.awaitAll()
                 }
             }
+            // 头像下载协程全部结束(含各路失败)后放行: 整组一起淡入, 失败卡纯色槽兜底。
+            withContext(Dispatchers.Main) { followAvatarsReady = true }
         }
     }
 

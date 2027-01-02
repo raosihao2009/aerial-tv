@@ -263,10 +263,9 @@ object TileArtFactory {
                 drawBitmap(bmp, null, android.graphics.Rect((W - dw) / 2, (H - dh) / 2, (W + dw) / 2, (H + dh) / 2),
                     Paint(Paint.FILTER_BITMAP_FLAG))
             } else {
-                // 无图时画渐变背景
-                val shader = android.graphics.LinearGradient(0f, 0f, 0f, H.toFloat(), top, bottom, android.graphics.Shader.TileMode.CLAMP)
-                drawRect(android.graphics.Rect(0, 0, W, H), Paint().apply { setShader(shader) })
-                // emptyGlyph=false: 头像还在下载, 只留渐变占位底, 不画播放三角, 避免闪现播放器图标。
+                // 无图兜底: 纯色槽(无渐变、无三角)。下载中由菜单整页门控隐藏, 走到这里即下载失败/无图。
+                drawColor(top)
+                // emptyGlyph=false: 头像还在下载, 只留纯色槽, 不画播放三角, 避免闪现播放器图标。
                 if (emptyGlyph) {
                     // 画白色播放三角
                     val g = W * 0.3f
