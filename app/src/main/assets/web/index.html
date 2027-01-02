@@ -699,7 +699,7 @@
     background: var(--card); color: var(--tint); display: flex; align-items: center; justify-content: center; }
   .live-stage .dm-emote-switch:active { background: var(--fill); }
   .live-stage .dm-emote-switch span { font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; }
-  /* 弹幕设置弹层: 每项一张气泡卡, 标题在上、滑块在下(左图标/中滑块/右参数); 静态弹幕用个性化分段按钮。 */
+  /* 弹幕设置弹层: 每项一张气泡卡, 标题在上、滑块在下(左图标/中滑块/右参数); 固定弹幕用个性化分段按钮。 */
   /* 弹窗高度/卡缝/标题留白对齐儿童长辈弹窗: 矮一档(24vh), 卡片间 margin-top 10px, 标题 head 上留白 8px。 */
   .sheet.dm-sheet { max-height: calc(100% - 24vh); padding-top: 0; }
   .sheet.dm-sheet .grab { margin-top: 8px; }
@@ -1125,7 +1125,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1718;
+const PAGE_VER = 1719;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2294,8 +2294,8 @@ const EXTRA = {
         g_builtin_more: "更多",
         backup_h: "备份与恢复", backup_export: "导出备份", backup_import: "导入备份",
         pin_back: "删除",
-        pin_digits: "4 位数字", pin_arrows: "4 个方向键", pin_digits_hint: "输入 4 位数字。",
-        pin_arrows_hint: "依次按 4 下方向键。", pin_verify_title: "输入家长密码", pin_wrong: "密码不对，请重试",
+        pin_digits: "4 位数字", pin_arrows: "4 个方向键", pin_digits_hint: "输入 4 位数字",
+        pin_arrows_hint: "依次按 4 下方向键", pin_verify_title: "输入家长密码", pin_wrong: "密码不对，请重试",
         custom: "自定义", custom_min: "自定义分钟", custom_time: "自定义时间", must_keep: "必选",
         time_hour: "时", time_minute: "分",
         kids_title: "儿童与长辈模式",
@@ -2336,8 +2336,8 @@ const EXTRA = {
         g_builtin_more: "More",
         backup_h: "Backup & restore", backup_export: "Export backup", backup_import: "Import backup",
         pin_back: "Delete",
-        pin_digits: "4 digits", pin_arrows: "4 arrow keys", pin_digits_hint: "Type the 4 digits.",
-        pin_arrows_hint: "Press four arrows in order.", pin_verify_title: "Enter the parental PIN", pin_wrong: "Wrong PIN — try again.",
+        pin_digits: "4 digits", pin_arrows: "4 arrow keys", pin_digits_hint: "Type the 4 digits",
+        pin_arrows_hint: "Press four arrows in order", pin_verify_title: "Enter the parental PIN", pin_wrong: "Wrong PIN — try again",
         custom: "Custom", custom_min: "Custom minutes", custom_time: "Custom time", must_keep: "Required",
         time_hour: "Hour", time_minute: "Minute",
         kids_title: "Kids & Elders Mode",
@@ -2378,8 +2378,8 @@ const EXTRA = {
         g_builtin_more: "Ещё",
         backup_h: "Резервная копия", backup_export: "Экспорт копии", backup_import: "Импорт копии",
         pin_back: "Удалить",
-        pin_digits: "4 цифры", pin_arrows: "4 стрелки", pin_digits_hint: "Введите 4 цифры.",
-        pin_arrows_hint: "Нажмите четыре стрелки по порядку.", pin_verify_title: "Введите родительский PIN", pin_wrong: "PIN неверный — попробуйте снова.",
+        pin_digits: "4 цифры", pin_arrows: "4 стрелки", pin_digits_hint: "Введите 4 цифры",
+        pin_arrows_hint: "Нажмите четыре стрелки по порядку", pin_verify_title: "Введите родительский PIN", pin_wrong: "PIN неверный — попробуйте снова",
         custom: "Вручную", custom_min: "Свои минуты", custom_time: "Своё время", must_keep: "Обязательно",
         kids_row_off: "Выключено · Настройки", kids_row_kids: "Детский режим · Настройки", kids_row_elders: "Режим для старших · Настройки",
         mute: "Без звука", unmute: "Включить звук", unit_min: "мин", kids_open: "Открыть настройки",
@@ -2401,8 +2401,8 @@ const EXTRA = {
         g_builtin_more: "Ще",
         backup_h: "Резервна копія", backup_export: "Експорт копії", backup_import: "Імпорт копії",
         pin_back: "Видалити",
-        pin_digits: "4 цифри", pin_arrows: "4 стрілки", pin_digits_hint: "Введіть 4 цифри.",
-        pin_arrows_hint: "Натисніть чотири стрілки по черзі.", pin_verify_title: "Введіть батьківський PIN", pin_wrong: "PIN неправильний — спробуйте ще раз.",
+        pin_digits: "4 цифри", pin_arrows: "4 стрілки", pin_digits_hint: "Введіть 4 цифри",
+        pin_arrows_hint: "Натисніть чотири стрілки по черзі", pin_verify_title: "Введіть батьківський PIN", pin_wrong: "PIN неправильний — спробуйте ще раз",
         custom: "Вручну", custom_min: "Свої хвилини", custom_time: "Свій час", must_keep: "Обов’язково",
         kids_row_off: "Вимкнено · Налаштування", kids_row_kids: "Дитячий режим · Налаштування", kids_row_elders: "Режим для старших · Налаштування",
         mute: "Без звуку", unmute: "Увімкнути звук", unit_min: "хв", kids_open: "Відкрити налаштування",
@@ -2424,8 +2424,8 @@ const EXTRA = {
         g_builtin_more: "Тағы",
         backup_h: "Сақтық көшірме", backup_export: "Көшірмені шығару", backup_import: "Көшірмені қалпына келтіру",
         pin_back: "Жою",
-        pin_digits: "4 сан", pin_arrows: "4 бағыттағы перне", pin_digits_hint: "4 санды енгізіңіз.",
-        pin_arrows_hint: "Төрт бағыт пернесін ретімен басыңыз.", pin_verify_title: "Ата-ана PIN-ін енгізіңіз", pin_wrong: "PIN дұрыс емес — қайталап көріңіз.",
+        pin_digits: "4 сан", pin_arrows: "4 бағыттағы перне", pin_digits_hint: "4 санды енгізіңіз",
+        pin_arrows_hint: "Төрт бағыт пернесін ретімен басыңыз", pin_verify_title: "Ата-ана PIN-ін енгізіңіз", pin_wrong: "PIN дұрыс емес — қайталап көріңіз",
         custom: "Өзіңіз", custom_min: "Өзіңіз минут", custom_time: "Өз уақыты", must_keep: "Міндетті",
         kids_row_off: "Өшірулі · Параметрлер", kids_row_kids: "Балалар режимі · Параметрлер", kids_row_elders: "Қариялар режимі · Параметрлер",
         mute: "Дыбысты өшіру", unmute: "Дыбысты қосу", unit_min: "мин", kids_open: "Параметрлерді ашу",
@@ -2503,7 +2503,7 @@ Object.assign(EXTRA.zh, {
   dm_area: '显示区域',
   dm_opacity: '不透明度',
   dm_font: '字体大小',
-  dm_static: '静态弹幕',
+  dm_static: '固定弹幕',
   dm_speed: '弹幕速度',
   dm_s1: '极慢', dm_s2: '较慢', dm_s3: '适中', dm_s4: '较快', dm_s5: '极快',
   danmaku_placeholder: '发一条弹幕…',
@@ -2592,7 +2592,7 @@ Object.assign(EXTRA.en, {
   dm_area: 'Area',
   dm_opacity: 'Opacity',
   dm_font: 'Font size',
-  dm_static: 'Static danmaku',
+  dm_static: 'Fixed danmaku',
   dm_speed: 'Speed',
   dm_s1: 'Very slow', dm_s2: 'Slow', dm_s3: 'Normal', dm_s4: 'Fast', dm_s5: 'Very fast',
   danmaku_placeholder: 'Say something…',
@@ -3504,7 +3504,7 @@ function dmFlushPendingSettings() {
     if (p) { clearTimeout(p.timer); dmPending[k] = null; p.send(); }
   }
 }
-/* 弹幕设置弹层: 每项一张气泡卡(标题在上、滑块在下, 左图标/中滑块/右参数), 静态弹幕用个性化分段按钮, 口径对齐电视端。 */
+/* 弹幕设置弹层: 每项一张气泡卡(标题在上、滑块在下, 左图标/中滑块/右参数), 固定弹幕用个性化分段按钮, 口径对齐电视端。 */
 function openDmSettings() {
   openSheet(body => {
     const head = el('div', 'dm-head');
@@ -3565,7 +3565,7 @@ function openDmSettings() {
     sliderCard(icons.opacity, t('dm_opacity'), 20, 100, 1, dmPrefInt('danmakuOpacity', 80), v => v + '%', v => dmPostSetting('danmakuOpacity', String(v)));
     sliderCard(icons.font, t('dm_font'), 50, 200, 1, dmPrefInt('danmakuFont', 100), v => v + '%', v => dmPostSetting('danmakuFont', String(v)));
     sliderCard(icons.speed, t('dm_speed'), 1, 5, 1, dmPrefInt('danmakuSpeed', 3), v => speedNames[v - 1], v => dmPostSetting('danmakuSpeed', String(v)), 5);
-    // 静态弹幕: 顶部可见 / 底部可见, 个性化分段按钮样式。
+    // 固定弹幕: 顶部可见 / 底部可见, 个性化分段按钮样式。
     const staticCard = el('div', 'list pcard');
     const sHead = el('div', 'item phead');
     const sTxt = el('span', 'txt');

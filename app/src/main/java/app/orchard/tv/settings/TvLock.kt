@@ -1,6 +1,8 @@
 package app.orchard.tv.settings
 
 import android.content.Context
+import app.orchard.tv.MainActivity
+import app.orchard.tv.guard.HomeGuardService
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -31,5 +33,12 @@ object TvLock {
     fun set(on: Boolean) {
         locked = on
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("locked", on) }
+        if (on) bringBackToHome()
+    }
+
+    /** 锁定瞬间若 Aerial 不在前台(第三方应用/信号源/原厂桌面), 先把桌面拉回前台再盖遮罩; 守护未跑时直接起桌面。 */
+    private fun bringBackToHome() {
+        if (HomeGuardService.bringAerialBack()) return
+        runCatching { app.startActivity(MainActivity.bringBackIntent(app)) }
     }
 }

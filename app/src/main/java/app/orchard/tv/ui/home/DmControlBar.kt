@@ -537,7 +537,7 @@ internal fun DmControlBar(
                     },
                     onClick = {},
                 )
-                DmSectionTitle("静态弹幕")
+                DmSectionTitle("固定弹幕")
                 DanmakuBlockGrid(reqBlock, reqSpeed)
             }
         }
@@ -575,9 +575,9 @@ internal fun DmControlBar(
                             true
                         } else false
                     }
-                    // 顶部间距: 三角尖朝上占了顶部 tailHeight 一段(画在 top padding 带上),
-                    // 首行还要在气泡矩形体内再留一段内边距, 否则焦点高亮顶边贴着矩形顶; 上下留白对称, 行与行之间留呼吸距。
-                    .padding(start = 8.dp, end = 8.dp, top = 20.dp, bottom = 12.dp)
+                    // 间距对齐弹幕设置面板: 主体内边距 14dp + 末行持焦放大呼吸 6dp, 底边距弹窗 20dp。
+                    // 顶部三角尖朝上占 tailHeight 一段(画在 top padding 带上), 首行在矩形体内再留 20dp, 与底部对称。
+                    .padding(start = 8.dp, end = 8.dp, top = 32.dp, bottom = 20.dp)
                     .focusProperties {
                         canFocus = false
                         up = FocusRequester.Cancel
@@ -641,7 +641,7 @@ internal fun DmControlBar(
 }
 
 /**
- * 静态弹幕可见性多选: 「顶部可见」「底部可见」两路独立开关, 可都选 / 选一个 / 都不选。
+ * 固定弹幕可见性多选: 「顶部可见」「底部可见」两路独立开关, 可都选 / 选一个 / 都不选。
  * 底层存的仍是屏蔽位(是否屏蔽该路): 勾选=可见=对应屏蔽位取反; 不勾选=屏蔽该路。
  */
 @Composable

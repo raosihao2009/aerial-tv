@@ -2014,9 +2014,10 @@ class HomeGuardService : AccessibilityService() {
             }
         }
         // Kids and Elders mode: an app not chosen for it (or any, once locked) goes straight back
-        // to Home. The stock launcher's home activity and input switches are left to the rest below.
+        // to Home. The TV lock keeps every app off the screen too. The stock launcher's home
+        // activity and input switches are left to the rest below.
         if (isActivity(pkg, cls) && pkg !in SOURCE_SWITCHERS && stockHomes[pkg]?.contains(cls) != true && KidsWatch.keepsAway(this, pkg)) {
-            Log.i(TAG, "$pkg kept away by Kids mode; bringing Aerial back")
+            Log.i(TAG, "$pkg kept away by Kids/TV lock; bringing Aerial back")
             KidsWatch.noteKeptAway(this, pkg)
             goHome()
             return

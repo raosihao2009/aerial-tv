@@ -21,6 +21,7 @@ import app.orchard.tv.dream.AerialDream
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.KidsLock
 import app.orchard.tv.settings.Restricted
+import app.orchard.tv.settings.TvLock
 import app.orchard.tv.system.DiagLog
 import app.orchard.tv.system.SystemProbe
 
@@ -168,9 +169,11 @@ object KidsWatch {
      * Dialogs, keyboards, permission prompts and the system's own windows go through.
      */
     fun keepsAway(ctx: Context, pkg: String): Boolean {
-        if (!Restricted.active || pkg == ctx.packageName) return false
+        if (pkg == ctx.packageName) return false
+        // 电视锁定: 除 Aerial 自身外, 任何前台应用/信号源都顶回桌面(对齐儿童限时锁)。
+        if (TvLock.locked) return true
+        if (!Restricted.active || pkg == keyboard(ctx)) return false
         if (Restricted.lock == null && (!Restricted.blockOthers || pkg in Restricted.allowedPackages)) return false
-        if (pkg == keyboard(ctx)) return false
         return pkg in Restricted.sourcePlayers || SystemProbe.isSettingsApp(ctx, pkg) || appCache.getOrPut(pkg) {
             val pm = ctx.packageManager
             runCatching { pm.getLeanbackLaunchIntentForPackage(pkg) != null || pm.getLaunchIntentForPackage(pkg) != null }.getOrDefault(false)
