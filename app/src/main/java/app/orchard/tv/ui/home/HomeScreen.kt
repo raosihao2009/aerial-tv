@@ -2147,6 +2147,10 @@ fun HomeScreen(
 
         // 家长电视锁定遮罩压在儿童锁屏之上; 进入锁定时清掉浮层, 焦点归遮罩。
         LaunchedEffect(tvLocked) { if (tvLocked) vm.overlay = Overlay.None }
+        // 进入儿童/长辈模式或家长锁定时, 自动退出当前直播预览(焦点迁出直播卡, 预览播放器随之退出); 解除后不自动恢复直播。
+        LaunchedEffect(Restricted.active, tvLocked) {
+            if (Restricted.active || tvLocked) vm.requestLeaveLiveFocus()
+        }
         TvLockScreen(locked = tvLocked)
 
         val pin = overlay as? Overlay.Pin

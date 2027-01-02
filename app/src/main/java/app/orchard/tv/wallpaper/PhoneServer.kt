@@ -260,7 +260,9 @@ class PhoneServer private constructor(private val context: Context, private val 
                         onMain { TvLock.set(true) }
                         json(state().put("saved", true).put("tvLocked", true))
                     } else {
-                        val ok = !AerialSettings.pinSet || pinOk(form(session)["pin"])
+                        val typedPin = form(session)["pin"]
+                        val ok = !AerialSettings.pinSet || pinOk(typedPin)
+                        DiagLog.i("电视锁定解除: pin空=${typedPin.isNullOrEmpty()} len=${typedPin?.length ?: 0} match=${AerialSettings.pinMatches(typedPin ?: "")} misses=$pinMisses rest=${SystemClock.elapsedRealtime() < pinRestUntil} ok=$ok")
                         if (ok) onMain { TvLock.set(false) }
                         json(state().put("saved", ok).put("pinRight", ok).put("tvLocked", false))
                     }

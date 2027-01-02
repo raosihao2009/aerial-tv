@@ -713,10 +713,10 @@ private fun BlockChip(
                 .height(40.dp)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         ) {
-            if (selected) GlyphIcon(Glyph.Check, fg, 16.dp)
             BasicText(label, style = Type.Callout.copy(color = fg))
+            if (selected) GlyphIcon(Glyph.Check, fg, 16.dp)
         }
     }
 }

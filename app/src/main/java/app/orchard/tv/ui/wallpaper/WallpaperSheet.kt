@@ -1496,8 +1496,8 @@ internal fun ChipButton(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             icon?.let { GlyphIcon(it, fg, 13.dp) }
-            if (check && on) GlyphIcon(Glyph.Check, fg, 12.dp)
             BasicText(label, style = Type.Body.copy(color = fg), maxLines = 1)
+            if (check && on) GlyphIcon(Glyph.Check, fg, 12.dp)
             if (chevron) GlyphIcon(Glyph.ChevronRight, fg, 13.dp)
         }
     }

@@ -114,7 +114,7 @@ fun MenuRow(
     dot: Color? = null,
     /** 首行拦截 UP: 菜单内其余行 UP 照常回到上一项, 仅首行 UP 越界不逸出到上层卡片/顶部按钮。 */
     upBlocked: Boolean = false,
-    /** 选中态: 常驻高亮底色 + 文字加粗, 不再画勾选图标。 */
+    /** 选中态: 高亮底色 + 文字加粗, 最右端打勾; 左侧原图标保留不被勾选覆盖。 */
     selected: Boolean = false,
 ) {
     val rowModifier = modifier
@@ -153,6 +153,7 @@ fun MenuRow(
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp),
                 )
             }
+            if (selected) GlyphIcon(Glyph.Check, fg, 16.dp)
         }
     }
 }

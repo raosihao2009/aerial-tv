@@ -865,7 +865,7 @@ private fun InputSettingsPage(vm: HomeViewModel, takeFocus: Boolean) {
     }
 }
 
-/** A row in a list of choices: the chosen one carries a highlighted background and bold text. */
+/** A row in a list of choices: the chosen one carries a highlighted background, bold text and a check at the right end. */
 @Composable
 private fun ChoiceRow(text: String, selected: Boolean, focusRequester: FocusRequester?, onClick: () -> Unit) {
     Pressable(onClick = onClick, focusRequester = focusRequester, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth()) { state ->
@@ -880,6 +880,7 @@ private fun ChoiceRow(text: String, selected: Boolean, focusRequester: FocusRequ
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BasicText(text, style = Type.Body.copy(color = fg, fontWeight = weight), modifier = Modifier.weight(1f))
+            if (selected) GlyphIcon(Glyph.Check, fg, 16.dp)
         }
     }
 }

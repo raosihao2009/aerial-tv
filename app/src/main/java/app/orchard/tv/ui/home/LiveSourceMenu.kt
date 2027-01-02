@@ -991,7 +991,7 @@ fun LiveSourceMenu(
                             // 未登录: 不给调整画质, 直接提示; 未开播的房(B 站客户端同样不给画质选项):
                             // 入口保留, 点进去只提示不换档。
                             MenuRow(
-                                Glyph.Hdmi,
+                                Glyph.Speed,
                                 "直播画质",
                                 {
                                     when {
@@ -1013,6 +1013,7 @@ fun LiveSourceMenu(
                     } else {
                         displayOptions.forEachIndexed { index, qn ->
                             MenuRow(
+                                glyph = Glyph.Speed,
                                 text = qualityLabel(qn),
                                 onClick = {
                                     onPickQuality(source.id, qn)
