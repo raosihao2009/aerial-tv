@@ -55,6 +55,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.lifecycleScope
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.apps.BiliAccount
+import app.orchard.tv.apps.LiveArtCache
 import app.orchard.tv.apps.CustomIcons
 import app.orchard.tv.apps.IconLibrary
 import app.orchard.tv.apps.AppNames
@@ -80,6 +81,7 @@ import app.orchard.tv.ui.theme.canvasDensity
 import app.orchard.tv.ui.components.UhdCanvas
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.Restricted
+import app.orchard.tv.settings.TvLock
 import app.orchard.tv.guard.KidsWatch
 import app.orchard.tv.apps.SOURCE_KEY_PREFIX
 import app.orchard.tv.wallpaper.PhoneServer
@@ -355,6 +357,7 @@ class MainActivity : ComponentActivity() {
         AerialSettings.init(this)
         BiliAccount.init(this)
         Restricted.init(this)
+        TvLock.init(this)
         KidsWatch.start(this)
         // After the settings: the artwork's size follows the number of apps a row.
         TileArtFactory.useCanvasDensity(canvasDensity(resources.displayMetrics) * uhd)
@@ -522,6 +525,7 @@ class MainActivity : ComponentActivity() {
         DiagLog.i("内存回收, level $level")
         Wallpapers.trimMemory()
         TileFaces.trimMemory()
+        LiveArtCache.trimMemory()
     }
 
     override fun onDestroy() {

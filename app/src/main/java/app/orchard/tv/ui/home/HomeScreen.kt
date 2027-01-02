@@ -92,6 +92,7 @@ import app.orchard.tv.LiveSource
 import app.orchard.tv.R
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.Restricted
+import app.orchard.tv.settings.TvLock
 import app.orchard.tv.guard.KidsWatch
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.apps.LIVE_KEY_PREFIX
@@ -415,11 +416,14 @@ fun HomeScreen(
     }
     // Kids mode's lock covers Home: nothing under it takes focus.
     val kidsLock = if (Restricted.active) Restricted.lock else null
+    // 家长电视锁定: 与儿童锁屏独立, 但同样把桌面拦下, 遮罩压在所有 UI 之上。
+    val tvLocked = TvLock.locked
+    val homeBlocked = kidsLock != null || tvLocked
     // 浮层关掉的这一两帧: 网格里只让"要回去的那张卡"可聚焦。Compose 在面板节点被移除的同
     // 一帧会重新做一次焦点搜索, 落到第一个可聚焦节点(0 号卡)并当场画成选中; 我们事后请求
     // 至少要晚一帧(本机一帧 61–84ms), 那一帧已经画出去了。把其它卡片按住, 焦点搜索就只剩
     // 一个目标, 零延迟、也不用再补请求。
-    val restoreHold = overlay == Overlay.None && restoringFocus && kidsLock == null
+    val restoreHold = overlay == Overlay.None && restoringFocus && !homeBlocked
     // 当前停留卡本身属于直播预览: 归还就回这张 —— 第一排并排多个直播预览应用时, 不再总落第一个;
     // 当前不是直播卡(焦点已被浮层/按钮接管)时回退到第一个直播包。
     val currentLiveIdx = if (focusedIndex in apps.indices &&
@@ -438,7 +442,7 @@ fun HomeScreen(
         focusedPkg in AerialSettings.liveAppPackages -> apps.getOrNull(focusedIndex)?.key
         else -> null
     }
-    val gridEnabled = overlay == Overlay.None && kidsLock == null && !restoreHold
+    val gridEnabled = overlay == Overlay.None && !homeBlocked && !restoreHold
 
 // ===== 直播预览和UI隐藏状态 =====
     // liveReady/liveStatusTick 用 State 持有者暴露，而不是 by 委托：
@@ -456,6 +460,8 @@ fun HomeScreen(
     var dmPanelOpen by remember { mutableStateOf(false) }
     // 发弹幕弹窗是否开着: 同样不定时关闭二级菜单。
     var dmSendOpen by remember { mutableStateOf(false) }
+    // 分组选择三角窗是否开着: 与弹幕设置浮层同级, 开着期间不定时自动沉浸/收起。
+    var switchMenuOpen by remember { mutableStateOf(false) }
     var liveMoving by remember { mutableStateOf(false) }
     // ccFromLiveMenu 已移到 ViewModel
     val liveStatusTickState = remember { mutableStateOf(0) }
@@ -506,15 +512,15 @@ fun HomeScreen(
     // 卡片上下文菜单 / 文件夹: 从卡片上打开的二级小菜单, 背后顶部条仍按菜单前的状态保留可见
     // (控制中心胶囊本来就没隐), 弹幕组 / 壁纸声音不再被 overlay 布尔一并藏掉; 只是不可聚焦。
     val cardMenuOpen = overlay is Overlay.AppMenu || overlay is Overlay.Folder
-    val pillVisible = kidsLock == null && focusedRow < pillRowLimit &&
+    val pillVisible = !homeBlocked && focusedRow < pillRowLimit &&
         !(channelPreviewVisible && vm.uiHidden && focusedPkg in AerialSettings.liveAppPackages)
     val homeDmSource = remember(vm.liveSources, vm.followSources, vm.pendingLiveSourceId, vm.currentLiveSourceId) {
         vm.resolveSource(vm.pendingLiveSourceId ?: vm.currentLiveSourceId)
     }
     // 壁纸声音按钮: 仅纯壁纸桌面显示; 屏保、直播预览(聚焦直播卡起流全程)、任一浮层(个性化及其子页)
     // 一律隐藏。显隐口径与控制中心胶囊(pillVisible)对齐: 翻到第二排/沉浸隐藏/预览压盖时两者一起淡出。
-    val wallpaperSoundVisible = kidsLock == null && (overlay == Overlay.None || cardMenuOpen) && !vm.screensaverVisible && !channelPreviewVisible && Wallpapers.moves() && pillVisible
-    val dmVisible = kidsLock == null && (overlay == Overlay.None || cardMenuOpen) && channelPreviewVisible &&
+    val wallpaperSoundVisible = !homeBlocked && (overlay == Overlay.None || cardMenuOpen) && !vm.screensaverVisible && !channelPreviewVisible && Wallpapers.moves() && pillVisible
+    val dmVisible = !homeBlocked && (overlay == Overlay.None || cardMenuOpen) && channelPreviewVisible &&
         focusedPkg in AerialSettings.liveAppPackages && focusedRow == 0 && !vm.uiHidden
     // 顶部条首个焦点: 按可见性取最左按钮 —— B站直播卡落最左弹幕开关; 纯壁纸态落壁纸声音胶囊;
     // 其余(非B站/浮层/沉浸隐藏)兜底控制中心胶囊。任何场景首次/归还到顶部条都不直接落最右胶囊。
@@ -633,6 +639,7 @@ fun HomeScreen(
         liveMenuOpen = liveMenuOpen,
         dmPanelOpen = dmPanelOpen,
         dmSendOpen = dmSendOpen,
+        switchMenuOpen = switchMenuOpen,
         liveMoving = liveMoving,
         liveReadyState = liveReadyState,
         vm = vm,
@@ -1042,7 +1049,7 @@ fun HomeScreen(
         }
     }
 
-    BackHandler(enabled = overlay == Overlay.None && moving == null && !vm.uiHidden && !dmPanelOpen && !dmSendOpen) {
+    BackHandler(enabled = overlay == Overlay.None && moving == null && !vm.uiHidden && !dmPanelOpen && !switchMenuOpen && !dmSendOpen) {
         // tvOS: Back from inside the grid returns to the top row; Back on the top row starts the
         // screensaver. A grid scrolled by touch counts as being inside it.
         val scrolled = dragged && scroll.value > 1f
@@ -1053,7 +1060,7 @@ fun HomeScreen(
     }
 
     // ===== 手动快速隐藏UI：10秒内按返回键立刻藏 =====
-    BackHandler(enabled = channelPreviewVisible && focusedPkg in AerialSettings.liveAppPackages && !vm.uiHidden && overlay == Overlay.None && moving == null && !dmPanelOpen && !dmSendOpen) {
+    BackHandler(enabled = channelPreviewVisible && focusedPkg in AerialSettings.liveAppPackages && !vm.uiHidden && overlay == Overlay.None && moving == null && !dmPanelOpen && !switchMenuOpen && !dmSendOpen) {
         // 退场前焦点在顶部条(胶囊/弹幕)还是卡片, 决定退场段卡片要不要禁用挡重搜。
         retireFromBar = pillFocused || dmFocused
         vm.uiHidden = true
@@ -1071,7 +1078,7 @@ fun HomeScreen(
         vm.uiHidden = true // 关闭二级菜单后保持UI隐藏
     }
 
-    BackHandler(enabled = channelPreviewVisible && vm.uiHidden && overlay == Overlay.None && focusedPkg in AerialSettings.liveAppPackages && !dmPanelOpen && !dmSendOpen) {
+    BackHandler(enabled = channelPreviewVisible && vm.uiHidden && overlay == Overlay.None && focusedPkg in AerialSettings.liveAppPackages && !dmPanelOpen && !switchMenuOpen && !dmSendOpen) {
         vm.uiHidden = false
         retireFromBar = false
     }
@@ -1150,7 +1157,7 @@ fun HomeScreen(
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (e.nativeKeyEvent.keyCode) {
                     NativeKeyEvent.KEYCODE_MENU -> {
-                        if (kidsLock != null) return@onPreviewKeyEvent true
+                        if (homeBlocked) return@onPreviewKeyEvent true
                         // On an app tile, Menu opens that app's menu (AppTile): remotes whose held
                         // OK never reads as held had no other way to it (issue #28). Control
                         // Center stays one press up, on the status pill, where Menu still opens it.
@@ -1174,7 +1181,7 @@ fun HomeScreen(
                         // Android TV launcher opens the settings on it, and with Aerial as Home it did
                         // nothing (Riviera RLED-GLT32TPQ10, MediaTek, Android 14, issue #1190).
                         // Kids and Elders mode keeps the settings shut, as Control Center does.
-                        if (kidsLock != null || Restricted.active) return@onPreviewKeyEvent true
+                        if (homeBlocked || Restricted.active) return@onPreviewKeyEvent true
                         vm.whenUnlocked {
                             LaunchFallback.arm(SystemProbe.settingsFallbacks(appContext))
                             onOpen(SystemProbe.settingsIntent(appContext))
@@ -1183,7 +1190,7 @@ fun HomeScreen(
                     }
                     NativeKeyEvent.KEYCODE_TV_INPUT -> {
                         // Kids and Elders mode switches only to the inputs it shows, as tiles.
-                        if (Restricted.active && !firmwareInputPanel) return@onPreviewKeyEvent true
+                        if ((homeBlocked || Restricted.active) && !firmwareInputPanel) return@onPreviewKeyEvent true
                         // TCL's firmware opens its own input panel on this key; answering it here
                         // as well drew both panels at once (TCL MT5879, PR #334).
                         if (firmwareInputPanel) return@onPreviewKeyEvent false
@@ -1929,6 +1936,7 @@ fun HomeScreen(
             onMenuHidden = { liveMenuHidden = true },
             onDmPanelChange = { dmPanelOpen = it },
             onShowSendChange = { dmSendOpen = it },
+            onSwitchMenuChange = { switchMenuOpen = it },
             onMovingChange = { liveMoving = it },
             onOpenControlCenter = { vm.ccFromLiveMenu = true; vm.overlay = Overlay.ControlCenter() },
             controlCenterOpen = overlay is Overlay.ControlCenter,
@@ -2137,6 +2145,10 @@ fun HomeScreen(
             onLeave = { Restricted.suspend(); KidsWatch.poke() },
         )
 
+        // 家长电视锁定遮罩压在儿童锁屏之上; 进入锁定时清掉浮层, 焦点归遮罩。
+        LaunchedEffect(tvLocked) { if (tvLocked) vm.overlay = Overlay.None }
+        TvLockScreen(locked = tvLocked)
+
         val pin = overlay as? Overlay.Pin
         PinPad(
             visible = pin != null,
@@ -2208,19 +2220,20 @@ private fun LiveUiAutoHideEffect(
     liveMenuOpen: Boolean,
     dmPanelOpen: Boolean,
     dmSendOpen: Boolean,
+    switchMenuOpen: Boolean,
     liveMoving: Boolean,
     liveReadyState: State<Boolean>,
     vm: HomeViewModel,
 ) {
     val liveReady = liveReadyState.value
     val autoImmersive = AerialSettings.autoImmersiveOn
-    LaunchedEffect(focusedPkg, overlay, vm.uiHidden, lastKeyTime, channelPreviewVisible, liveMenuOpen, dmPanelOpen, dmSendOpen, liveMoving, liveReady, vm, autoImmersive) {
-        if (autoImmersive && channelPreviewVisible && focusedPkg in AerialSettings.liveAppPackages && overlay == Overlay.None && !vm.uiHidden && liveReady && !dmPanelOpen && !dmSendOpen) {
+    LaunchedEffect(focusedPkg, overlay, vm.uiHidden, lastKeyTime, channelPreviewVisible, liveMenuOpen, dmPanelOpen, dmSendOpen, switchMenuOpen, liveMoving, liveReady, vm, autoImmersive) {
+        if (autoImmersive && channelPreviewVisible && focusedPkg in AerialSettings.liveAppPackages && overlay == Overlay.None && !vm.uiHidden && liveReady && !dmPanelOpen && !dmSendOpen && !switchMenuOpen) {
             delay(10_000)
             onUiHiddenChange(true)
         }
-        // 二级菜单打开时也10秒自动隐藏（上下文菜单/移动模式/弹幕设置浮层/发弹幕弹窗开启时不自动隐藏）
-        if (autoImmersive && overlay is Overlay.LiveSourceMenu && !liveMenuOpen && !liveMoving && !dmPanelOpen && !dmSendOpen) {
+        // 二级菜单打开时也10秒自动隐藏（上下文菜单/移动模式/弹幕设置浮层/发弹幕弹窗/分组选择窗开启时不自动隐藏）
+        if (autoImmersive && overlay is Overlay.LiveSourceMenu && !liveMenuOpen && !liveMoving && !dmPanelOpen && !dmSendOpen && !switchMenuOpen) {
             delay(10_000)
             vm.overlay = Overlay.None
             onUiHiddenChange(true)

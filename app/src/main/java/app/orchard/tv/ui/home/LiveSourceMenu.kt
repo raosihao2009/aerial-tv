@@ -1,6 +1,7 @@
 package app.orchard.tv.ui.home
 
 import android.content.ComponentName
+import android.os.SystemClock
 import android.view.KeyEvent as NativeKeyEvent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -73,6 +74,7 @@ import app.orchard.tv.LiveSource
 import app.orchard.tv.R
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.apps.BiliAccount
+import app.orchard.tv.apps.LiveArtCache
 import app.orchard.tv.apps.TileArtFactory
 import app.orchard.tv.apps.danmaku.DanmakuApi
 import app.orchard.tv.settings.AerialSettings
@@ -157,6 +159,7 @@ fun LiveSourceMenu(
     onMenuHidden: () -> Unit = {},
     onDmPanelChange: (Boolean) -> Unit = {},
     onShowSendChange: (Boolean) -> Unit = {},
+    onSwitchMenuChange: (Boolean) -> Unit = {},
     onMovingChange: (Boolean) -> Unit = {},
     onOpenControlCenter: () -> Unit = {},
     controlCenterOpen: Boolean = false,
@@ -234,9 +237,12 @@ fun LiveSourceMenu(
     }
     var dmPanelOpen by remember { mutableStateOf(false) }
     var showSend by remember { mutableStateOf(false) }
+    // 分组选择三角窗(自定义/关注/电视): 与弹幕设置浮层同级, 开着期间不定时自动收起、背后卡片不抢焦。
+    var switchMenuOpen by remember { mutableStateOf(false) }
     // 点击回调是普通 lambda, 不能在里面取 @Composable 字符串资源, 顶层先取好。
     val qualityLockedMsg = stringResource(R.string.st_live_quality_locked)
     val followNotLoginMsg = stringResource(R.string.st_live_follow_not_login)
+    val followEmptyMsg = stringResource(R.string.st_live_follow_empty)
     val dmToggleReq = remember { FocusRequester() }
     val dmSettingsReq = remember { FocusRequester() }
     val dmSendReq = remember { FocusRequester() }
@@ -259,14 +265,16 @@ fun LiveSourceMenu(
             menuPage = LiveMenuPage.Main
             dmPanelOpen = false
             showSend = false
+            switchMenuOpen = false
         }
     }
     // 弹幕浮层/弹窗开启态上报上级: 期间二级菜单不定时自动收起。
     LaunchedEffect(dmPanelOpen) { onDmPanelChange(dmPanelOpen) }
     LaunchedEffect(showSend) { onShowSendChange(showSend) }
-    // 未登录/退出登录/进受限模式: 关注不可用, 立即把筛选偏好落回自定义, 避免重启又掉进关注页。
-    LaunchedEffect(followLoggedIn, Restricted.active) {
-        if (!followUsable && AerialSettings.liveTab == "follow") {
+    LaunchedEffect(switchMenuOpen) { onSwitchMenuChange(switchMenuOpen) }
+    // 未登录/退出登录/进受限模式/关注全灭: 关注不可用, 立即把筛选偏好落回自定义, 避免重启又掉进关注页。
+    LaunchedEffect(followLoggedIn, Restricted.active, followSources.size) {
+        if (!followVisible && AerialSettings.liveTab == "follow") {
             AerialSettings.chooseLiveTab("custom")
         }
     }
@@ -275,8 +283,8 @@ fun LiveSourceMenu(
     // 顶部钮改为弹出分组列表点选: 选到关注但不可用(受限/未登录/无开播房)时拦截提示并回落自定义,
     // 不写 follow 偏好; 其余组直切并把焦点落到该组首张卡。
     fun pickGroup(target: String) {
-        if (target == "follow" && !followUsable) {
-            onGlobalToast(followNotLoginMsg)
+        if (target == "follow" && !followVisible) {
+            onGlobalToast(if (followUsable) followEmptyMsg else followNotLoginMsg)
             AerialSettings.chooseLiveTab("custom")
             activeGroup = "custom"
             sources.firstOrNull()?.let {
@@ -407,7 +415,7 @@ fun LiveSourceMenu(
     var ccWasOpen by remember { mutableStateOf(false) }
     // 顶部条首个焦点: 弹幕开关可聚焦时落最左弹幕开关; 弹幕组不可用(非B站/浮层/退场/回胶囊/
     // 控制中心盖上来)兜底控制中心胶囊。
-    val dmToggleFocusable = danmakuLive && visible && !aboveOpen && !dmPanelOpen && !returnToPill && !controlCenterOpen
+    val dmToggleFocusable = danmakuLive && visible && !aboveOpen && !dmPanelOpen && !switchMenuOpen && !returnToPill && !controlCenterOpen
     val topBarReq: FocusRequester = if (dmToggleFocusable) dmToggleReq else pillFocus
     // 本次"打开"那一套演出做过没有。只认 visible 由假变真的第一次, 之后重新组合不再重跑。
     var openDone by remember { mutableStateOf(false) }
@@ -530,12 +538,12 @@ fun LiveSourceMenu(
                         val isTopRow = fi >= 0 && fi < columns
                         // 发送弹幕弹窗打开时必须放行: 否则 UP 被这里截胡抢回顶部胶囊, 焦点回不到
                         // 弹窗输入框(#1), 也表现为菜单焦点逸出到顶部按钮(#9)。弹窗内部自行处理 UP。
-                        if (isTopRow && menuForId == null && movingId == null && !dmPanelOpen && !showSend) {
+                        if (isTopRow && menuForId == null && movingId == null && !dmPanelOpen && !switchMenuOpen && !showSend) {
                             runCatching { topBarReq.requestFocus() }
                             return@onPreviewKeyEvent true
                         }
                     }
-                    if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_MENU && e.type == KeyEventType.KeyUp && menuForId == null && movingId == null && !dmPanelOpen && !ignoreMenuKeyUp) {
+                    if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_MENU && e.type == KeyEventType.KeyUp && menuForId == null && movingId == null && !dmPanelOpen && !switchMenuOpen && !ignoreMenuKeyUp) {
                         requester(focusedId).requestFocus()
                         // 锁定主页不开上下文菜单; 关注房只读但保留画质入口, 菜单照常开(移动/隐藏/删除条目按下文身份裁剪)。
                         val focusedSource = shownSources.find { it.id == focusedId }
@@ -730,21 +738,32 @@ fun LiveSourceMenu(
                 val fallback = remember(source.id, source.name) { liveSourceAppEntry(source, context) }
                 // 异步解码bitmap, 状态标签变化时只重画标签不重新解码
                 val baseBmpState = androidx.compose.runtime.produceState<android.graphics.Bitmap?>(
-                    initialValue = null, source.id, source.iconTs
+                    initialValue = LiveArtCache.get(source.id), source.id, source.iconTs
                 ) {
                     value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        // 缓存命中直接复用, 不重新解码; 二次进出分组首帧即有图, 不先落白槽。
+                        LiveArtCache.get(source.id)?.let { return@withContext it }
                         // 卡片始终用主播头像; 横版封面只供切源过渡/预览背景, 不上卡片。
-                        val customFile = app.orchard.tv.apps.LiveAvatar.resolve(context, source.id)
-                        if (customFile != null) {
-                            runCatching { android.graphics.BitmapFactory.decodeFile(customFile.absolutePath) }.getOrNull()
-                        } else {
-                            val resId = liveSourceIconResId(source)
-                            if (resId != null) {
-                                // 预设源图标较大, 压缩到合适尺寸避免OOM但保持清晰
+                        val t0 = SystemClock.uptimeMillis()
+                        val bmp = runCatching {
+                            val customFile = app.orchard.tv.apps.LiveAvatar.resolve(context, source.id)
+                            if (customFile != null) {
+                                // 头像落盘已压到 480 宽; 解码再按 2 采样, 避免 23 张同时全分辨率解码压 IO。
                                 val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
-                                runCatching { android.graphics.BitmapFactory.decodeResource(context.resources, resId, opts) }.getOrNull()
-                            } else null
-                        }
+                                android.graphics.BitmapFactory.decodeFile(customFile.absolutePath, opts)
+                            } else {
+                                val resId = liveSourceIconResId(source)
+                                if (resId != null) {
+                                    // 预设源图标较大, 压缩到合适尺寸避免OOM但保持清晰
+                                    val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
+                                    android.graphics.BitmapFactory.decodeResource(context.resources, resId, opts)
+                                } else null
+                            }
+                        }.getOrNull()
+                        val cost = SystemClock.uptimeMillis() - t0
+                        if (cost > 20) DiagLog.i("卡片解码: id=${source.id} 耗时=${cost}ms")
+                        if (bmp != null) LiveArtCache.put(source.id, bmp)
+                        bmp
                     }
                 }
                 val isLoadingBadge = loading && loadingId != null && source.id == loadingId
@@ -767,10 +786,13 @@ fun LiveSourceMenu(
                         else -> 0
                     }
                     val statusTextColor = if (isLoadingBadge) 0xFF000000.toInt() else android.graphics.Color.WHITE
+                    val t0 = SystemClock.uptimeMillis()
                     value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                         val (top, bottom) = liveColors[source.colorIndex % liveColors.size]
                         runCatching { TileArtFactory.bitmapTileFromBitmap(context, baseBmpState.value, top, bottom, statusText, statusColor, statusTextColor, emptyGlyph = false) }.getOrNull() ?: fallback.art
                     }
+                    val cost = SystemClock.uptimeMillis() - t0
+                    if (cost > 20) DiagLog.i("卡片位图合成: id=${source.id} 耗时=${cost}ms")
                 }
                 val app = remember(fallback, artState.value) { fallback.copy(art = artState.value ?: fallback.art) }
                 // 标准行优先换行：第一排在最上，后续行向屏幕底部叠。
@@ -812,7 +834,7 @@ fun LiveSourceMenu(
                         // justOpened期间只有初始目标卡(在播卡; 跨组/未开播回退本组首项)可聚焦, 其余disabled,
                         // 让Compose自动聚焦到它; 淡出期间(visible 已经变 false 但还看得见)必须保持可聚焦,
                         // 否则焦点在这一刻被放掉, 淡出的同时也看得见卡片缩小
-                        enabled = menuForId == null && !dmPanelOpen && !showSend && (visible || alpha > 0.02f) && !controlCenterOpen &&
+                        enabled = menuForId == null && !dmPanelOpen && !switchMenuOpen && !showSend && (visible || alpha > 0.02f) && !controlCenterOpen &&
                             !returnToPill && (!justOpened || source.id == focusedId),
                         // 淡入段(justOpened)其余邻居还不可聚焦: 持焦卡方向键不判墙, 不播碰边限音/抖动。
                         navLocked = justOpened,
@@ -991,9 +1013,8 @@ fun LiveSourceMenu(
                     } else {
                         displayOptions.forEachIndexed { index, qn ->
                             MenuRow(
-                                if (qn == selectedQn) Glyph.Check else Glyph.Antenna,
-                                qualityLabel(qn),
-                                {
+                                text = qualityLabel(qn),
+                                onClick = {
                                     onPickQuality(source.id, qn)
                                     if (source.id == currentId) {
                                         // 改的是正在看的这一路: 先把焦点还给卡片再关浮层,
@@ -1005,6 +1026,7 @@ fun LiveSourceMenu(
                                         pickedQn = qn
                                     }
                                 },
+                                selected = qn == selectedQn,
                                 focusRequester = if (index == 0) qualityFirst else null,
                                 upBlocked = index == 0,
                             )
@@ -1029,8 +1051,9 @@ fun LiveSourceMenu(
                 liveGroup = effectiveGroup,
                 showSwitch = !Restricted.active,
                 switchReq = menuSwitchReq,
-                followEnabled = followVisible,
                 onPickGroup = { pickGroup(it) },
+                switchMenuOpen = switchMenuOpen,
+                onSwitchMenuChange = { switchMenuOpen = it },
                 // 下行回当前持焦卡; 持焦卡不在本组(跨组/初始)时回退首项, 别让按钮 DOWN 打到空 requester。
                 downTo = shownSources.find { it.id == focusedId }?.let { requester(it.id) }
                     ?: shownSources.firstOrNull()?.let { requester(it.id) },
@@ -1045,7 +1068,7 @@ fun LiveSourceMenu(
                     now = java.time.LocalDateTime.now(),
                     network = network,
                     showTime = false,
-                    enabled = visible && menuForId == null && movingId == null && !dmPanelOpen && !controlCenterOpen &&
+                    enabled = visible && menuForId == null && movingId == null && !dmPanelOpen && !switchMenuOpen && !controlCenterOpen &&
                         (!justOpened || returnToPill) && (returnToPill || alpha > 0.02f),
                     focusRequester = pillFocus,
                     onFocused = {

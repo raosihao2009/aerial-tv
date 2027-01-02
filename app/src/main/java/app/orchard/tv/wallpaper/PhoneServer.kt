@@ -33,6 +33,7 @@ import app.orchard.tv.settings.KidsLock
 import app.orchard.tv.settings.Restricted
 import app.orchard.tv.settings.RestrictedKind
 import app.orchard.tv.settings.RestrictedRules
+import app.orchard.tv.settings.TvLock
 import app.orchard.tv.guard.HomeGuardService
 import app.orchard.tv.guard.KidsWatch
 import android.os.SystemClock
@@ -108,7 +109,7 @@ class PhoneServer private constructor(private val context: Context, private val 
             // the network with the address (a child with a phone) could otherwise undo the mode.
             // The page sends it with each change once it is entered (header X-Aerial-Pin).
             // Turning the TV off undoes nothing, and is what a parent away from it may want most.
-            if (session.method == Method.POST && path != "/api/kids/unlock" && path != "/api/power/off" && (Restricted.active || path.startsWith("/api/kids/")) &&
+            if (session.method == Method.POST && path != "/api/kids/unlock" && path != "/api/power/off" && path != "/api/power/lock" && (Restricted.active || path.startsWith("/api/kids/")) &&
                 path != "/api/kids/start" && !pinOk(session.headers["x-aerial-pin"])
             ) { app.orchard.tv.system.DiagLog.i("手机请求: 闸门拦截 path=$path")
                 // 闸门拦截也要把 POST body 读尽丢弃: keep-alive 下未读 body 残留到下一请求,
@@ -252,6 +253,18 @@ class PhoneServer private constructor(private val context: Context, private val 
                 session.method == Method.POST && path == "/api/power/off" -> {
                     json(state().put("saved", HomeGuardService.sleep("phone page")))
                 }
+                // 家长操作: 电视锁定。锁定免密(家长已在手机端操作); 解除必须验家长密码, 未设密码时直接放行。
+                session.method == Method.POST && path == "/api/power/lock" -> {
+                    val wantOn = form(session)["locked"] == "1"
+                    if (wantOn) {
+                        onMain { TvLock.set(true) }
+                        json(state().put("saved", true).put("tvLocked", true))
+                    } else {
+                        val ok = !AerialSettings.pinSet || pinOk(form(session)["pin"])
+                        if (ok) onMain { TvLock.set(false) }
+                        json(state().put("saved", ok).put("pinRight", ok).put("tvLocked", false))
+                    }
+                }
                 session.method == Method.POST && path == "/api/screensaver" -> {
                     val mode = ScreensaverMode.of(form(session)["mode"])
                     onMain { Wallpapers.chooseScreensaver(mode) }
@@ -268,15 +281,18 @@ class PhoneServer private constructor(private val context: Context, private val 
                         app.orchard.tv.system.DiagLog.i("手机页版本 $pv 与本机 $ver 不一致, 已请手机页重载")
                     }
                     val logged = BiliAccount.loggedIn
+                    // 退登后扫码相位可能残留 ok: 仅把这一残留成功态归一 idle; 扫码中(qr/wait/confirm/
+                    // expired/failed)是未登录流程, 原样下发, 否则手机页永远拿不到二维码显不出来。
+                    val rawPhase = BiliPhone.phase
+                    val phase = if (!logged && rawPhase == "ok") "idle" else rawPhase
                     json(JSONObject()
                         .put("loggedIn", logged)
                         .put("uid", BiliAccount.uid ?: "")
-                        // 电视端退登只清了账号, 扫码相位可能残留 ok; 未登录时不向下端吐残留相位/二维码。
-                        .put("phase", if (logged) BiliPhone.phase else "idle")
-                        .put("hasQr", logged && BiliPhone.qrUrl != null)
+                        .put("phase", phase)
+                        .put("hasQr", BiliPhone.qrUrl != null)
                         .put("ver", ver)
-                        // 顺手把二维码里那条链接也带上: 手机页的「打开登录页」直接挂成 <a href>, 不用再问一次。
-                        .put("url", if (logged) BiliPhone.qrUrl ?: "" else ""))
+                        // 二维码链接随扫码流程下发(未登录态也带), 手机页「打开登录页」直接挂 <a href>。
+                        .put("url", BiliPhone.qrUrl ?: ""))
                 }
                 // 手机页点了「打开 B 站登录页」: 只记一条日志, 用来分清「点没点到新页面」和「外壳有没有真跳」。
                 session.method == Method.POST && path == "/api/bili/open" -> {
@@ -878,6 +894,8 @@ class PhoneServer private constructor(private val context: Context, private val 
             .put("rotatePhotos", Wallpapers.ROTATE_PHOTOS)
             .put("screensaver", Wallpapers.screensaver.key)
             .put("canSleep", HomeGuardService.canSleep)
+            // 电视锁定: 家长从手机端一键锁死桌面, TV 端无退出入口, 手机端验密解除。
+            .put("tvLocked", TvLock.locked)
             .put("screensaverFollows", Wallpapers.screensaverFollows)
             // 视频附上规格与降档状态: 手机页在卡片上标出降到的画幅(6.67 起导入即按硬件降档)。
             .put("videos", JSONArray().apply {

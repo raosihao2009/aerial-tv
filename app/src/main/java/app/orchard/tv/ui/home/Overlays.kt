@@ -114,19 +114,26 @@ fun MenuRow(
     dot: Color? = null,
     /** 首行拦截 UP: 菜单内其余行 UP 照常回到上一项, 仅首行 UP 越界不逸出到上层卡片/顶部按钮。 */
     upBlocked: Boolean = false,
+    /** 选中态: 常驻高亮底色 + 文字加粗, 不再画勾选图标。 */
+    selected: Boolean = false,
 ) {
     val rowModifier = modifier
         .then(if (upBlocked) Modifier.focusProperties { up = FocusRequester.Cancel } else Modifier)
         .fillMaxWidth()
     Pressable(onClick = onClick, focusRequester = focusRequester, focusedScale = 1.03f, modifier = rowModifier) { state ->
         val bg by animateColorAsState(
-            if (state.focused) Palette.Focus else Color.Transparent, tween(140, easing = Motion.EaseOut), label = "row-bg",
+            when {
+                state.focused -> Palette.Focus
+                selected -> Palette.FillStrong
+                else -> Color.Transparent
+            }, tween(140, easing = Motion.EaseOut), label = "row-bg",
         )
         val fg = when {
             state.focused -> if (destructive) Color(0xFFD70015) else Palette.OnFocus
             destructive -> Palette.Red
             else -> Palette.Label
         }
+        val weight = if (selected || state.focused) FontWeight.Bold else FontWeight.Normal
         Row(
             Modifier
                 .fillMaxWidth()
@@ -137,7 +144,7 @@ fun MenuRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (glyph != null) GlyphIcon(glyph, fg, 18.dp)
-            BasicText(text, style = Type.Body.copy(color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            BasicText(text, style = Type.Body.copy(color = fg, fontWeight = weight), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (dot != null) Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
             if (trailing != null) {
                 BasicText(
@@ -284,17 +291,17 @@ fun AppMenu(
                             // What the TV starts on, for homes that switch it on to watch television.
                             val boots = shownApp.source?.let { it.id == AerialSettings.bootSource } ?: (shownApp.key == AerialSettings.bootApp)
                             MenuRow(
-                                if (boots) Glyph.Check else Glyph.Power,
-                                stringResource(if (boots) R.string.menu_boot_off else R.string.menu_boot_on),
-                                { onBootTarget(shownApp.key) },
+                                text = stringResource(if (boots) R.string.menu_boot_off else R.string.menu_boot_on),
+                                onClick = { onBootTarget(shownApp.key) },
+                                selected = boots,
                             )
                             // 直播预览触发应用(可多选, 仅第一排聚焦时有效)
                             if (shownApp.source == null && shownApp.shortcut == null) {
                                 val isLive = shownApp.key in AerialSettings.liveAppPackages
                                 MenuRow(
-                                    if (isLive) Glyph.Check else Glyph.Play,
-                                    if (isLive) "离开直播预览应用" else "成为直播预览应用",
-                                    { onLiveApp(shownApp.key) },
+                                    text = if (isLive) "离开直播预览应用" else "成为直播预览应用",
+                                    onClick = { onLiveApp(shownApp.key) },
+                                    selected = isLive,
                                 )
                             }
                             if (shownApp.removable) {
@@ -318,9 +325,9 @@ fun AppMenu(
                         val choices = listOfNotNull(current) + listOf(null) + SourceDevice.entries.filter { it != current }
                         choices.forEachIndexed { i, device ->
                             MenuRow(
-                                if (device == current) Glyph.Check else Glyph.Input,
-                                device?.let { stringResource(it.label) } ?: (source?.label ?: ""),
-                                { source?.let { onSourceDevice(it.id, device) } },
+                                text = device?.let { stringResource(it.label) } ?: (source?.label ?: ""),
+                                onClick = { source?.let { onSourceDevice(it.id, device) } },
+                                selected = device == current,
                                 focusRequester = if (i == 0) first else null,
                                 trailing = if (device == null) stringResource(R.string.menu_source_plain) else null,
                             )
@@ -332,8 +339,9 @@ fun AppMenu(
                         // The folder's own name first, ticked, so OK on it changes nothing.
                         (listOfNotNull(current) + names.filter { it != current }).forEachIndexed { i, name ->
                             MenuRow(
-                                if (name == current) Glyph.Check else Glyph.Pencil, name,
-                                { folder?.let { onRenameFolder(it.id, name) } },
+                                text = name,
+                                onClick = { folder?.let { onRenameFolder(it.id, name) } },
+                                selected = name == current,
                                 focusRequester = if (i == 0) first else null,
                             )
                         }

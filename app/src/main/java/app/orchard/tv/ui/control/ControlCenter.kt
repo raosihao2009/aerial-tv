@@ -81,6 +81,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -864,18 +865,21 @@ private fun InputSettingsPage(vm: HomeViewModel, takeFocus: Boolean) {
     }
 }
 
-/** A row in a list of choices: the chosen one carries a check, as in tvOS settings. */
+/** A row in a list of choices: the chosen one carries a highlighted background and bold text. */
 @Composable
 private fun ChoiceRow(text: String, selected: Boolean, focusRequester: FocusRequester?, onClick: () -> Unit) {
     Pressable(onClick = onClick, focusRequester = focusRequester, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth()) { state ->
-        val bg by animateColorAsState(if (state.focused) Palette.Focus else Color.Transparent, tween(140, easing = Motion.EaseOut), label = "choice-bg")
+        val bg by animateColorAsState(
+            when { state.focused -> Palette.Focus; selected -> Palette.FillStrong; else -> Color.Transparent },
+            tween(140, easing = Motion.EaseOut), label = "choice-bg",
+        )
         val fg = if (state.focused) Palette.OnFocus else Palette.Label
+        val weight = if (selected || state.focused) FontWeight.Bold else FontWeight.Normal
         Row(
             Modifier.fillMaxWidth().smoothBackground({ bg }, 12.dp).height(44.dp).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BasicText(text, style = Type.Body.copy(color = fg), modifier = Modifier.weight(1f))
-            if (selected) GlyphIcon(Glyph.Check, fg, 16.dp)
+            BasicText(text, style = Type.Body.copy(color = fg, fontWeight = weight), modifier = Modifier.weight(1f))
         }
     }
 }

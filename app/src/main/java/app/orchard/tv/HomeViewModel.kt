@@ -347,6 +347,23 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun resolveSource(id: String): LiveSource? =
         previewSources.firstOrNull { it.id == id }
 
+    /**
+     * 当前在播关注房已失效(关注全灭/退登/受限/被移出可见集)时, 回落自定义第一路开播源;
+     * 挑不到开播台再退第一个有地址的自定义源, 不硬磕旧关注房导致画面卡住。
+     */
+    private fun fallbackCustomLiveIfNeeded() {
+        val cur = currentLiveSourceId
+        val curGone = cur.startsWith("follow_") || liveSources.none { it.id == cur }
+        if (!curGone) return
+        val fallback = liveSources.firstOrNull { it.url.isNotBlank() && it.liveStatus == 1 }
+            ?: liveSources.firstOrNull { it.url.isNotBlank() }
+        if (fallback != null) {
+            DiagLog.i("关注失效: 在播 $cur 回落自定义 ${fallback.id}")
+            showToast(context.getString(R.string.st_live_follow_fallback))
+            pickSourceById(fallback.id)
+        }
+    }
+
 
     /** 手机端刚保存/改了某路直播地址: 不等 30s 状态轮询, 即时异步拉一次主播头像; 落盘后重算图标时间戳刷新卡片。 */
     fun fetchAvatarNow(id: String, url: String) {
@@ -380,17 +397,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 if (!loggedIn || restricted) {
                     withContext(Dispatchers.Main) {
                         followSources = emptyList(); followLoading = false; followAvatarsReady = false
-                        // 退登/cookie 失效/进受限模式: 当前若在播失效关注房(或已不在自定义可见集),
-                        // 回落自定义第一个可用源, 不硬磕旧关注房导致画面卡住。
-                        val cur = currentLiveSourceId
-                        val curGone = cur.startsWith("follow_") || liveSources.none { it.id == cur }
-                        if (curGone) {
-                            val fallback = liveSources.firstOrNull { it.url.isNotBlank() }
-                            if (fallback != null) {
-                                DiagLog.i("登录态失效/受限: 在播 $cur 失效, 回落自定义 ${fallback.id}")
-                                pickLiveSource(fallback.id)
-                            }
-                        }
+                        fallbackCustomLiveIfNeeded()
                     }
                     return@collect
                 }
@@ -402,6 +409,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     if (!followLoggedIn || Restricted.active) break
                     runCatching { refreshFollowSources(silent = true) }
                 }
+            }
+        }
+        // 关注房全灭(轮询后名单变空): 若当前在播的是已失效关注房, 回落自定义开播源, 不卡在旧房。
+        viewModelScope.launch(Dispatchers.IO) {
+            snapshotFlow { followSources.isEmpty() }.collect { empty ->
+                if (empty) withContext(Dispatchers.Main) { fallbackCustomLiveIfNeeded() }
             }
         }
     }
@@ -642,14 +655,20 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             // 先把名单铺上去(头像/封面暂缺), 列表立即可选; 图到了再逐路刷新。
+            val t0 = SystemClock.uptimeMillis()
             val initial = rooms.map { it.toLiveSource() }
             withContext(Dispatchers.Main) {
                 followSources = initial
                 followLoading = false
             }
-            // 并发限流每批 4 路; 直链下载头像+封面, 完成逐路刷新 iconTs 触发卡片重绘。
+            // 并发限流每批 4 路; 直链下载头像+封面。各路 iconTs 先在 IO 侧攒到 pending,
+            // 每批结束一次性合并回表 —— 不再每下完一路就把整个 followSources map 重建一次,
+            // 否则 23 路会触发最多 23 次全表重组(焦点索引/网格一起重挂)。
+            val pending = LinkedHashMap<String, Long>()
+            var batches = 0
             kotlinx.coroutines.coroutineScope {
                 rooms.chunked(4).forEach { batch ->
+                    batches++
                     batch.map { f ->
                         async {
                             val id = "follow_${f.roomId}"
@@ -666,16 +685,21 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                             val avatarTs = app.orchard.tv.apps.LiveAvatar.resolve(context, id)?.lastModified() ?: 0L
                             val coverTs = app.orchard.tv.apps.LiveAvatar.coverFile(context, id)
                                 .let { if (it.exists()) it.lastModified() else 0L }
-                            val ts = maxOf(avatarTs, coverTs)
-                            withContext(Dispatchers.Main) {
-                                followSources = followSources.map { if (it.id == id) it.copy(iconTs = ts) else it }
-                            }
+                            synchronized(pending) { pending[id] = maxOf(avatarTs, coverTs) }
                         }
                     }.awaitAll()
+                    // 本批 4 路完成后一次性合并回表: 回表次数从路数压到批次数。
+                    withContext(Dispatchers.Main) {
+                        followSources = followSources.map { s ->
+                            val ts = synchronized(pending) { pending[s.id] }
+                            if (ts != null) s.copy(iconTs = ts) else s
+                        }
+                    }
                 }
             }
             // 头像下载协程全部结束(含各路失败)后放行: 整组一起淡入, 失败卡纯色槽兜底。
             withContext(Dispatchers.Main) { followAvatarsReady = true }
+            DiagLog.i("关注列表刷新: 路数=${rooms.size} 批次=$batches 耗时=${SystemClock.uptimeMillis() - t0}ms")
         }
     }
 

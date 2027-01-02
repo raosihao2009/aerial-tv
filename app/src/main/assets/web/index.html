@@ -1078,9 +1078,6 @@
         <button class="pact" id="upCheck" type="button"></button>
         <button class="pact" id="upInstall" type="button" hidden></button>
       </div>
-      <div class="prows">
-        <button class="pact" id="powerOff" data-i18n="power_off" hidden></button>
-      </div>
     </div>
 
     <!-- 备份与恢复 -->
@@ -1128,7 +1125,7 @@
 const base = location.pathname.replace(/\/?$/, '/');
 /* 这一版页面的版本号, 与电视的 versionCode 对齐。手机开着的是上一版 index.html 时, 它跑的还是旧代码
    (旧代码的毛病不是电视端能改的), 所以电视一换版本, 页面就自己重载一次, 换成本机这一份。 */
-const PAGE_VER = 1713;
+const PAGE_VER = 1714;
 
 /* 换到本机这一版页面。关键是换"路径"(/v<ver>/), 不是在同一个路径上挂查询参数:
    手机浏览器把文档按 URL 缓存, 6.2~6.5 连着四版都卡在旧 HTML 上 —— 旧页面的 reload()
@@ -2298,7 +2295,7 @@ const EXTRA = {
         backup_h: "备份与恢复", backup_export: "导出备份", backup_import: "导入备份",
         pin_back: "删除",
         pin_digits: "4 位数字", pin_arrows: "4 个方向键", pin_digits_hint: "输入 4 位数字。",
-        pin_arrows_hint: "依次按 4 下方向键。", pin_verify_title: "输入家长密码", pin_wrong: "密码不对，请重试。",
+        pin_arrows_hint: "依次按 4 下方向键。", pin_verify_title: "输入家长密码", pin_wrong: "密码不对，请重试",
         custom: "自定义", custom_min: "自定义分钟", custom_time: "自定义时间", must_keep: "必选",
         time_hour: "时", time_minute: "分",
         kids_title: "儿童与长辈模式",
@@ -2321,13 +2318,15 @@ const EXTRA = {
         ss_sleep: "待机", hint_sleep: "不播屏保: 到时间直接待机, 等同按电源键。多数电视之后只能用遥控器电源键唤醒。",
         sw_saver_place: "屏保显示地点", sw_saver_place_sub: "航拍屏保左下角的地名, 照片屏保的图片标题。",
         power_off: "电视待机", power_off_confirm: "现在就让这台电视待机?", power_off_done: "已待机", power_off_fail: "没能待机",
+        parent_panel: "家长操作", parent_panel_hint: "电视待机与远程锁定",
+        tv_lock: "电视锁定", tv_lock_off: "解除电视锁定", tv_lock_done: "电视已锁定", tv_lock_off_done: "已解除电视锁定", tv_lock_fail: "操作未生效",
         live_icon_h: "图标", live_icon_avatar: "主播头像", live_icon_builtin: "应用自带", live_icon_own: "我换的图片",
         wallpaper_add: "添加壁纸",
         wp_collection_title_video: "选择轮播的壁纸",
         wp_collection_title_photo: "选择定时换的壁纸",
         wp_collection_hint_video: "勾选要加入的壁纸，编号顺序即轮播的顺序。",
         wp_collection_hint_photo: "勾选要加入的壁纸，编号顺序即定时换的顺序。",
-        wp_collection_min: "至少选择两项才能保存。",
+        wp_collection_min: "至少选择两项才能保存",
         toast_collection_saved: "已保存合集顺序" },
   en: { st_on: "On", st_off: "Off", play_still: "When still", play_always: "Always", tab_other: "Other", tab_more: "Personalise", tab_other_about: "Software update", tab_other_backup: "Backup & restore", tab_other_feedback: "Feedback",
         weather_place: "Weather location", weather_place_hint: "The weather in the greeting row and on the screensaver comes from here.",
@@ -2361,6 +2360,8 @@ const EXTRA = {
         ss_sleep: "Standby", hint_sleep: "No screensaver: when the time comes the TV goes to standby, as with its power button.",
         sw_saver_place: "Place on the screensaver", sw_saver_place_sub: "The place name bottom left on the aerial screensaver, and the picture's title on the photo screensaver.",
         power_off: "TV standby", power_off_confirm: "Put this TV into standby now?", power_off_done: "In standby", power_off_fail: "Could not switch to standby",
+        parent_panel: "Parental controls", parent_panel_hint: "Standby and remote lock",
+        tv_lock: "Lock TV", tv_lock_off: "Unlock TV", tv_lock_done: "TV is locked", tv_lock_off_done: "TV unlocked", tv_lock_fail: "Action failed",
         live_icon_h: "Icon", live_icon_avatar: "Streamer avatar", live_icon_builtin: "Built-in", live_icon_own: "Your picture",
         wallpaper_add: "Add wallpaper",
         wp_collection_title_video: "Pick cycling wallpapers",
@@ -2385,6 +2386,8 @@ const EXTRA = {
         pin_new: "Задать родительский PIN", pin_off_title: "Отключить родительский PIN", pin_ph: "4 цифры",
         backup_hint: "Все настройки, источники трансляций, обои, фото и видео. Импорт заменит все настройки на этом телевизоре и перезапустит его.",
         power_off: "Режим ожидания", power_off_confirm: "Перевести телевизор в режим ожидания?", power_off_done: "В режиме ожидания", power_off_fail: "Не удалось перевести в режим ожидания",
+        parent_panel: "Parental controls", parent_panel_hint: "Standby and remote lock",
+        tv_lock: "Lock TV", tv_lock_off: "Unlock TV", tv_lock_done: "TV is locked", tv_lock_off_done: "TV unlocked", tv_lock_fail: "Action failed",
         backup_confirm: "Импорт заменит все настройки на этом телевизоре. Продолжить?", backup_restoring: "Импорт…",
         backup_restored: "Импортировано. Телевизор перезапускается", backup_failed: "Импорт не удался — файл может быть повреждён",
         backup_locked: "Включён детский режим — сначала разблокируйте PIN-кодом на ТВ",
@@ -2405,6 +2408,8 @@ const EXTRA = {
         mute: "Без звуку", unmute: "Увімкнути звук", unit_min: "хв", kids_open: "Відкрити налаштування",
         pin_new: "Задати батьківський PIN", pin_off_title: "Вимкнути батьківський PIN", pin_ph: "4 цифры",
         power_off: "Режим очікування", power_off_confirm: "Перевести телевізор у режим очікування?", power_off_done: "У режимі очікування", power_off_fail: "Не вдалося перевести в режим очікування",
+        parent_panel: "Parental controls", parent_panel_hint: "Standby and remote lock",
+        tv_lock: "Lock TV", tv_lock_off: "Unlock TV", tv_lock_done: "TV is locked", tv_lock_off_done: "TV unlocked", tv_lock_fail: "Action failed",
         backup_hint: "Усі налаштування, джерела трансляцій, шпалери, фото й відео. Імпорт замінить усі налаштування на цьому телевізорі та перезапустить його.",
         backup_confirm: "Імпорт замінить усі налаштування на цьому телевізорі. Продовжити?", backup_restoring: "Імпорт…",
         backup_restored: "Імпортовано. Телевізор перезапускається", backup_failed: "Імпорт не вдався — файл може бути пошкоджений",
@@ -2425,6 +2430,8 @@ const EXTRA = {
         kids_row_off: "Өшірулі · Параметрлер", kids_row_kids: "Балалар режимі · Параметрлер", kids_row_elders: "Қариялар режимі · Параметрлер",
         mute: "Дыбысты өшіру", unmute: "Дыбысты қосу", unit_min: "мин", kids_open: "Параметрлерді ашу",
         power_off: "Күту режимі", power_off_confirm: "Теледидарды күту режиміне ауыстыру керек пе?", power_off_done: "Күту режимінде", power_off_fail: "Күту режиміне ауыстыру мүмкін болмады",
+        parent_panel: "Parental controls", parent_panel_hint: "Standby and remote lock",
+        tv_lock: "Lock TV", tv_lock_off: "Unlock TV", tv_lock_done: "TV is locked", tv_lock_off_done: "TV unlocked", tv_lock_fail: "Action failed",
         pin_new: "Ата-ана PIN-ін орнату", pin_off_title: "Ата-ана PIN-ін өшіру", pin_ph: "4 сан",
         backup_hint: "Барлық параметрлер, эфир көздері, тұсқағаздар, фото және бейнелер. Қалпына келтіру осы теледидардағы барлық параметрлерді ауыстырып, оны қайта іске қосады.",
         backup_confirm: "Қалпына келтіру осы теледидардағы барлық параметрлерді ауыстырады. Жалғастыру керек пе?", backup_restoring: "Қалпына келтірілуде…",
@@ -2483,7 +2490,7 @@ Object.assign(EXTRA.zh, {
   live_tv_h: '电视频道',
   live_tv_empty: '暂无电视频道，预留中。',
   live_follow_empty: '暂无关注的主播开播。',
-  live_follow_not_login: '请先登录 B 站账号后查看关注的直播。',
+  live_follow_not_login: '请先登录 B 站账号后查看关注的直播',
   live_follow_hint: '这里是你在 B 站关注的开播主播，只读展示，点一下可在电视端观看。',
   live_custom_empty: '还没有自定义直播卡片。',
   live_preview: '直播预览',
@@ -2864,6 +2871,8 @@ function syncLiveTab() {
   const loggedIn = !(state && state.loggedIn === false);
   // 未登录关注不可用: 同步到 follow 也回落自定义, 不进关注页。
   if (v === 'follow' && !loggedIn) v = 'custom';
+  // 关注名单全灭: 不被 TV 下发的旧 follow 偏好带回关注空页, 回落自定义(接口失败保留旧列表, 不算空)。
+  if (v === 'follow' && state && (state.followSources || []).length === 0) v = 'custom';
   if (v === 'custom' || v === 'follow' || v === 'tv') {
     if (liveTabFilter !== v) {
       liveTabFilter = v;
@@ -3740,10 +3749,10 @@ function livePreviewGuard() {
 }
 /* 不可用拦截文案: 先判开关, 再按预览应用归属细分。 */
 function livePreviewBlockText(g) {
-  if (g.reason === 'switch') return '直播预览已关闭，请到个性化→直播中开启。';
-  if (g.reason === 'app-none') return '还没有直播预览应用，请先把一张应用卡片设为预览应用。';
-  if (g.reason === 'app-row') return '预览应用不在第一排，请把它移到首屏第一排。';
-  if (g.reason === 'app-hidden') return '预览应用已被隐藏，请取消隐藏并放到第一排。';
+  if (g.reason === 'switch') return '直播预览已关闭，请到个性化→直播中开启';
+  if (g.reason === 'app-none') return '还没有直播预览应用，请先把一张应用卡片设为预览应用';
+  if (g.reason === 'app-row') return '预览应用不在第一排，请把它移到首屏第一排';
+  if (g.reason === 'app-hidden') return '预览应用已被隐藏，请取消隐藏并放到第一排';
   return '';
 }
 /* 守卫: 当前停在直播 tab 但预览已不可用时, 立即退回应用菜单(回退动作本身可见, 不弹提示)。 */
@@ -5443,6 +5452,8 @@ function renderLive() {
   // 直播页三页签: 自定义(可拖拽排序/改名/换图标/隐藏/删除) / 我的关注(只读) / 电视频道(占位); 儿童长辈模式下隐藏关注页签。
   const liveKidsActive = kidsMode().active;
   const liveLoggedIn = !!(state && state.loggedIn !== false);
+  // 已登录但关注名单全灭(头像已就绪): 点击关注页签时拦截提示并回落自定义; 接口失败保留旧列表不算空。
+  const followEmpty = liveLoggedIn && visibleFollow.length === 0 && state.followAvatarsReady !== false;
   const liveTabs = [
     { key: 'custom', title: t('live_custom_h'), icon: 'grid' },
     ...(liveKidsActive ? [] : [{ key: 'follow', title: t('live_follow_h'), icon: 'folder' }]),
@@ -5467,6 +5478,14 @@ function renderLive() {
         // 未登录: 关注入口保留但不可用, 拦截提示并回落自定义, 不回写 TV 偏好。
         if (tb.key === 'follow' && !liveLoggedIn) {
           toast(t('live_follow_not_login'));
+          liveTabFilter = 'custom';
+          try { localStorage.setItem('aerial-live-tab', 'custom'); } catch (e) {}
+          renderLive();
+          return;
+        }
+        // 关注暂无开播: 点击拦截提示并回落自定义, 不回写 TV 偏好。
+        if (tb.key === 'follow' && followEmpty) {
+          toast(t('live_follow_empty'));
           liveTabFilter = 'custom';
           try { localStorage.setItem('aerial-live-tab', 'custom'); } catch (e) {}
           renderLive();
@@ -5739,9 +5758,19 @@ function liveSheet(s) {
             ticks++;
             try {
               const st = await api('api/state');
-              stateReachable = true; take(st);
-              if (st.selectedLiveId === s.id) { stopWatchPoll(); watchBtn.textContent = t('watch_watching'); paintBadge(); }
-              else if (ticks >= 12) { stopWatchPoll(); watchBtn.disabled = false; paintWatch(); paintBadge(); }
+              stateReachable = true;
+              if (st.selectedLiveId === s.id) {
+                // 落地瞬间全量 take 一次更新背景在播态; 等待期其余轮询只靠 st 判定, 不全量回写, 避免周期性重建背景网格闪白。
+                take(st);
+                stopWatchPoll(); watchBtn.textContent = t('watch_watching'); paintBadge();
+              } else if (ticks >= 12) {
+                if (state && st) {
+                  state.readyLiveId = st.readyLiveId; state.pendingLiveId = st.pendingLiveId;
+                  state.playingLiveId = st.playingLiveId; state.selectedLiveId = st.selectedLiveId;
+                  state.liveLoading = st.liveLoading;
+                }
+                stopWatchPoll(); watchBtn.disabled = false; paintWatch(); paintBadge();
+              }
             } catch (e) { stateReachable = false; if (state) state.liveStreams = {}; }
           }, 1200);
         } catch (e) { watchPolling = false; toast(t('toast_set_fail')); watchBtn.disabled = false; paintWatch(); }
@@ -5750,9 +5779,21 @@ function liveSheet(s) {
     }
 
     // 详情弹层打开期间轻量轮询 state: 角标/按钮随切源/缓冲实时刷新, 不再停在打开那一刻的状态; 关弹层时统一清定时器。
+    // 只局部同步弹窗角标/按钮用到的在播态字段, 不全量 take: 全量回写会走 render() -> renderLive() 清空重建背景网格,
+    // 每张卡 img 重新 attach 一帧透明透出白卡底, 表现为详情页开着时背景网格每隔几秒统一闪白。
     const repaint = () => { paintBadge(); paintWatch(); };
     const repTimer = setInterval(async () => {
-      try { const st = await api('api/state'); take(st); repaint(); } catch (e) {}
+      try {
+        const st = await api('api/state');
+        if (state && st) {
+          state.readyLiveId = st.readyLiveId;
+          state.pendingLiveId = st.pendingLiveId;
+          state.playingLiveId = st.playingLiveId;
+          state.selectedLiveId = st.selectedLiveId;
+          state.liveLoading = st.liveLoading;
+        }
+        repaint();
+      } catch (e) {}
     }, 1500);
     sheetRepaintFns.push({ fn: repaint, timer: repTimer });
 
@@ -6300,11 +6341,6 @@ async function sendVideos(files, btn) {
   if (reason) { toast(msg + '\n' + t('vr_' + reason)); $('#toast').classList.add('wrap'); }
   else toast(msg);
 }
-$('#powerOff').onclick = async () => {
-  // 不再弹二级确认: 点按直接待机, 结果用灰底提示反馈。
-  try { const next = await api('api/power/off', {}); toast(t(next.saved ? 'power_off_done' : 'power_off_fail')); } catch (e) { toast(t('power_off_fail')); }
-};
-
 /* Files dropped anywhere on the page, as from a computer's folder: photos to the wallpapers, videos to the screensaver. */
 let dragDepth = 0;
 const carriesFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
@@ -6327,7 +6363,6 @@ window.addEventListener('drop', e => {
 /* More tab: focus style and weather. */
 const weatherNames = { clear: t('wx_clear'), partlycloudy: t('wx_partlycloudy'), cloudy: t('wx_cloudy'), fog: t('wx_fog'), rain: t('wx_rain'), snow: t('wx_snow'), thunder: t('wx_thunder') };
 function renderMore() {
-  if ($('#powerOff')) $('#powerOff').hidden = !state.canSleep;
   const w = state.weather || {};
   $('#wxNow').textContent = w.celsius !== undefined ? `${w.celsius}° ${weatherNames[w.kind] || ''}` : '—';
   $('#wxPlace').textContent = w.place || '';
@@ -6431,6 +6466,8 @@ function customRow(it, changed) {
 /* 一项设置一张圆角卡: 标题和说明在上, 选项一排一个, 选中的那行打勾并染成主题色。 */
 // after: 存完以后要做的事; save: 自己那份保存接口, 不给就走 /api/prefs(个性化面板那份)。
 /* B 站账号: 与电视面板同一套扫码登录; 手机上点一下就在这张卡里画二维码并轮询状态。 */
+// 跨重建复用的同一张卡只保留一份常驻同步定时器: 新卡起轮询前先清旧实例残留的, 避免多实例并发请求。
+let biliSyncTimer = 0;
 function biliCard(card) {
   const btn = el('button', 'pact');
   btn.type = 'button';
@@ -6516,6 +6553,7 @@ function biliCard(card) {
     }
   };
   async function load() {
+    if (document.hidden) return;
     try {
       const r = await (await fetch(base + 'api/bili?pv=' + PAGE_VER, { cache: 'no-store' })).json();
       pageVerCheck(r);
@@ -6523,6 +6561,10 @@ function biliCard(card) {
     } catch (e) {}
   }
   load();
+  // 常驻低频同步: 电视端独立扫码登录/退登后, 这张跨重建复用的卡不靠手动刷新也能跟上登录态;
+  // 与扫码流程的 1.5s 轮询并存, apply 幂等, 互不打断。
+  if (biliSyncTimer) clearInterval(biliSyncTimer);
+  biliSyncTimer = setInterval(load, 3000);
 }
 
 /* 轮流播放照片的换图间隔: 电视壁纸那格底下问的那个问题, 只在有轮流播放卡时出现。 */
@@ -6910,6 +6952,7 @@ function renderPrefs() {
       }
     }
     if (g.key === 'family') paintKidsEntry(host);
+    if (g.key === 'family') paintParentPanel(host);
     // 主屏幕分组: 末尾一张「隐藏的卡片」聚合卡, 左右分别进应用 / 直播隐藏列表弹窗。
     if (g.key === 'home') host.appendChild(hiddenCardsEntry());
   }
@@ -7221,6 +7264,59 @@ function paintKidsEntry(host) {
   host.appendChild(card);
 }
 
+/* 家长操作: 电视待机 + 电视锁定/解除。锁定免密; 解除必须验家长密码(未设密码时 pinSheet 直接放行)。 */
+function paintParentPanel(host) {
+  const locked = !!state.tvLocked;
+  const k = (prefs && prefs.kids) || {};
+  const card = el('div', 'list pcard');
+  const row = el('div', 'item kids-entry');
+  const txt = el('span', 'txt');
+  txt.appendChild(el('span', 'ptitle-line', t('parent_panel')));
+  txt.appendChild(el('span', 'sub', t('parent_panel_hint')));
+  row.appendChild(txt);
+
+  const actions = el('div', 'kids-entry-actions');
+
+  // 电视待机: 复用 power/off; 后端不可待机时置灰。
+  const sleepBtn = el('button', 'pact soft kids-go', t('power_off'));
+  sleepBtn.type = 'button';
+  sleepBtn.disabled = !state.canSleep;
+  sleepBtn.onclick = async () => {
+    sleepBtn.disabled = true;
+    try { const next = await api('api/power/off', {}); toast(t(next.saved ? 'power_off_done' : 'power_off_fail')); }
+    catch (e) { toast(t('power_off_fail')); }
+    sleepBtn.disabled = !state.canSleep;
+  };
+  actions.appendChild(sleepBtn);
+
+  const lockBtn = el('button', 'pact soft kids-go' + (locked ? ' danger' : ''), t(locked ? 'tv_lock_off' : 'tv_lock'));
+  lockBtn.type = 'button';
+  const doLock = async () => {
+    lockBtn.disabled = true;
+    try {
+      const next = await api('api/power/lock', { locked: '1' });
+      if (next && next.saved) { take(next); toast(t('tv_lock_done')); }
+      else { toast(t('tv_lock_fail')); }
+    } catch (e) { toast(t('tv_lock_fail')); }
+    lockBtn.disabled = false;
+  };
+  const doUnlock = () => {
+    pinSheet('verify', !!k.pinArrows, null, async pin => {
+      try {
+        const next = await api('api/power/lock', { locked: '0', pin });
+        if (next && next.saved) { take(next); toast(t('tv_lock_off_done')); return true; }
+        return false;
+      } catch (e) { return false; }
+    });
+  };
+  lockBtn.onclick = locked ? doUnlock : doLock;
+  actions.appendChild(lockBtn);
+
+  row.appendChild(actions);
+  card.appendChild(row);
+  host.appendChild(card);
+}
+
 function openKidsSheet() {
   const k0 = prefs && prefs.kids;
   const openBody = () => openKidsSheetBody();
@@ -7366,7 +7462,7 @@ function openKidsSheetBody() {
 }
 
 /* 家长密码弹层: 4 位数字或 4 个方向键。create 设新的, verify 只核对, off 用现有密码关掉。 */
-function pinSheet(mode, arrowsDefault, done) {
+function pinSheet(mode, arrowsDefault, done, verifyFn) {
   let arrows = !!arrowsDefault;
   let typed = '';
   let first = null;   // create 要输两遍: 第一遍存这里, 第二遍核对(和电视面板一样)
@@ -7395,7 +7491,7 @@ function pinSheet(mode, arrowsDefault, done) {
       }
       let ok = false;
       if (mode === 'verify') {
-        ok = await kidsVerifyPin(typed);
+        ok = verifyFn ? await verifyFn(typed) : await kidsVerifyPin(typed);
       } else {
         ok = await kidsSavePin(mode === 'create' ? 'set' : 'off', typed);
         await loadPrefs();

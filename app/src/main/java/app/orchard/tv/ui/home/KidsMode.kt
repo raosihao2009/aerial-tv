@@ -638,3 +638,47 @@ fun kidsTimeLine(): String? {
     if (limit == 0) return stringResource(R.string.cc_kids_no_limit, durationText(usage.usedMs))
     return stringResource(R.string.cc_kids_left, durationText((limit * 60_000L - usage.usedMs).coerceAtLeast(0)))
 }
+
+/**
+ * 家长电视锁定遮罩: 全屏黑盖, 吞掉所有遥控器方向/确定/返回与触摸, TV 端不提供任何退出或验密入口,
+ * 只能由手机端解除。与儿童锁屏 [KidsLockScreen] 观感对齐, 但不带授权档与离开按钮。
+ */
+@Composable
+fun TvLockScreen(locked: Boolean) {
+    BackHandler(enabled = locked) {}
+    AnimatedVisibility(
+        visible = locked,
+        enter = fadeIn(tween(300, easing = Motion.EaseOut)),
+        exit = fadeOut(tween(220, easing = Motion.EaseOut)),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        val rootReq = remember { FocusRequester() }
+        LaunchedEffect(locked) {
+            repeat(3) { withFrameNanos { }; runCatching { rootReq.requestFocus() } }
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .focusRequester(rootReq)
+                .focusable()
+                .focusProperties {
+                    up = FocusRequester.Cancel
+                    down = FocusRequester.Cancel
+                    left = FocusRequester.Cancel
+                    right = FocusRequester.Cancel
+                }
+                .consumeTaps()
+                .background(Color.Black.copy(alpha = 0.86f))
+                .onPreviewKeyEvent { true },
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(max = 620.dp)) {
+                GlyphIcon(Glyph.Shield, Palette.Label, 44.dp)
+                Spacer(Modifier.height(18.dp))
+                BasicText(stringResource(R.string.tv_lock_title), style = Type.LargeTitle.copy(textAlign = TextAlign.Center))
+                Spacer(Modifier.height(8.dp))
+                BasicText(stringResource(R.string.tv_lock_sub), style = Type.Body.copy(color = Palette.SecondaryLabel, textAlign = TextAlign.Center))
+            }
+        }
+    }
+}

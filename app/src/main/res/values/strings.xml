@@ -329,6 +329,8 @@
     <string name="kids_lock_break">休息一下</string>
     <string name="kids_lock_break_sub">看看远处，让眼睛歇一歇。%s 后可以继续看。</string>
     <string name="kids_parent">家长</string>
+    <string name="tv_lock_title">电视已锁定</string>
+    <string name="tv_lock_sub">请在手机端解除锁定</string>
     <string name="kids_grant_title">再给一些时间</string>
     <string name="kids_grant">再看 %d 分钟</string>
     <string name="kids_grant_day">今天不限</string>
@@ -418,5 +420,6 @@
     <string name="st_live_tv_empty">暂无电视频道，预留中。</string>
     <string name="st_live_follow_not_login">请先登录 B 站账号后查看关注的直播</string>
     <string name="st_live_follow_empty">暂无关注的主播开播</string>
+    <string name="st_live_follow_fallback">关注暂无开播，已为你切换到自定义直播</string>
     <string name="st_live_follow_failed">关注列表加载失败，请稍后再试</string>
 </resources>

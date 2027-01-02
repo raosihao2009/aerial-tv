@@ -166,8 +166,9 @@ internal fun DmControlBar(
     onJumpGroup: () -> Unit = {},
     /** 点选分组列表后回调(custom/follow/tv); 未登录/受限等拦截由上层处理。 */
     onPickGroup: (String) -> Unit = {},
-    /** 关注的直播组当前是否可选(受限/未登录/无开播房为 false)。 */
-    followEnabled: Boolean = true,
+    /** 分组选择三角窗是否开着: 由上层持有, 开着期间不定时自动沉浸、背后卡片/胶囊不抢焦。 */
+    switchMenuOpen: Boolean = false,
+    onSwitchMenuChange: (Boolean) -> Unit = {},
 ) {
     var dmRoomId by remember(sourceUrl) { mutableStateOf<Long?>(null) }
     // onClick 是普通 lambda, 不能在回调里取 @Composable 字符串资源, 顶层先取好。
@@ -179,11 +180,12 @@ internal fun DmControlBar(
     val tabTvMsg = stringResource(R.string.st_live_tab_tv)
     var dmPanelOpen by remember { mutableStateOf(false) }
     var showSend by remember { mutableStateOf(false) }
-    // 分组选择三角窗: 锚定切换钮, 三行列表点选; 打开期间焦点留在浮层内。
-    var switchMenuOpen by remember { mutableStateOf(false) }
+    // 分组选择三角窗: 锚定切换钮, 三行列表点选; 打开期间焦点留在浮层内。状态由上层持有。
     var switchCenterX by remember { mutableStateOf(0f) }
     var switchBottom by remember { mutableStateOf(0f) }
     val switchMenuFirst = remember { FocusRequester() }
+    val switchMenuSecond = remember { FocusRequester() }
+    val switchMenuThird = remember { FocusRequester() }
     // 弹幕组当前是否有按钮持焦(任一获得即为 true, 全失焦为 false)。
     var dmFocused by remember { mutableStateOf(false) }
     LaunchedEffect(dmFocused) { onDmFocused(dmFocused) }
@@ -361,7 +363,7 @@ internal fun DmControlBar(
                         lit = switchMenuOpen,
                         retainOnLose = switchMenuOpen,
                         retiring = retiring,
-                        onClick = { switchMenuOpen = true },
+                        onClick = { onSwitchMenuChange(true) },
                     )
                 }
             }
@@ -547,6 +549,7 @@ internal fun DmControlBar(
                 Triple("follow", Glyph.Folder, tabFollowMsg),
                 Triple("tv", Glyph.Hdmi, tabTvMsg),
             )
+            val switchReqs = listOf(switchMenuFirst, switchMenuSecond, switchMenuThird)
             Column(
                 Modifier
                     .align(Alignment.TopStart)
@@ -568,11 +571,12 @@ internal fun DmControlBar(
                     .consumeTaps()
                     .onKeyEvent { e ->
                         if (e.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_BACK && e.type == KeyEventType.KeyDown) {
-                            switchMenuOpen = false
+                            onSwitchMenuChange(false)
                             true
                         } else false
                     }
-                    .padding(8.dp)
+                    // 顶部多留间距: 三角尖朝上占了顶部一段, 首行不能贴着尖/圆角; 左右底对齐短菜单紧凑间距。
+                    .padding(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 8.dp)
                     .focusProperties {
                         canFocus = false
                         up = FocusRequester.Cancel
@@ -583,17 +587,24 @@ internal fun DmControlBar(
                     .focusable(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                switchOptions.forEachIndexed { index, (group, icon, label) ->
+                switchOptions.forEachIndexed { index, (group, _, label) ->
                     val selected = group == liveGroup
+                    val upReq = if (index == 0) FocusRequester.Cancel else switchReqs[index - 1]
+                    val downReq = if (index == switchReqs.lastIndex) FocusRequester.Cancel else switchReqs[index + 1]
                     MenuRow(
-                        glyph = if (selected) Glyph.Check else icon,
                         text = label,
                         onClick = {
                             onPickGroup(group)
-                            switchMenuOpen = false
+                            onSwitchMenuChange(false)
                         },
-                        focusRequester = if (index == 0) switchMenuFirst else null,
-                        upBlocked = index == 0,
+                        selected = selected,
+                        focusRequester = switchReqs[index],
+                        modifier = Modifier.focusProperties {
+                            up = upReq
+                            down = downReq
+                            left = FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                        },
                     )
                 }
             }
@@ -602,7 +613,7 @@ internal fun DmControlBar(
         // 浮层 Back 优先关闭; 打开时焦点直接落首个滑块。
         BackHandler(enabled = visible && (dmPanelOpen || switchMenuOpen)) {
             dmPanelOpen = false
-            switchMenuOpen = false
+            if (switchMenuOpen) onSwitchMenuChange(false)
         }
         LaunchedEffect(visible, dmPanelOpen) {
             if (dmPanelOpen) {
